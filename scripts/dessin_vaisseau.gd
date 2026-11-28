@@ -172,7 +172,8 @@ static func elements(p_plan) -> Array:
 		# sous le pivot de leur articulation (« id/mouvement »)
 		var parties := {"": []}
 		for f in formes:
-			f["id_physique"] = id + "/poussee"
+			# (étape 9 : la lampe d'un bouton ou d'un voyant montre son contact, pas une poussée)
+			f["id_physique"] = id + "/" + String(f.get("sortie_physique", "poussee"))
 			var locale := String(f.get("articulation", ""))
 			if not parties.has(locale):
 				parties[locale] = []
@@ -476,8 +477,15 @@ func _dessiner_element(el: Dictionary, refs: Dictionary) -> void:
 				mi.name = "Lueur_" + nom
 				mi.mesh = maillage_forme(f)
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var faible = COULEUR_LUEUR_FAIBLE
+				var forte = COULEUR_LUEUR_FORTE
+				if f.has("lueur_forte"):   # étape 9 : lampe de l'électronique, de sa couleur
+					var cf: Color = f["lueur_faible"]
+					var cs: Color = f["lueur_forte"]
+					faible = [cf.r, cf.g, cf.b]
+					forte = [cs.r, cs.g, cs.b]
 				mi.set_meta("extras", {"type": "lueur", "id_physique": id_phys,
-					"couleur_faible": COULEUR_LUEUR_FAIBLE, "couleur_forte": COULEUR_LUEUR_FORTE,
+					"couleur_faible": faible, "couleur_forte": forte,
 					"energie_min": 1.0, "energie_max": 4.0})
 				_poser_matiere(mi, _matiere(f["couleur"], 0.0, 1.0))
 				brillants.append(mi)

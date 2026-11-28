@@ -38,6 +38,7 @@ const CATEGORIES := [
 	["air", "Surfaces d'air"],
 	["contact", "Points de contact de la coque"],
 	["armature", "Armature (poutres, panneaux)"],
+	["electronique", "Électronique (fils)"],
 	["ajouts", "Pièces ajoutées"],
 ]
 
@@ -62,7 +63,8 @@ const MOTS := {
 
 ## Morceaux d'une pièce toute faite (scripts/atelier/pieces_toutes_faites.gd) → mots affichés.
 const MORCEAUX := {"corps": "corps", "poussee": "poussée", "air": "surface d'air", "poutre": "poutre",
-	"plaque": "plaque", "boite": "boîte", "reservoir": "réservoir", "connecteur": "connecteur", "panneau": "panneau"}
+	"plaque": "plaque", "boite": "boîte", "reservoir": "réservoir", "connecteur": "connecteur", "panneau": "panneau",
+	"boitier": "boîtier", "contact": "contact électrique"}
 
 var plan
 var v               # physique du vaisseau (comme dans le jeu, sans planète : pose de référence)
@@ -112,8 +114,8 @@ func tableau() -> Dictionary:
 	var force := Vector3.ZERO
 	var a_fond := 0.0
 	for m in v.moteurs:
-		if m["role"] == "levage":
-			continue
+		if m["role"] == "levage" or m.get("circuit", false):
+			continue   # (étape 9 : un moteur relié par un fil n'obéit plus aux gaz)
 		principaux += 1
 		a_fond += float(m["poussee_n"])
 		var f: Vector3 = (m["dir_ref"] as Vector3) * float(m["poussee_n"])
@@ -233,6 +235,8 @@ static func categorie(p: Dictionary) -> String:
 			return "equipements"
 		"poutre", "plaque":
 			return "coque"
+		"fil", "bouton", "levier", "voyant":
+			return "electronique"
 	var id := String(p.get("id", "")).get_file()
 	for pr in PREFIXES:
 		if id.begins_with(pr[0]):
@@ -280,6 +284,8 @@ static func nom_lisible(p: Dictionary) -> String:
 			return "Surface d'air : " + _mots(id.trim_prefix("air_"))
 		"masse":
 			return _majuscule(_mots(id.trim_prefix("Masse_")))
+		"fil":
+			return "Fil " + nom
 	return _majuscule(_mots(id.trim_suffix("_piece")))
 
 
@@ -362,7 +368,7 @@ func fiche_piece(id: String) -> Dictionary:
 	var mp: Dictionary = p["masse_calculee"]
 	var m := float(mp["masse"])
 	if m > 0.0:
-		lignes.append(["Masse", "%s kg (%s %% du vaisseau)" % [nombre(m, 1), nombre(100.0 * m / masse_totale, 2)]])
+		lignes.append(["Masse", ("%s kg (%s %% du vaisseau)" % [nombre(m, 1), nombre(100.0 * m / masse_totale, 2)]) if m >= 1.0 else masse_courte(m)])
 		var c: Vector3 = mp["centre"]
 		lignes.append(["Centre de la pièce", vecteur_txt(c) + " m"])
 		lignes.append(["Distance au centre de gravité", "%s m" % nombre((c - v.centre_gravite).length(), 2)])
@@ -399,6 +405,11 @@ func fiche_piece(id: String) -> Dictionary:
 			lignes.append(["Rôle (trouvé par le calcul)", role_propulseur(e2)])
 			lignes.append(["Couple à pleine poussée", "%s N·m" % nombre(couple2.length())])
 			lignes.append(["Encastré dans la coque", "oui" if bool(p.get("encastre", false)) else "non"])
+		"fil":
+			lignes.append(["Longueur", longueur_txt((p["depart"] as Vector3).distance_to(p["arrivee"]))])
+	if t in ["moteur", "propulseur"]:
+		lignes.append_array(lignes_commande_par_fil(id))
+	match t:
 		"roue":
 			lignes.append(["Rayon", "%s m" % nombre(float(p.get("rayon_m", 0.18)), 2)])
 			lignes.append(["Course de l'amortisseur", "%s cm" % nombre(float(p["course_m"]) * 100.0)])
@@ -486,7 +497,10 @@ func fiche_ajout(id: String) -> Dictionary:
 	var mc := _masse_de(ids)
 	var lignes := []
 	lignes.append(["Pièce toute faite", Pieces.nom(modele)])
-	lignes.append(["Masse", "%s kg (%s %% du vaisseau)" % [nombre(mc[0], 1), nombre(100.0 * float(mc[0]) / masse_totale, 2)]])
+	if float(mc[0]) < 1.0:
+		lignes.append(["Masse", masse_courte(float(mc[0]))])
+	else:
+		lignes.append(["Masse", "%s kg (%s %% du vaisseau)" % [nombre(mc[0], 1), nombre(100.0 * float(mc[0]) / masse_totale, 2)]])
 	lignes.append(["Centre de la pièce", vecteur_txt(mc[1]) + " m"])
 	for i in ids:
 		var p := piece(i)
@@ -502,6 +516,9 @@ func fiche_ajout(id: String) -> Dictionary:
 				else:
 					lignes.append(["Rôle (trouvé par le calcul)", role_propulseur(_rcs_par_id.get(i, {}))])
 				lignes.append(["Couple à pleine poussée", "%s kN·m autour du centre de gravité" % nombre(couple.length() / 1000.0, 1)])
+				lignes.append_array(lignes_commande_par_fil(i))
+			"bouton", "levier", "voyant":
+				lignes.append_array(lignes_electronique(id, p))
 			"surface_air":
 				lignes.append(["Surface d'air", "%s m² (allongement %s)" % [nombre(float(p["surface_m2"]), 2), nombre(float(p["allongement"]), 1)]])
 	if modele == "reservoir":
@@ -626,6 +643,217 @@ static func role_propulseur(e: Dictionary) -> String:
 		2:
 			return "tourner en roulis, pencher à %s (effet %s)" % ["gauche" if signe > 0 else "droite", nombre(effet, 2)]
 	return "glisser (déplacement), effet de rotation %s seulement" % nombre(effet, 2)
+
+
+# =====================================================================
+# ÉTAPE 9 : L'ÉLECTRONIQUE (boutons, leviers, voyants, fils)
+# =====================================================================
+## « 45 g », « 1,2 kg ».
+static func masse_courte(m: float) -> String:
+	if m < 1.0:
+		return "%s g" % nombre(m * 1000.0, 0 if m >= 0.01 else 1)
+	return masse_txt(m)
+
+
+## Nom lisible d'un bout de fil (pièce posée, ou pièce du plan comme un propulseur du chasseur).
+func nom_bout(id: String) -> String:
+	var n := nom_element(id)
+	return n if n != "" else id
+
+
+## Ce qu'un fil fait à fond (bouton appuyé, levier poussé) : force et couple (repère du vaisseau, autour du
+## centre de gravité), avec son gain.
+func effet_fil(f: Dictionary) -> Array:
+	var force := Vector3.ZERO
+	var couple := Vector3.ZERO
+	for cible in f.get("cibles", []):
+		var t: Dictionary = _rcs_par_id.get(cible, _moteur_par_id.get(cible, {}))
+		if t.is_empty():
+			continue
+		var fc: Vector3 = (t["direction"] as Vector3) * float(t["poussee_max"]) * float(f["gain"])
+		force += fc
+		couple += ((t["position"] as Vector3) - v.centre_gravite).cross(fc)
+	return [force, couple]
+
+
+## Ce que fait un bouton (un levier) à fond, tous ses fils ensemble (un fil inversé : quand on n'appuie pas).
+func effet_composant(id: String) -> Array:
+	var force := Vector3.ZERO
+	var couple := Vector3.ZERO
+	if v.circuits != null:
+		for f in v.circuits.fils_de(id):
+			if bool(f["inverse"]):
+				continue
+			var e := effet_fil(f)
+			force += e[0]
+			couple += e[1]
+	return [force, couple]
+
+
+## « pousse de 6 kN vers le bas · tourne en tangage, nez vers le haut (5,2 kN·m) ».
+static func effet_txt(force: Vector3, couple: Vector3) -> String:
+	var morceaux := []
+	if force.length() > 0.5:
+		morceaux.append("pousse de %s %s" % [force_txt(force.length()), sens_txt(force)])
+	var noms := [["tangage, nez vers le haut", "tangage, nez vers le bas"], ["lacet, nez vers la gauche", "lacet, nez vers la droite"],
+		["roulis, penche à gauche", "roulis, penche à droite"]]
+	for k in 3:
+		if absf(couple[k]) > 0.05 * couple.length() and absf(couple[k]) > 0.5:
+			morceaux.append("tourne en %s (%s)" % [noms[k][0 if couple[k] > 0.0 else 1], couple_txt(absf(couple[k]))])
+	return " · ".join(morceaux) if not morceaux.is_empty() else "rien (aucun propulseur relié)"
+
+
+static func force_txt(f: float) -> String:
+	return "%s kN" % nombre(f / 1000.0, 1) if f >= 1000.0 else "%s N" % nombre(f)
+
+
+static func couple_txt(c: float) -> String:
+	return "%s kN·m" % nombre(c / 1000.0, 1) if c >= 1000.0 else "%s N·m" % nombre(c)
+
+
+## Les lignes « Commandé par… » d'un moteur ou d'un propulseur relié par un fil.
+func lignes_commande_par_fil(id_physique: String) -> Array:
+	if v.circuits == null or not v.circuits.commandes.has(id_physique):
+		return []
+	var noms := []
+	for f in v.circuits.fils_vers(id_physique):
+		noms.append("%s%s" % [nom_bout(String(f["de"])), " (inversé)" if bool(f["inverse"]) else ""])
+	return [["Commandé par", ", ".join(noms)],
+		["Pilotage", "il n'obéit plus qu'à ses fils (les gaz, le stabilisateur et le pilote automatique ne s'en servent plus)"]]
+
+
+## Les lignes de la fiche d'un bouton, d'un levier ou d'un voyant.
+func lignes_electronique(id: String, p: Dictionary) -> Array:
+	var lignes := []
+	var c: Dictionary = v.circuits.composants.get(id, {}) if v.circuits != null else {}
+	match String(p["type"]):
+		"bouton":
+			lignes.append(["Fonctionnement", String(Pieces.NOMS_CHOIX.get(String(p.get("mode", "poussoir")), p.get("mode", "")))])
+			lignes.append(["Touche dans le jeu", touche_txt(String(p.get("touche", "")))])
+		"levier":
+			lignes.append(["Touches dans le jeu", "%s pour pousser, %s pour tirer" % [touche_txt(String(p.get("touche_plus", ""))),
+				touche_txt(String(p.get("touche_moins", "")))]])
+			lignes.append(["De 0 à 1", "en %s s" % nombre(float(p.get("course_s", 2.0)), 1)])
+		"voyant":
+			var arrivent: Array = v.circuits.fils_vers(String(p["id"])) if v.circuits != null else []
+			lignes.append(["Allumé par", ", ".join(arrivent.map(func(f): return nom_bout(String(f["de"])))) if not arrivent.is_empty() else "rien (aucun fil n'y arrive)"])
+			return lignes
+	var partent: Array = v.circuits.fils_de(id) if v.circuits != null else []
+	if partent.is_empty():
+		lignes.append(["Relié à", "rien pour l'instant (tire un fil vers un propulseur ou un voyant)"])
+	else:
+		lignes.append(["Relié à", ", ".join(partent.map(func(f): return "%s%s" % [nom_bout(String(f["vers"])),
+			"" if float(f["gain"]) >= 0.999 and not bool(f["inverse"]) else " (%s %%%s)" % [nombre(100.0 * float(f["gain"])), ", inversé" if bool(f["inverse"]) else ""]]))])
+		var e := effet_composant(id)
+		lignes.append(["À fond, il", effet_txt(e[0], e[1])])
+	if not c.is_empty():
+		lignes.append(["Contact", vecteur_txt(c["point"]) + " m"])
+	return lignes
+
+
+## « Pavé 1 », « — » (aucune touche).
+static func touche_txt(code: String) -> String:
+	if code == "":
+		return "aucune (clic dessus depuis le cockpit)"
+	return load("res://scripts/commandes.gd").nom_lisible(code)
+
+
+## Les fils du vaisseau (ceux dont les deux bouts existent), dans l'ordre du plan.
+func fils() -> Array:
+	return v.circuits.fils if v.circuits != null else []
+
+
+func fil(id: String) -> Dictionary:
+	for f in fils():
+		if f["id"] == id:
+			return f
+	return {}
+
+
+## Le fil tel qu'il est écrit dans le plan (même s'il est ignoré).
+func fil_ecrit(id: String) -> Dictionary:
+	for f in plan.fils():
+		if f is Dictionary and String(f.get("id", "")) == id:
+			return f
+	return {}
+
+
+## Fiche d'un fil : ses deux bouts, sa longueur, sa masse, ses réglages, ce qu'il fait.
+func fiche_fil(id: String) -> Dictionary:
+	var f := fil(id)
+	var ecrit := fil_ecrit(id)
+	if f.is_empty():
+		var raison := ""
+		if v.circuits != null:
+			for x in v.circuits.fils_ignores:
+				if x["id"] == id:
+					raison = String(x["raison"])
+		return {"titre": "Fil " + id, "sous_titre": "fil ignoré", "lignes": [["Pourquoi", raison if raison != "" else "un de ses bouts n'existe plus"]],
+			"note": "Enlève-le, ou repose la pièce qui manque."}
+	var p := piece("circuits/" + id)
+	var m := float(p.get("masse_calculee", {}).get("masse", 0.0))
+	var lignes := [["De", nom_bout(String(f["de"]))], ["Vers", nom_bout(String(f["vers"]))],
+		["Longueur", "%s (en ligne droite)" % longueur_txt(float(f["longueur"]))], ["Masse", masse_courte(m)],
+		["Puissance", "%s %% de la poussée maximale quand le signal vaut 1" % nombre(100.0 * float(f["gain"]))],
+		["Inversé", "oui : il pousse quand on n'appuie PAS" if bool(f["inverse"]) else "non"]]
+	var e := effet_fil(f)
+	if not bool(f["inverse"]):
+		lignes.append(["À fond, il", effet_txt(e[0], e[1])])
+	else:
+		lignes.append(["Au repos, il", effet_txt(e[0], e[1])])
+	return {"titre": "Fil : %s → %s" % [nom_bout(String(f["de"])), nom_bout(String(f["vers"]))], "sous_titre": "fil électrique · " + id,
+		"lignes": lignes, "note": "Le signal va de 0 à 1 (ce ne sont pas encore des volts : l'alimentation électrique viendra plus tard). Plusieurs fils vers le même appareil : c'est le plus fort qui compte."}
+
+
+## Page « Les circuits du vaisseau » : les commandes, les fils, ce qu'ils font.
+func fiche_circuits() -> Dictionary:
+	var c = v.circuits
+	var composants: Array = c.ordre if c != null else []
+	var lfils: Array = fils()
+	var longueur := 0.0
+	var masse_fils := 0.0
+	for f in lfils:
+		longueur += float(f["longueur"])
+		masse_fils += float(piece("circuits/" + String(f["id"])).get("masse_calculee", {}).get("masse", 0.0))
+	var lignes := [["Commandes", "%d (boutons, leviers, voyants)" % composants.size()], ["Fils", "%d · %s · %s" % [lfils.size(), longueur_txt(longueur), masse_courte(masse_fils)]]]
+	var pris := 0
+	if c != null:
+		pris = c.commandes.size()
+	lignes.append(["Propulseurs commandés", "%d (ils n'obéissent plus qu'à leurs fils)" % pris if pris > 0 else "aucun"])
+	var sections := []
+	var lc := []
+	for id in composants:
+		var comp: Dictionary = c.composants[id]
+		var val := ""
+		match String(comp["type"]):
+			"bouton":
+				val = "%s · %s" % [String(comp["mode"]), nom_touche_court(String(comp["touche"]))]
+			"levier":
+				val = "%s / %s" % [nom_touche_court(String(comp["touche_plus"])), nom_touche_court(String(comp["touche_moins"]))]
+			"voyant":
+				val = String(comp["couleur"])
+		lc.append(ligne_liste(String(comp["nom"]), val, -1.0, {"genre": "ajout", "id": id}))
+	if not lc.is_empty():
+		sections.append({"titre": "LES COMMANDES (clic : la choisir)", "liste": lc})
+	var lf := []
+	for f in lfils:
+		lf.append(ligne_liste("%s → %s" % [nom_bout(String(f["de"])), nom_bout(String(f["vers"]))],
+			"%s %%%s · %s" % [nombre(100.0 * float(f["gain"])), " inversé" if bool(f["inverse"]) else "", longueur_txt(float(f["longueur"]))],
+			-1.0, {"genre": "fil", "id": String(f["id"])}))
+	if not lf.is_empty():
+		sections.append({"titre": "LES FILS (clic : le choisir)", "liste": lf})
+	if c != null and not c.fils_ignores.is_empty():
+		var li := []
+		for x in c.fils_ignores:
+			li.append(ligne_liste("Fil %s" % String(x["id"]), String(x["raison"]), -1.0, {"genre": "fil", "id": String(x["id"])}))
+		sections.append({"titre": "FILS IGNORÉS (un bout n'existe plus)", "liste": li})
+	return {"titre": "Les circuits du vaisseau", "sous_titre": "électronique · boutons, leviers, voyants, fils", "lignes": lignes,
+		"sections": sections,
+		"note": "Pose un bouton (catalogue : Pièces à poser › Électronique), puis tire un fil de ce bouton vers un propulseur, un moteur ou un voyant. Dans le jeu, la touche du bouton (ou un clic dessus depuis le cockpit) fait pousser ce qui y est relié. Un propulseur relié n'obéit plus qu'à ses fils."}
+
+
+static func nom_touche_court(code: String) -> String:
+	return "—" if code == "" else load("res://scripts/commandes.gd").nom_lisible(code)
 
 
 # =====================================================================

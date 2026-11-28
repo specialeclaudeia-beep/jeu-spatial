@@ -18,6 +18,12 @@ extends RefCounted
 ##     l'extérieur, une plaque se couche sur la surface, une aile part de la coque, une poutre en sort).
 ## Le dessin est PROVISOIRE (formes simples), la physique non. Pas de carburant : la masse ne change pas.
 ##
+## Étape 9 : l'ÉLECTRONIQUE (bouton, levier, voyant : « electronique » dans le modèle). Leur morceau
+## « contact » (type bouton, levier ou voyant) est ce que les fils relient (section « circuits » du plan,
+## scripts/physique/circuits.gd). Un réglage « touche » ({cle, nom, touche: true}) est une touche du clavier
+## écrite comme dans scripts/commandes.gd (« p:4194439 » : la touche 1 du pavé numérique). Ces pièces n'ont
+## pas de jumelle, même en symétrie : ce sont des commandes, une seule suffit.
+##
 ## Étape 7 : les PIÈCES MOBILES (charnière, vérin, aile repliable, jambe de train) ont leurs propres
 ## articulations (articulations()), écrites dans l'ensemble : {"articulations": [{"id": "mouvement", …}]}.
 ## Leurs morceaux qui bougent disent « articulation » : "mouvement" (le plan en fait « charniere_1/mouvement »,
@@ -118,6 +124,19 @@ const MODELES := {
 			{"cle": "charge_t", "nom": "Poids porté", "unite": "t", "min": 0.2, "max": 30.0, "pas": 0.1, "defaut": 3.0, "decimales": 1},
 			{"cle": "rentree", "nom": "Rentre vers", "choix": ["avant", "arriere"], "defaut": "avant"},
 			{"cle": "orientable", "nom": "Roue qui tourne", "choix": ["non", "oui"], "defaut": "non"}]},
+	# --- étape 9 : électronique ---
+	"bouton": {"nom": "Bouton", "attache": "y", "electronique": true,
+		"description": "Bouton du tableau de bord. Relie-le par un fil à un propulseur, un moteur ou un voyant : poussoir, il les allume tant qu'on appuie ; interrupteur, un appui allume, un autre éteint. Dans le jeu : sa touche, ou un clic dessus depuis le cockpit.",
+		"reglages": [{"cle": "mode", "nom": "Fonctionnement", "choix": ["poussoir", "interrupteur"], "defaut": "poussoir"},
+			{"cle": "touche", "nom": "Touche", "touche": true, "defaut": ""}]},
+	"levier": {"nom": "Levier", "attache": "y", "electronique": true,
+		"description": "Levier qu'on pousse ou qu'on tire avec deux touches : il donne un signal de 0 à 1 qui reste où on l'a mis (comme une manette des gaz). Relié à un propulseur, il règle sa poussée.",
+		"reglages": [{"cle": "course_s", "nom": "Temps de 0 à 1", "unite": "s", "min": 0.2, "max": 10.0, "pas": 0.1, "defaut": 2.0, "decimales": 1},
+			{"cle": "touche_plus", "nom": "Touche : pousser", "touche": true, "defaut": ""},
+			{"cle": "touche_moins", "nom": "Touche : tirer", "touche": true, "defaut": ""}]},
+	"voyant": {"nom": "Voyant", "attache": "y", "electronique": true,
+		"description": "Petite lampe du tableau de bord : elle s'allume quand le fil qui y arrive porte un signal (bouton appuyé, levier poussé).",
+		"reglages": [{"cle": "couleur", "nom": "Couleur", "choix": ["vert", "orange", "rouge", "bleu"], "defaut": "vert"}]},
 	"reservoir": {"nom": "Réservoir", "attache": "garde",
 		"description": "Réservoir d'eau ou d'air pour la vie à bord (pas de carburant : les moteurs n'en ont pas besoin).",
 		"reglages": [{"cle": "volume_l", "nom": "Volume", "unite": "L", "min": 20.0, "max": 5000.0, "pas": 10.0,
@@ -150,12 +169,28 @@ const PROPOSITIONS := [
 	["Pièces mobiles", "Aile repliable (2,5 × 1,4 m)", "aile_repliable", {}],
 	["Pièces mobiles", "Jambe de train (3 t)", "jambe_train", {}],
 	["Pièces mobiles", "Jambe de train avant, roue qui tourne", "jambe_train", {"orientable": "oui", "charge_t": 1.5, "hauteur_m": 0.9}],
+	["Électronique", "Bouton poussoir", "bouton", {}],
+	["Électronique", "Interrupteur (un appui : marche, un autre : arrêt)", "bouton", {"mode": "interrupteur"}],
+	["Électronique", "Levier (de 0 à 1)", "levier", {}],
+	["Électronique", "Voyant", "voyant", {}],
 ]
+
+## Étape 9 : masses des pièces de l'électronique (fiches techniques d'avions) : un bouton poussoir lumineux
+## de tableau de bord pèse 30 à 60 g, un petit levier avec son capteur de position 300 à 600 g, un voyant
+## 10 à 20 g.
+const MASSE_BOUTON := 0.045
+const MASSE_LEVIER := 0.45
+const MASSE_VOYANT := 0.015
+## Couleurs des voyants (et de la lampe d'un bouton) : éteint → allumé.
+const COULEURS_VOYANT := {"vert": Color(0.15, 1.0, 0.3), "orange": Color(1.0, 0.55, 0.05), "rouge": Color(1.0, 0.12, 0.08),
+	"bleu": Color(0.2, 0.5, 1.0)}
 
 ## Noms affichés des choix qui ne sont ni des matières ni des contenus.
 const NOMS_CHOIX := {
 	"ailes": "ailes (1 = ouvertes)", "train": "train (1 = sorti)", "vertical": "vol vertical (1 = vertical)",
 	"avant": "vers l'avant", "arriere": "vers l'arrière", "oui": "oui", "non": "non",
+	"poussoir": "poussoir (marche tant qu'on appuie)", "interrupteur": "interrupteur (un appui : marche / arrêt)",
+	"vert": "vert", "orange": "orange", "rouge": "rouge", "bleu": "bleu",
 }
 
 
@@ -179,6 +214,21 @@ static func porte(modele: String) -> String:
 ## Vrai pour une pièce mobile (elle a ses propres articulations).
 static func mobile(modele: String) -> bool:
 	return porte(modele) != ""
+
+
+## Étape 9 : vrai pour une pièce de l'électronique (bouton, levier, voyant).
+static func electronique(modele: String) -> bool:
+	return MODELES.has(modele) and bool(MODELES[modele].get("electronique", false))
+
+
+## Les réglages « touche » d'un modèle (clés).
+static func cles_touches(modele: String) -> Array:
+	var sortie := []
+	if MODELES.has(modele):
+		for d in MODELES[modele]["reglages"]:
+			if bool(d.get("touche", false)):
+				sortie.append(String(d["cle"]))
+	return sortie
 
 
 ## Remplit un ensemble du plan d'après son modèle et ses réglages : ses pièces, et ses articulations s'il en a.
@@ -211,6 +261,11 @@ static func reglages_complets(modele: String, r := {}) -> Dictionary:
 		var v = r.get(cle, d["defaut"])
 		if d.has("choix"):
 			sortie[cle] = String(v) if (d["choix"] as Array).has(String(v)) else String(d["defaut"])
+		elif bool(d.get("touche", false)):
+			# une touche du clavier (« p:… » ou « l:… », comme scripts/commandes.gd) ; sinon aucune
+			var t := String(v) if v != null else ""
+			var m := t.split(":")
+			sortie[cle] = t if m.size() == 2 and (m[0] == "p" or m[0] == "l") and m[1].is_valid_int() and m[1].to_int() > 0 else ""
 		else:
 			sortie[cle] = clampf(float(v), float(d["min"]), float(d["max"]))
 	return sortie
@@ -417,6 +472,30 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 					"masse_kg": snappedf(KG_ROUE_PAR_M3 * PI * rr * rr * 0.6 * rr, 0.01), "articulation": "pivot"},
 				roue,
 			]
+		# étape 9 : l'électronique. Le « contact » est ce que les fils relient (il ne pèse pas : la masse est
+		# dans le boîtier)
+		"bouton":
+			return [
+				{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": [0.04, 0.012, 0.04], "position": [0.0, 0.006, 0.0],
+					"masse_kg": MASSE_BOUTON, "matiere": "aluminium"},
+				{"id": "contact", "type": "bouton", "point": [0.0, 0.02, 0.0], "mode": String(r["mode"]), "touche": String(r["touche"]),
+					"nom": id_ensemble if id_ensemble != "" else "bouton"},
+			]
+		"levier":
+			return [
+				{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": [0.06, 0.03, 0.1], "position": [0.0, 0.015, 0.0],
+					"masse_kg": MASSE_LEVIER, "matiere": "aluminium"},
+				{"id": "contact", "type": "levier", "point": [0.0, 0.08, 0.0], "course_s": _f(r, "course_s"),
+					"touche_plus": String(r["touche_plus"]), "touche_moins": String(r["touche_moins"]),
+					"nom": id_ensemble if id_ensemble != "" else "levier"},
+			]
+		"voyant":
+			return [
+				{"id": "boitier", "type": "bloc", "forme": "cylindre", "dimensions_m": [0.024, 0.008], "position": [0.0, 0.004, 0.0],
+					"rotation_deg": [90.0, 0.0, 0.0], "masse_kg": MASSE_VOYANT, "matiere": "aluminium"},
+				{"id": "contact", "type": "voyant", "point": [0.0, 0.012, 0.0], "couleur": String(r["couleur"]),
+					"nom": id_ensemble if id_ensemble != "" else "voyant"},
+			]
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			return [{"id": "reservoir", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dr.x, 0.0001), snappedf(dr.y, 0.0001)],
@@ -483,6 +562,12 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 			var c3 := _f(r, "corde_m")
 			var rf := 0.02 + 0.045 * c3
 			return AABB(Vector3(-rf, -maxf(0.045 * c3, rf), -c3 * 0.5), Vector3(b2 + rf, 2.0 * maxf(0.045 * c3, rf), c3))
+		"bouton":
+			return AABB(Vector3(-0.02, 0.0, -0.02), Vector3(0.04, 0.024, 0.04))
+		"levier":
+			return AABB(Vector3(-0.03, 0.0, -0.05), Vector3(0.06, 0.13, 0.1))
+		"voyant":
+			return AABB(Vector3(-0.012, 0.0, -0.012), Vector3(0.024, 0.02, 0.024))
 		"jambe_train":
 			var hj := _f(r, "hauteur_m")
 			var rj := _f(r, "rayon_roue_m")
@@ -511,6 +596,12 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 			return "porte %s t · %s" % [_nombre(_f(r, "charge_t"), 1), kg]
 		"reservoir":
 			return "%s L · %s" % [_nombre(_f(r, "volume_l"), 0), kg]
+		"bouton":
+			return "%s · %s g" % [String(r["mode"]), _nombre(m * 1000.0, 0)]
+		"levier":
+			return "de 0 à 1 en %s s · %s g" % [_nombre(_f(r, "course_s"), 1), _nombre(m * 1000.0, 0)]
+		"voyant":
+			return "%s · %s g" % [String(r["couleur"]), _nombre(m * 1000.0, 0)]
 	return kg
 
 
@@ -633,6 +724,32 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 				f["articulation"] = "pivot"
 			morceaux.append(_forme("boite", Vector3(2.2 * dj.x, 0.06, 2.2 * dj.x), Transform3D(Basis.IDENTITY, Vector3(0, -0.03, 0)), Color(0.85, 0.62, 0.1), 0.6, 0.45))
 			return morceaux
+		# étape 9 : la lampe d'un bouton, d'un levier ou d'un voyant est une « lueur » reliée à son contact
+		# (le jeu l'allume selon le signal : id_physique « …/contact »)
+		"bouton":
+			var lampe := _forme("cylindre", Vector3(0.011, 0.011, 0.006), Transform3D(Basis.IDENTITY, Vector3(0, 0.021, 0)), Color.BLACK, 0.0, 1.0, "lueur")
+			_lampe(lampe, "orange" if String(r["mode"]) == "interrupteur" else "vert")
+			return [
+				_forme("boite", Vector3(0.04, 0.012, 0.04), Transform3D(Basis.IDENTITY, Vector3(0, 0.006, 0)), sombre, 0.3, 0.6),
+				_forme("cylindre", Vector3(0.014, 0.014, 0.006), Transform3D(Basis.IDENTITY, Vector3(0, 0.015, 0)), Color(0.75, 0.76, 0.78), 0.9, 0.3),
+				lampe,
+			]
+		"levier":
+			var pommeau := _forme("boite", Vector3(0.012, 0.012, 0.012), Transform3D(Basis.IDENTITY, Vector3(0, 0.03, -0.035)), Color.BLACK, 0.0, 1.0, "lueur")
+			_lampe(pommeau, "bleu")
+			return [
+				_forme("boite", Vector3(0.06, 0.03, 0.1), Transform3D(Basis.IDENTITY, Vector3(0, 0.015, 0)), sombre, 0.3, 0.6),
+				_forme("cylindre", Vector3(0.006, 0.006, 0.09), Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(0, 0.07, 0.012)), Color(0.75, 0.76, 0.78), 0.9, 0.3),
+				_forme("gelule", Vector3(0.013, 0.03, 0.0), Transform3D(Basis(Vector3.RIGHT, -0.35), Vector3(0, 0.115, -0.004)), Color(0.24, 0.24, 0.26), 0.1, 0.7),
+				pommeau,
+			]
+		"voyant":
+			var dome := _forme("cylindre", Vector3(0.008, 0.01, 0.008), Transform3D(Basis.IDENTITY, Vector3(0, 0.012, 0)), Color.BLACK, 0.0, 1.0, "lueur")
+			_lampe(dome, String(r["couleur"]))
+			return [
+				_forme("cylindre", Vector3(0.012, 0.012, 0.008), Transform3D(Basis.IDENTITY, Vector3(0, 0.004, 0)), sombre, 0.3, 0.6),
+				dome,
+			]
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			var blanc := Color(0.84, 0.84, 0.82) if String(r["contenu"]) == "eau" else Color(0.32, 0.5, 0.72)
@@ -646,6 +763,14 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 
 static func _forme(forme: String, taille: Vector3, xf: Transform3D, couleur: Color, metal: float, rugosite: float, role := "") -> Dictionary:
 	return {"forme": forme, "taille": taille, "xf": xf, "couleur": couleur, "metal": metal, "rugosite": rugosite, "role": role, "vitre": false}
+
+
+## Étape 9 : une lampe de l'électronique (couleur allumée ; le jeu la relie au contact de sa pièce).
+static func _lampe(f: Dictionary, couleur: String) -> void:
+	var c: Color = COULEURS_VOYANT.get(couleur, COULEURS_VOYANT["vert"])
+	f["lueur_faible"] = c.darkened(0.5)
+	f["lueur_forte"] = c
+	f["sortie_physique"] = "contact"
 
 
 static func _couleur(matiere: String) -> Color:
