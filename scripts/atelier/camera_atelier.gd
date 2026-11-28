@@ -7,6 +7,10 @@ extends Camera3D
 ##     point (,) : cadrer la pièce choisie, Origine : cadrer tout le vaisseau.
 ## « vitesse » (réglage du menu, de ×0,25 à ×4) multiplie tous les mouvements.
 ## La caméra ne descend pas sous le sol du hangar (sol_min) : on ne voit jamais le dessous du décor.
+## Étape 9 : la caméra DRONE (menu Caméra ▾) vole partout, jusque dans le cockpit pour poser les boutons :
+## Z Q S D (touches W A S D à leur place sur le clavier) pour avancer et glisser, A / E pour descendre et
+## monter, Maj : plus vite ; la molette avance ; clic molette en glissant : regarder autour (elle tourne sur
+## place, la cible est à 25 cm devant elle).
 
 signal bougee
 
@@ -23,6 +27,10 @@ var distance := 22.0
 var vitesse := 1.0
 var sol_min := 0.15                   # hauteur la plus basse de la caméra (m) ; -INF = sans limite
 var _glisse := ""                     # "", "tourner", "deplacer", "zoom"
+var drone := false                    # étape 9 : la caméra vole (voir voler())
+const DISTANCE_DRONE := 0.25          # m : en drone, la cible est juste devant l'objectif
+const VITESSE_DRONE := 1.2            # m/s (× la vitesse du menu ; Maj : × 4)
+const PAS_DRONE := 0.12               # m par cran de molette
 
 
 func _ready() -> void:
@@ -34,11 +42,14 @@ func _ready() -> void:
 
 ## Place la caméra d'après cible, lacet, tangage, distance.
 func appliquer() -> void:
-	distance = clampf(distance, DISTANCE_MIN, DISTANCE_MAX)
+	distance = DISTANCE_DRONE if drone else clampf(distance, DISTANCE_MIN, DISTANCE_MAX)
 	tangage = clampf(tangage, -TANGAGE_MAX, TANGAGE_MAX)
 	var dir := direction()
 	var pos := cible - dir * distance
-	if is_finite(sol_min) and pos.y < sol_min:
+	if drone and is_finite(sol_min) and pos.y < sol_min:
+		cible.y += sol_min - pos.y   # le drone se pose sur le sol du hangar, il ne passe pas dessous
+		pos.y = sol_min
+	elif is_finite(sol_min) and pos.y < sol_min:
 		# trop bas : on relève la caméra (en gardant la distance) juste au-dessus du sol
 		var s := clampf((cible.y - sol_min) / distance, -1.0, 1.0)
 		tangage = clampf(asin(s), -TANGAGE_MAX, TANGAGE_MAX)
@@ -71,10 +82,55 @@ func deplacer(dx: float, dy: float, hauteur_ecran := 720.0) -> void:
 	appliquer()
 
 
-## Rapprocher (crans > 0) ou éloigner (crans < 0).
+## Rapprocher (crans > 0) ou éloigner (crans < 0). En drone : avancer ou reculer.
 func zoomer(crans: float) -> void:
-	distance /= pow(PAS_ZOOM, crans * vitesse)
+	if drone:
+		cible += direction() * PAS_DRONE * crans * vitesse
+	else:
+		distance /= pow(PAS_ZOOM, crans * vitesse)
 	appliquer()
+
+
+## Étape 9 : passer en drone (ou revenir à la caméra qui tourne autour d'un point), sans bouger l'objectif.
+func passer_drone(oui: bool) -> void:
+	if oui == drone:
+		return
+	var pos := global_transform.origin
+	drone = oui
+	near = 0.01 if oui else 0.05
+	distance = DISTANCE_DRONE if oui else 6.0
+	cible = pos + direction() * distance
+	appliquer()
+
+
+## Étape 9 : le drone à cet endroit (repère du monde), regardant dans cette direction.
+func placer_regard(oeil: Vector3, regard: Vector3) -> void:
+	if not drone:
+		drone = true
+		near = 0.01
+	var d := regard.normalized()
+	tangage = asin(clampf(d.y, -1.0, 1.0))
+	lacet = atan2(-d.x, -d.z)
+	distance = DISTANCE_DRONE
+	cible = oeil + direction() * distance
+	appliquer()
+
+
+## Étape 9 : le drone avance selon les touches tenues (à leur place sur le clavier : W A S D Q E, soit
+## Z Q S D A E sur un clavier français). Renvoie vrai s'il a bougé.
+func voler(dt: float) -> bool:
+	if not drone:
+		return false
+	var av := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+	var co := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	var ha := float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q))
+	if Input.is_key_pressed(KEY_CTRL) or (av == 0.0 and co == 0.0 and ha == 0.0):
+		return false
+	var b := global_transform.basis
+	var v := VITESSE_DRONE * vitesse * (4.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	cible += (direction() * av + b.x * co + Vector3.UP * ha) * v * dt
+	appliquer()
+	return true
 
 
 ## Vues toutes faites : "face" (de devant), "arriere", "droite", "gauche", "dessus", "dessous", "trois_quarts".
@@ -104,6 +160,9 @@ func vue(nom: String) -> void:
 
 ## Cadrer une boîte (AABB, repère du monde) : la cible au centre, assez loin pour tout voir.
 func cadrer(boite: AABB) -> void:
+	if drone:   # (cadrer quitte le drone : la caméra tourne de nouveau autour du centre)
+		drone = false
+		near = 0.05
 	cible = boite.get_center()
 	var r := maxf(boite.size.length() * 0.5, 0.3)
 	distance = clampf(r / sin(deg_to_rad(fov) * 0.5) * 1.05, DISTANCE_MIN, DISTANCE_MAX)
