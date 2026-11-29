@@ -1,0 +1,10 @@
+# HABITAT-1 · Supervision O₂ (poste HORS LIGNE)
+# Ce programme est archivé ici pour référence.
+
+always repeat frequency(60)
+    ask o2
+    if o2 < 19.5
+        then start alarm
+        send "O2 BAS — HABITAT"
+    else
+        show "O2 nominale"

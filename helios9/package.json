@@ -1,0 +1,12 @@
+{
+  "name": "helios9-ide",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "HELIOS-9 — Éditeur de programmation embarquée pour le vaisseau RV Cassiopeia (projet de jeu spatial). Application web autonome, sans dépendances.",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "check": "node --check js/main.js && node --check js/atelier/atelier.js && node --check js/atelier/room.js && node --check js/atelier/fx.js && node --check js/atelier/lutin.js && node --check js/atelier/tween.js && node --check js/lang/hel.js && node --check js/bridge/helBridge.js && node --check js/bridge/wasm/hel_engine.js && echo \"syntaxe OK\"",
+    "test": "node --test test/"
+  }
+}

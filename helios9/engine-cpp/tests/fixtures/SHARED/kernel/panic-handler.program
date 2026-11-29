@@ -1,0 +1,13 @@
+# PARTAGÉ · Gestionnaire de panique (noyaux)
+# Déployé sur tous les postes — ne pas modifier sans laisser-passer
+
+safe = 1
+always repeat frequency(240)
+    ask hull
+    if hull < 60
+        then stop engine
+        stop reactor
+        start alarm
+        send "PANIC — ARRÊT GÉNÉRAL"
+    else
+        send "PANIC IDLE"

@@ -1,0 +1,121 @@
+# HELIOS-9 — Intégrer le moteur HEL-Lang dans Godot
+
+Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
+et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
+dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
+
+## Ce qui est livré (vérifié)
+
+| Élément | État |
+|---|---|
+| Moteur HEL-Lang en C++17 (parseur + interpréteur) | ✅ compilé, 111 vérifications natives vertes (`make test`) |
+| CLI (`hel run fichier.program`) | ✅ |
+| Module WASM pour navigateur (Emscripten) | ✅ généré, chargé par la GUI (`js/bridge/helBridge.js`) |
+| ABI C `hel_engine_version / run / run_ex / run_ex2 / free` | ✅ testée (native + WASM via ccall) |
+| Façade `HelEngineAdapter` (`godot_adapter.cpp`) | ⚠️ code réel, non compilé ici (godot-cpp absent hors ligne) |
+| Analyse statique (`analyze`) | ❌ non portée (reste dans `js/lang/hel.js`, côté GUI) |
+| GDExtension compilée | ❌ à écrire avec godot-cpp (étapes ci-dessous) |
+
+## 1. Choisir la voie d'intégration
+
+### Voie A — GDExtension (recommandée, Godot 4.2+)
+Le moteur reste un module natif ; GDScript/C# consomme les résultats.
+
+### Voie B — Module statique dans le binaire Godot
+Compiler directement les sources `engine-cpp/src/*.cpp` (+ `godot/godot_adapter.cpp`)
+dans Godot (module SCons `modules/helios9/`). Aucun chargement dynamique.
+Plus simple pour un jeu solo, pas distribuable séparément.
+
+## 2. Voie A — étapes concrètes
+
+1. **Installer Godot 4.2+** et **godot-cpp** (clone + `scons`).
+2. Créer `gdnative/` dans votre projet avec un `SConstruct` qui compile :
+   - `engine-cpp/src/*.cpp` (ast, lexer, sensors, expr, parser, interpreter, capi)
+   - `godot/godot_adapter.cpp`
+   - votre classe `HelEngineExtension : public GDExtension`
+3. Classe d'exposition minimale (brouillon réellement compilable avec godot-cpp) :
+   ```cpp
+   #include <godot_cpp/classes/ref.hpp>
+   #include <godot_cpp/variant/utility_functions.hpp>
+   #include "godot_adapter.cpp"
+
+   class HelEngine : public godot::RefCounted {
+       GDCLASS(HelEngine, godot::RefCounted)
+   public:
+       static godot::String version() {
+           return godot::String::utf8(hel_godot::HelEngineAdapter::version().c_str());
+       }
+       static godot::String run_program(const godot::String& source) {
+           return godot::String::utf8(
+               hel_godot::HelEngineAdapter::run(std::string(source.utf8().get_data())).c_str());
+       }
+   protected:
+       static void _bind_methods() {
+           ClassDB::bind_static_method("HelEngine", D_METHOD("version"), &HelEngine::version);
+           ClassDB::bind_static_method("HelEngine", D_METHOD("run_program", "source"),
+                                       &HelEngine::run_program);
+       }
+   };
+   ```
+4. `extension_api.json` + `.gdextension` déclarés ; libextension compilée pour
+   chaque cible (`target=template_debug|template_release`, plateformes desktop).
+5. Côté GDScript :
+   ```gdscript
+   var json = JSON.parse_string(HelEngine.run_program(code_text))
+   for line in json.lines: print(line.type, ": ", line.text)
+   for evt in json.events: _dispatch_event(evt)
+   ```
+
+## 3. Mapper les événements du moteur vers le jeu
+
+| `evt.type` | `evt.data` | Usage possible dans le jeu |
+|---|---|---|
+| `machine` | `machine`, `action` (start/stop/put), `value?` | faire vivre les stations (portes, alarmes, réacteur) |
+| `ask` | `name`, `value` | SONDEs : afficher O2/fuel/temp… |
+| `show` | `text`, `value` | console du terminal HELIOS-9 |
+| `send` | `message`, `to`, `messageType` | bus réseau : pont `send` → réseau multijoueur |
+| `recv` | `message`, `from`, `messageType` | messages entrants (fakeInbox côté jeu) |
+| `approb` (event `send` type `message` `approb …`) | `message` | panneau « demande d'autorisation » dans le jeu |
+| `confirm` | `action`, `ok` | réponse du jeu à l'approb (délai `CONFIRM_TICKS=20`) |
+| `log` | `text` | journal de bord du capitaine |
+| `error` / `warn` | `detail` | HUD d'erreur, cesser l'exécution |
+| `wait` | `ticks` | synchroniser l'animation avec l'exécution |
+| `done` | `ok`, `outputs`, `aborted` | fin de programme → feedback UI |
+
+`approb` réel : la demande part comme un `message` préfixé `approb ` ; le jeu
+doit répondre comme un message `DONE` (ou rien → `confirm(n)` avec `n < 20`
+échoue volontairement). Sémantique complète : `js/lang/hel.js` (oracle) et
+`engine-cpp/src/interpreter.cpp` (port 1:1).
+
+## 4. Checklist de validation dans Godot
+
+- [ ] `HelEngine.version()` renvoie `hel-engine 0.9.0-cpp`
+- [ ] Les 13 fixtures (`engine-cpp/tests/fixtures/**/*.program`) s'exécutent :
+      `hel run <fixture>` (CLI) doit afficher `ok=true`
+- [ ] Un programme d'exemple avec `machine` commute bien l'état de la station
+- [ ] `approb` → panneau ; réponse → `confirm` OK ; silence → branche `else`
+- [ ] `clear screen` ne doit pas quitter le jeu (interception côté adaptateur)
+- [ ] Graine fixée (`run_ex`, seed≠0) → même sortie bit-à-bit entre deux lancements
+- [ ] Manette (phase 2) : axes joystick transmis via `run_ex2` (sur-ensemble additif) — jamais via `run_ex`
+- [ ] Release : compiler en `template_release`, vérifier l'absence de `stdout` bloquant
+
+## 5. Limites connues (honnêtes)
+
+- Pas d'analyse statique côté C++ (`js/lang/hel.js#analyze` seulement).
+  Le jeu doit valider les programmes **avant** soumission (ex. via la GUI web
+  ou un futur port de `analyze`).
+- Pas de cadence temps réel : le moteur est instantané ; le rythme est à
+  gérer côté jeu (rejeu d'événements, comme `js/atelier/atelier.js`).
+- Sondes déterministes par graine ; `Math.random` n'existe pas. Choisissez
+  `seed` par partie (sauvegarde) pour une simulation rejouable.
+- Interruptions `wait` : borne de sécurité `WAIT_MAX_TICKS = 5000` ticks.
+- `frequency(n)` sur `send` est **ignoré** (comme dans la simulation TEST JS).
+
+## 6. Rappels de build local (déjà validés sur cette machine)
+
+```bash
+cd engine-cpp && make        # CLI + tests natifs (sans Godot)
+make test                    # 111 vérifications
+make wasm                    # module navigateur (Emscripten requis hors dépôt)
+./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program
+```

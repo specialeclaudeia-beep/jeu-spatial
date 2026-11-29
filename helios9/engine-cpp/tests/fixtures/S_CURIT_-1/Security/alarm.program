@@ -1,0 +1,10 @@
+# SÉCURITÉ-1 · Détection périmètre arrière
+# Toute détection déclenche alarme + diffusion
+
+always repeat frequency(240)
+    ask motion
+    if motion = 1
+        then start alarm
+        send "INTRUSION SECTEUR-C"
+    else
+        then stop alarm

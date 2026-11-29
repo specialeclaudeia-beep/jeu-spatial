@@ -1,0 +1,12 @@
+# NAVIGATION-1 · Station-keeping (PARTAGÉ)
+# Maintien de position basse atmosphère
+# Déployé sur PROPULSION-1 et NAVIGATION-1
+
+drift = 0
+always repeat frequency(60)
+    ask hull
+    if hull < 90
+        then stop engine
+        send "STRUCTURE CRITIQUE — abandon maintien"
+    else
+        send "STATION-KEEP OK"

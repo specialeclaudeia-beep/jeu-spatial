@@ -1,0 +1,202 @@
+/* ═══════════════════════════════════════════════════════════
+   HELIOS-9 — Base & mise en page
+   Palette : fond #111715 · vert #38D66B · vert foncé #176B3A · rouge #F04444
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  /* Fonds */
+  --bg:            #111715;
+  --panel:         #151D1A;   /* panneaux (sidebar, terminal) */
+  --panel-2:       #18211D;   /* cartes internes */
+  --panel-3:       #1D2723;   /* survols / éléments actifs */
+  --editor-bg:     #131A17;
+  --terminal-bg:   #0E1412;
+
+  /* Traits */
+  --line:          #22302A;
+  --line-strong:   #2F4439;
+
+  /* Verts */
+  --green:         #38D66B;
+  --green-strong:  #4CE084;
+  --green-dim:     #176B3A;
+  --green-faint:   #35A065;   /* vert profond lisible sur fond sombre (variables) */
+  --green-soft:    rgba(56, 214, 107, 0.12);
+  --green-softer:  rgba(56, 214, 107, 0.07);
+
+  /* Rouges / alertes */
+  --red:           #F04444;
+  --red-soft:      rgba(240, 68, 68, 0.12);
+  --warn:          #E0B15C;   /* avertissements (ocre discret) */
+  --warn-soft:     rgba(224, 177, 92, 0.12);
+
+  /* Textes */
+  --text:          #DCE8E0;
+  --text-dim:      #93A99E;
+  --text-faint:    #5F7267;
+
+  /* Typographies */
+  --font-ui:   "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Dimensions */
+  --topbar-h:    52px;
+  --statusbar-h: 26px;
+  --sidebar-w:   304px;
+  --tab-h:       38px;
+  --terminal-h:  208px;  /* Piloté en JS pour le redimensionnement */
+
+  --radius: 6px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: dark; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background:
+    radial-gradient(ellipse 120% 80% at 50% -10%, rgba(56,214,107,.05), transparent 55%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  display: grid;
+  grid-template-rows: var(--topbar-h) 1fr var(--statusbar-h);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: rgba(56, 214, 107, 0.28); color: #F2FBF5; }
+
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 2px; box-shadow: 0 0 0 4px rgba(56,214,107,.15); }
+
+/* Barres de défilement fines, dans l'esprit « console embarquée » */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2A3A32; border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #3A5044; border: 2px solid transparent; background-clip: content-box; }
+* { scrollbar-width: thin; scrollbar-color: #2A3A32 transparent; }
+
+button { font-family: inherit; }
+
+/* ═══════════ Disposition générale ═══════════ */
+
+#workbench {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  min-height: 0;
+  min-width: 0;
+}
+
+#editor-zone {
+  display: grid;
+  grid-template-rows: var(--tab-h) minmax(0, 1fr) auto 0px; /* terminal-restore hors grille */
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--editor-bg);
+}
+/* Le panneau terminal devient une ligne quand visible */
+#editor-zone.terminal-visible {
+  grid-template-rows: var(--tab-h) minmax(0, 1fr) 6px var(--terminal-h);
+}
+
+#sidebar {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Étiquettes de section (micro-typographie) */
+.side-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.side-label--inline { margin: 0; }
+
+.side-block {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Boutons icônes génériques */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px; height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color .12s, background .12s, border-color .12s;
+}
+.icon-btn:hover { color: var(--green); background: var(--green-softer); }
+.icon-btn:active { background: var(--green-soft); }
+.icon-btn svg { width: 15px; height: 15px; }
+
+/* États de connexion : points */
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--text-faint);
+  flex: 0 0 auto;
+}
+.status-dot.is-online   { background: var(--green); box-shadow: 0 0 6px rgba(56,214,107,.55); }
+.status-dot.is-degraded { background: var(--warn);  box-shadow: 0 0 6px rgba(224,177,92,.5); }
+.status-dot.is-offline  { background: var(--red); }
+
+/* ═══════════ Barre de statut ═══════════ */
+
+#statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  background: #0D1311;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-dim);
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sb-left, .sb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sb-item { display: inline-flex; align-items: center; gap: 6px; }
+.sb-computer { color: var(--green); }
+.sb-path { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+.sb-dirty { color: var(--warn); }
+.sb-dirty.is-clean { color: var(--text-faint); }
+.sb-sep { width: 1px; height: 12px; background: var(--line-strong); }
+.sb-reset {
+  background: none; border: 1px solid var(--line-strong); border-radius: 3px;
+  color: var(--text-faint); font-size: 9px; letter-spacing: .08em; text-transform: uppercase;
+  padding: 2px 6px; cursor: pointer; font-family: var(--font-mono);
+}
+.sb-reset:hover { color: var(--red); border-color: var(--red); }
+
+/* ═══════════ Responsive minimal ═══════════ */
+@media (max-width: 980px) {
+  :root { --sidebar-w: 240px; }
+  .tb-sub, .tb-link { display: none; }
+}
+
+/* Icônes inline (svg sans dimensions propres) */
+.tree-icon svg      { width: 15px; height: 15px; display: block; }
+.tab-icon svg       { width: 14px; height: 14px; display: block; }
+.component-icon svg { width: 15px; height: 15px; display: block; }
+.cmd-item svg       { width: 12px; height: 12px; }
+.sb-computer svg    { width: 12px; height: 12px; }

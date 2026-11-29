@@ -1,0 +1,9 @@
+# NAVIGATION-1 · Correction d'orbite
+# Correction douce, cadence jeu (ticks)
+
+always repeat frequency(10)
+    ask voltage
+    if voltage < 24
+        send "BUS FAIBLE — correction reportée"
+    else
+        show "correction appliquée"

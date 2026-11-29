@@ -1,0 +1,12 @@
+# PROPULSION-1 · Régulation du refroidissement
+# Enclenche le RC-1 quand le moteur dépasse 590 °C
+
+coolant = 0
+always repeat frequency(60)
+    ask temp
+    if temp > 590
+        then start cooler
+        show "refroidissement actif"
+    else
+        then stop cooler
+        show "refroidissement coupé"
