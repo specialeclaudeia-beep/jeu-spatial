@@ -15,6 +15,7 @@ const Reperes = preload("res://scripts/physique/reperes.gd")
 const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
 const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
+const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const R := 600000.0
 const GM := 9.81 * 600000.0 * 600000.0
 
@@ -316,6 +317,7 @@ func _lancer() -> void:
 	_tests_atmosphere()
 	_tests_masses_mobiles()
 	_tests_vie_a_bord()
+	_tests_helios9()
 
 	var duree := (Time.get_ticks_msec() - debut) / 1000.0
 	var couleur := "#5fe08a" if reussis == total else "#ffcc55"
@@ -3220,3 +3222,222 @@ func _tests_vie_a_bord() -> void:
 		"Vie à bord : une paroi faible cède en montant",
 		"Verrière rendue faible (40 kPa) : tient au sol (%s) et à 70 kPa dehors (%s), cède à 60 kPa (%s) : trou de %.2f m²." % [
 		tient_sol, tient_70, casse_60, vie.surface_trous_cabine()])
+
+
+
+# =====================================================================
+# TESTS : HELIOS-9 DANS LE JEU (étape E, 29/11/2026)
+# =====================================================================
+## Les programmes HEL-Lang des ordinateurs du vaisseau : moteur C++ (classe Helios9 de l'extension « lumiere »),
+## table des appareils = propulseurs du vaisseau (nom de l'atelier, poussée max), stick gauche = joystick,
+## propulseurs commandés par un programme hors du calcul automatique des poussées.
+const DOSSIER_TEST_HELIOS := "user://tests_helios9"
+
+
+func _helios_dossier(programmes: Dictionary) -> void:
+	if DirAccess.dir_exists_absolute(DOSSIER_TEST_HELIOS):
+		for f in DirAccess.get_files_at(DOSSIER_TEST_HELIOS):
+			DirAccess.remove_absolute(DOSSIER_TEST_HELIOS.path_join(f))
+	else:
+		DirAccess.make_dir_recursive_absolute(DOSSIER_TEST_HELIOS)
+	for nom in programmes:
+		var w := FileAccess.open(DOSSIER_TEST_HELIOS.path_join(nom), FileAccess.WRITE)
+		w.store_string(String(programmes[nom]))
+		w.close()
+
+
+func _helios_nouveau(v, programmes: Dictionary):
+	_helios_dossier(programmes)
+	var h = OrdinateursBord.new(v)
+	h.dossier = DOSSIER_TEST_HELIOS
+	return h
+
+
+## Trouve un propulseur de la physique par son nom de l'atelier.
+static func _propulseur(v, nom: String) -> Dictionary:
+	for t in v.moteurs + v.rcs:
+		if String(t["nom"]) == nom:
+			return t
+	return {}
+
+
+func _tests_helios9() -> void:
+	# 1. la partie C++ est chargée (même extension « lumiere ») et c'est bien le moteur de l'étape E
+	var dispo := OrdinateursBord.disponible()
+	var version: String = ClassDB.class_call_static("Helios9", "version") if dispo else "absent"
+	_resultat(dispo and version == "hel-engine 0.14.0-cpp" and ClassDB.class_exists("ArbreLumiere"),
+		"HELIOS-9 : moteur C++ dans l'extension « lumiere »",
+		"Classe Helios9 : %s, version %s (la lumière est toujours là : %s)." % [dispo, version, ClassDB.class_exists("ArbreLumiere")])
+	if not dispo:
+		return
+
+	# 2. la table des appareils = les propulseurs du vaisseau, nom de l'atelier, poussée max en N
+	var v = _nouveau(false)
+	var h = _helios_nouveau(v, {})
+	var n_prop: int = v.moteurs.size() + v.rcs.size()
+	_resultat(h.appareils.size() == n_prop and h.noms_refuses.is_empty() and float(h.nominales.get("central", 0.0)) == 200000.0
+		and float(h.nominales.get("nez bas", 0.0)) == 6000.0 and String(h.appareils.get("haut gauche", "")) == "moteur_haut_gauche",
+		"HELIOS-9 : les appareils de l'ordinateur de bord",
+		"%d appareils sur %d propulseurs (central %.0f N, nez bas %.0f N), aucun nom refusé (%d)." % [h.appareils.size(), n_prop,
+		float(h.nominales.get("central", 0.0)), float(h.nominales.get("nez bas", 0.0)), h.noms_refuses.size()])
+
+	# 3. un appareil qui n'existe pas dans le vaisseau est une erreur (le moteur ne l'invente jamais)
+	var c: Dictionary = h.moteur.check("start moteur imaginaire\n", PackedStringArray(h.appareils.keys()), true, OrdinateursBord.NOM_MACHINE)
+	var msg := String(c["errors"][0]["message"]) if (c["errors"] as Array).size() > 0 else ""
+	_resultat(not bool(c["ok"]) and msg.contains("moteur imaginaire") and msg.contains("nez bas"),
+		"HELIOS-9 : appareil inconnu = erreur",
+		"« start moteur imaginaire » : %s" % msg.left(160))
+
+	# 4. le programme d'exemple (copié au premier lancement) : installé, lancé, il prend les 4 propulseurs du tangage
+	_helios_dossier({})
+	var exemple := FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program"))
+	var txt: String = h.lancer()
+	h.appliquer(v)   # comme le jeu après F6
+	var copie := FileAccess.file_exists(DOSSIER_TEST_HELIOS.path_join("tangage.program")) and FileAccess.file_exists(DOSSIER_TEST_HELIOS.path_join("appareils.txt"))
+	var pris := PackedStringArray()
+	for t in v.rcs:
+		if t.get("programme", false):
+			pris.append(String(t["nom"]))
+	pris.sort()
+	_resultat(exemple != "" and copie and h.programmes.size() == 1 and h.en_marche() and pris == PackedStringArray(["nez bas", "nez haut", "queue bas", "queue haut"]),
+		"HELIOS-9 : le programme d'exemple est installé et lancé",
+		"%s ; propulseurs commandés : %s." % [txt, ", ".join(pris)])
+
+	# 5. stick à moitié vers le haut : nez bas et queue haut à la moitié de leur poussée, les deux autres éteints
+	h.entrees(Vector2(0.0, 0.5), PackedStringArray())
+	h.avancer(1.0 / 60.0, v)
+	var nb: float = v.helios_niveaux.get("rcs_nez_bas", -1.0)
+	var qh: float = v.helios_niveaux.get("rcs_queue_haut", -1.0)
+	var nh: float = v.helios_niveaux.get("rcs_nez_haut", -1.0)
+	var qb: float = v.helios_niveaux.get("rcs_queue_bas", -1.0)
+	_resultat(absf(nb - 0.5) < 1e-9 and absf(qh - 0.5) < 1e-9 and nh == 0.0 and qb == 0.0 and h.ticks == 1,
+		"HELIOS-9 : le stick gauche règle la puissance",
+		"y = +500 : nez bas %.2f, queue haut %.2f, nez haut %.2f, queue bas %.2f (part de la poussée max), %d tick." % [nb, qh, nh, qb, h.ticks])
+
+	# 6. les ticks suivent le temps du jeu : 60 par seconde, même en petits pas de physique
+	for i in 119:
+		h.avancer(1.0 / 120.0, v)
+	_resultat(h.ticks == 60,
+		"HELIOS-9 : 60 ticks par seconde de jeu",
+		"1/60 s puis 119 pas de 1/120 s (1,008 s de jeu) : %d ticks." % h.ticks)
+
+	# 7. la physique : stick à fond vers le haut, le nez se lève, par les seuls propulseurs du programme ; le
+	#    calcul automatique ne les touche pas et ne compense rien (le pilote ne demande rien)
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"tangage.program": exemple})
+	h.lancer()
+	h.entrees(Vector2(0.0, 1.0), PackedStringArray())
+	var t_nb := _propulseur(v, "nez bas")
+	var t_qh := _propulseur(v, "queue haut")
+	var couple_x: float = (t_nb["position"] - v.centre_gravite).cross(t_nb["direction"] * 6000.0).x + (t_qh["position"] - v.centre_gravite).cross(t_qh["direction"] * 6000.0).x
+	for i in 120:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		h.avancer(1.0 / 120.0, v)
+		v.pas(1.0 / 120.0)
+	var w_attendu: float = couple_x / v.inertie.x * (119.0 / 120.0)   # (le 1er tick arrive au 1er pas)
+	var autres_coupes := true
+	for t in v.rcs:
+		if not t.get("programme", false) and float(t["actuel"]) > 1e-9:
+			autres_coupes = false
+	_resultat(v.omega.x > 0.0 and absf(v.omega.x / w_attendu - 1.0) < 0.03 and absf(v.omega.y) < 0.01 * v.omega.x and autres_coupes,
+		"HELIOS-9 : stick en haut, le nez se lève (aucune compensation)",
+		"1 s : tangage %.4f rad/s (attendu %.4f : 2 × 6 kN au bout du nez et de la queue), lacet %.5f ; autres propulseurs coupés : %s." % [v.omega.x, w_attendu, v.omega.y, autres_coupes])
+
+	# 8. stick à fond vers le bas : l'autre paire, le nez baisse
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"tangage.program": exemple})
+	h.lancer()
+	h.entrees(Vector2(0.0, -1.0), PackedStringArray())
+	for i in 120:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		h.avancer(1.0 / 120.0, v)
+		v.pas(1.0 / 120.0)
+	_resultat(v.omega.x < 0.0 and absf(v.omega.x / -w_attendu - 1.0) < 0.03,
+		"HELIOS-9 : stick en bas, le nez baisse",
+		"1 s : tangage %.4f rad/s (attendu %.4f)." % [v.omega.x, -w_attendu])
+
+	# 9. le pilote demande du tangage : le calcul automatique ne peut plus se servir des 4 propulseurs pris
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"tangage.program": exemple})
+	h.lancer()
+	h.entrees(Vector2.ZERO, PackedStringArray())
+	h.avancer(1.0 / 60.0, v)
+	v.commander(0.0, 1.0, 0.0, 0.0)
+	v.pas(1.0 / 120.0)
+	var pris_a_zero: bool = float(_propulseur(v, "nez bas")["actuel"]) == 0.0 and float(_propulseur(v, "queue haut")["actuel"]) == 0.0
+	# STOP : ils reviennent au calcul automatique, qui s'en sert de nouveau pour lever le nez
+	var arret: String = h.arreter()
+	h.appliquer(v)
+	v.commander(0.0, 1.0, 0.0, 0.0)
+	v.pas(1.0 / 120.0)
+	var rendu: bool = not _propulseur(v, "nez bas").get("programme", false) and float(_propulseur(v, "nez bas")["actuel"]) > 0.5
+	_resultat(pris_a_zero and rendu and not h.actif() and v.helios_niveaux.is_empty(),
+		"HELIOS-9 : pris par le programme, rendus au STOP",
+		"Programme en marche, stick au centre, pilote « nez en haut » : nez bas et queue haut restent à 0 (%s). %s : nez bas à %.2f (%s)." % [
+		pris_a_zero, arret, float(_propulseur(v, "nez bas")["actuel"]), rendu])
+
+	# 10. un moteur principal : « start central » sans puissance réglée = sa poussée max ; le programme finit, le moteur
+	#     reste commandé (rien ne le remet tout seul) jusqu'au STOP
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"moteur.program": "start central\n"})
+	h.lancer()
+	for i in 4:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		h.avancer(1.0 / 120.0, v)
+		v.pas(1.0 / 120.0)
+	var central := _propulseur(v, "central")
+	var statut: String = h.moteur.status_name(int(h.programmes[0]["ordinateur"]))
+	_resultat(statut == "fini" and float(central["consigne"]) == 1.0 and float(central["actuel"]) > 0.99 and h.actif() and not h.en_marche(),
+		"HELIOS-9 : « start central » allume le moteur central",
+		"Programme %s ; consigne %.2f, poussée %.0f kN ; toujours commandé : %s." % [statut, float(central["consigne"]), float(central["actuel"]) * 200.0, h.actif()])
+
+	# 11. un programme faux n'est pas installé ; rien n'est pris au vaisseau
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"faux.program": "start moteur imaginaire\n"})
+	txt = h.lancer()
+	var aucun := true
+	for t in v.moteurs + v.rcs:
+		if t.get("programme", false):
+			aucun = false
+	_resultat(txt.contains("refusé") and aucun and not h.actif() and h.ecran.size() > 0,
+		"HELIOS-9 : un programme faux est refusé",
+		"%s ; écran : « %s »." % [txt, h.ecran[h.ecran.size() - 1].left(120) if h.ecran.size() > 0 else ""])
+
+	# 12. les touches tenues : « while "c" pressed »
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"touche.program": "always repeat\n    while \"c\" pressed\n        start levage gauche\n    stop levage gauche\n"})
+	h.lancer()
+	h.entrees(Vector2.ZERO, PackedStringArray(["c"]))
+	h.avancer(1.0 / 60.0, v)
+	var avec_c: float = v.helios_niveaux.get("moteur_levage_gauche", -1.0)
+	h.entrees(Vector2.ZERO, PackedStringArray())
+	h.avancer(1.0 / 60.0, v)
+	h.avancer(1.0 / 60.0, v)
+	var sans_c: float = v.helios_niveaux.get("moteur_levage_gauche", -1.0)
+	_resultat(avec_c == 1.0 and sans_c == 0.0,
+		"HELIOS-9 : « while \"c\" pressed » suit la touche du clavier",
+		"Touche C tenue : moteur de levage gauche %.0f ; lâchée : %.0f." % [avec_c, sans_c])
+
+	# 13. la touche F6 est dans les commandes
+	var cm = Commandes.new()
+	_resultat(String(cm.liaisons.get("helios9", {}).get("clavier", "")) == "p:%d" % KEY_F6,
+		"HELIOS-9 : touche F6",
+		"Action « %s » : %s." % [Commandes.titre("helios9"), cm.resume("helios9")])
+
+	# 14. coût : 1 s de jeu à x100 en petits pas de 1/30 s (2 ticks chacun), comme le jeu
+	v = _nouveau(false)
+	h = _helios_nouveau(v, {"tangage.program": exemple})
+	h.lancer()
+	h.entrees(Vector2(0.0, 0.7), PackedStringArray())
+	# une seule fois, à F6 : la répartition automatique est recalculée sans les propulseurs pris
+	var t0 := Time.get_ticks_usec()
+	h.appliquer(v)
+	var ms_f6 := (Time.get_ticks_usec() - t0) / 1000.0
+	t0 = Time.get_ticks_usec()
+	for i in 25:
+		h.avancer(1.0 / 30.0, v)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	_resultat(h.ticks == 50 and ms < 5.0 and ms_f6 < 50.0,
+		"HELIOS-9 : léger (temps x100)",
+		"Une image à x100 (25 petits pas, 50 ticks) : %.2f ms dans le cloud ; une fois à F6 : %.1f ms." % [ms, ms_f6])
+	_helios_dossier({})

@@ -259,6 +259,7 @@ Disposition par défaut :
 | saut d'essai devant le trou de ver (vers Alpha du Centaure) | W | — (à choisir avec F2) |
 | retour à l'atelier (recharge l'atelier) | F3 | — (à choisir avec F2) |
 | vanne de la cabine : vider l'air / refermer | F4 | — (à choisir avec F2) |
+| HELIOS-9 : lancer / arrêter les programmes de l'ordinateur de bord | F6 | — (à choisir avec F2) |
 | tests de physique | F1 (Échap pour revenir) | Rond pour revenir |
 | configurer les commandes | F2 | Options |
 
@@ -543,10 +544,21 @@ façon Star Wars (jet de 3 000 m/s), qui suit de vraies lois là où elles exist
 
 ## HELIOS-9 (les ordinateurs du vaisseau, en cours)
 Le dossier `helios9/` contient HELIOS-9, fait par Gwenaël avec Arena IA : le langage HEL-Lang des
-ordinateurs du vaisseau, son moteur en C++ (qui fait foi) et un éditeur web gardé comme modèle. Godot
-n'importe pas encore ce dossier : il n'est pas branché dans le jeu (ce sera l'étape E, puis un écran à
-part comme l'atelier à l'étape F). Voir `helios9/LISEZMOI.md` ; tests : `npm test` et
-`npm run test:cpp` dans `helios9/`.
+ordinateurs du vaisseau, son moteur en C++ (qui fait foi) et un éditeur web gardé comme modèle. Voir
+`helios9/LISEZMOI.md` ; tests : `npm test` et `npm run test:cpp` dans `helios9/`.
+
+**Dans le jeu (étape E)** : le moteur C++ est dans l'extension « lumiere » et le vaisseau a un ordinateur,
+l'« ordinateur de bord », dont les appareils sont ses 29 propulseurs (noms de l'atelier, liste dans
+`appareils.txt`).
+- **F6** lance tous les programmes `.program` du dossier
+  `%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\programmes` ; **F6** encore les arrête.
+  Au premier F6, le dossier reçoit le programme d'exemple `tangage.program`.
+- Le **stick gauche** (ou les flèches) est le joystick des programmes (`ask x`, `ask y`), les lettres et
+  chiffres tenus sont leurs touches. 60 ticks par seconde de jeu ; temps accéléré limité à x100.
+- Un propulseur nommé dans un programme n'est plus touché par le calcul automatique des poussées (ni par
+  le pilote automatique) jusqu'à F6 : aucune compensation. L'état s'affiche dans un petit cadre à droite de l'écran.
+- L'éditeur dans le jeu viendra à l'étape F. Les choix provisoires de l'étape E sont les points 32 à 43 de
+  `helios9/LISEZMOI.md`.
 
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
@@ -583,6 +595,9 @@ part comme l'atelier à l'étape F). Voir `helios9/LISEZMOI.md` ; tests : `npm t
 - `scripts/ecran_touches.gd` : l'écran de configuration des commandes (F2).
 - `scripts/lumiere/` : le système de lumière, copie exacte de `labo-lumiere/scripts/lumiere/` (un test le vérifie : on le change dans le labo, puis on recopie).
 - `scripts/lumiere_jeu.gd` : branche le système dans le jeu (Soleil, planète, lampes, visière, posemètre de l'œil).
+- `scripts/helios9/ordinateurs_bord.gd` : HELIOS-9 dans le jeu (l'ordinateur de bord, ses appareils, F6) ;
+  `scripts/helios9/programmes/` : les programmes d'exemple. Le langage lui-même est en C++ (`helios9/engine-cpp/`,
+  classe Godot `Helios9` dans `labo-lumiere/cpp/src/helios9.cpp`).
 - `scripts/tests_physique.gd` : les tests automatiques (F1).
 - `scripts/son/`, `sons/`, `outils/` : le son (voir « Son » plus haut) ; `scripts/tests_son.gd` : ses tests.
 - `shaders/` : surface de la planète et ciel étoilé.

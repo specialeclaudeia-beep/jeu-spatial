@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Version du moteur, ex. "hel-engine 0.13.0-cpp". Chaîne statique — ne pas libérer. */
+/* Version du moteur, ex. "hel-engine 0.14.0-cpp". Chaîne statique — ne pas libérer. */
 const char* hel_engine_version(void);
 
 /* Vérifie puis (si aucune erreur) simule un programme. Retourne un JSON :
@@ -139,6 +139,10 @@ int  hel_orch_set_online(int orch, int id, int online);
 /* L'état de ses appareils, à appliquer dans le jeu :
    {"id","exists","exact","devices":[{"name","state":"on"|"off","power":n|null,"nominal":n|null}]} */
 const char* hel_orch_devices(int orch, int id);
+/* Étape E : les appareils que le programme de cet ordinateur commande (nommés dans start, stop, put,
+   x% / y% power, « = start (…) », « appareil = valeur »), dans l'ordre du texte : ["nez bas","queue haut"].
+   Le jeu sort ces propulseurs de sa répartition automatique des poussées. */
+const char* hel_orch_program_devices(int orch, int id);
 /* UPLOAD. Le jeu décrit d'abord ses machines (nom de l'atelier, adresse, appareils et nominales) :
    hel_orch_add_machine renvoie un numéro de machine (> 0). */
 int  hel_orch_add_machine(int orch, const char* name, const char* ip, const char* nominalSpec);

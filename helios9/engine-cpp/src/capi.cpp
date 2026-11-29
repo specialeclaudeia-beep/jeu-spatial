@@ -154,7 +154,7 @@ static std::string checkAndRun(const char* source, const SimContext& ctx, const 
 
 extern "C" {
 
-const char* hel_engine_version(void) { return "hel-engine 0.13.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre ; 0.13 : appareils du jeu, réseau, UPLOAD (29/11/2026)
+const char* hel_engine_version(void) { return "hel-engine 0.14.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre ; 0.13 : appareils du jeu, réseau, UPLOAD ; 0.14 : branché dans le jeu, extension « lumiere » (29/11/2026)
 
 /* élargissement fmix32 — graine 32 bits → état 64 bits déterministe */
 static uint64_t seed64(uint32_t s) {
@@ -416,6 +416,16 @@ const char* hel_orch_devices(int orch, int id) {
     Orchestrator* o = orchestra(orch);
     if (!o) return dupCString("{\"id\":" + std::to_string(id) + ",\"exists\":false,\"devices\":[]}");
     return dupCString(o->devicesJson(id));
+}
+
+const char* hel_orch_program_devices(int orch, int id) {
+    Orchestrator* o = orchestra(orch);
+    std::string out = "[";
+    if (o) {
+        const std::vector<std::string> names = o->programDevices(id);
+        for (size_t i = 0; i < names.size(); ++i) out += (i ? "," : "") + jsonString(names[i]);
+    }
+    return dupCString(out + "]");
 }
 
 int hel_orch_add_machine(int orch, const char* name, const char* ip, const char* nominalSpec) {

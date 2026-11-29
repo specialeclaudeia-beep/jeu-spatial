@@ -30,6 +30,19 @@
 >   afficher, version, machines mises à jour / ignorées) revient en JSON. `hel_orch_installed` donne l'ordinateur qui
 >   fait tourner un fichier sur une machine ; `hel_orch_installations` donne tout (pour la sauvegarde de partie).
 
+> **Étape E (29/11/2026) — FAIT : le moteur est dans le jeu.**
+> - Les sources `src/*.cpp` (avec `capi.cpp`, sans `cli/` ni `tests/`) sont compilées dans l'extension « lumiere »
+>   (`labo-lumiere/cpp/SConstruct`, objets rangés dans `cpp/obj/helios9/`). Une seule bibliothèque, mêmes commandes
+>   de compilation que la lumière (`labo-lumiere/CLAUDE.md`).
+> - Classe Godot **`Helios9`** (`labo-lumiere/cpp/src/helios9.h`) : `version`, `check`, `commands_json`, `create`,
+>   `start`, `update_inputs`, `deliver`, `tick`, `pause`, `resume`, `stop`, `destroy`, `set_online`, `take_output`
+>   (avec `hidden_types`), `devices`, `program_devices`, `device_states` (léger, à chaque tick), `status`,
+>   `add_machine`, `upload`, `installed_computer`, `installed_version`, `installations`…
+> - Côté jeu : `scripts/helios9/ordinateurs_bord.gd` (l'ordinateur de bord, ses appareils = les propulseurs, F6),
+>   `vaisseau_physique.piloter_par_programme(ids)` + `helios_niveaux` (un propulseur nommé par un programme sort
+>   de la répartition automatique). Tests : `scripts/tests_physique.gd` (`_tests_helios9`, 14 tests).
+> - L'adaptateur `godot/godot_adapter.cpp` (`HelEngineAdapter`) reste un exemple : il n'est PAS compilé dans le jeu.
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.

@@ -5,9 +5,9 @@ langage **HEL-Lang** (les programmes des ordinateurs du vaisseau), un moteur en 
 l'exécute, et un éditeur web qui sert de **modèle** (disposition, couleurs). Le dossier a été copié
 ici tel quel le 29/11 (étape A), puis corrigé.
 
-Godot n'importe pas ce dossier (fichier `.gdignore`) : il ne contient pour l'instant rien que le jeu
-utilise. Le moteur sera branché dans l'extension C++ « lumiere » à l'étape E, et l'éditeur deviendra un
-écran Godot à part, comme l'atelier (étape F).
+Godot n'importe pas ce dossier (fichier `.gdignore`). Depuis l'étape E, le moteur C++ (`engine-cpp/src/`)
+est compilé dans l'extension C++ « lumiere » du jeu, et le jeu fait tourner les programmes (touche F6).
+L'éditeur deviendra un écran Godot à part, comme l'atelier (étape F).
 
 ## Les règles (Gwenaël, 29/11)
 - **Le moteur C++ (`engine-cpp/`) est la seule source de vérité** du langage. `js/lang/hel.js` est
@@ -102,11 +102,36 @@ Les quelques différences voulues avec l'ancienne vérification JS sont listées
   prennent 0,82 ms par tick en moyenne (4,2 ms au pire) ; avec un programme normal, 0,14 ms.
 - Version du moteur C++ : `hel-engine 0.13.0-cpp`.
 
+## Ce que l'étape E a changé (29/11) : les programmes tournent dans le jeu
+- **Le moteur est dans le jeu**, dans la même partie C++ que la lumière et le son (extension « lumiere »,
+  pas de deuxième extension). Côté Godot, c'est la classe `Helios9` ; le jeu s'en sert dans
+  `scripts/helios9/ordinateurs_bord.gd`.
+- **Le vaisseau a un ordinateur**, l'« ordinateur de bord » (adresse 166.016.900). Ses appareils sont
+  les 29 propulseurs du vaisseau, sous leur nom de l'atelier (« nez bas », « haut gauche »,
+  « central »…), avec leur poussée maximale en newtons comme puissance nominale.
+- **Touche F6** : installe (UPLOAD) et lance tous les programmes `.program` du dossier des programmes ;
+  F6 à nouveau = STOP. Au premier F6, le dossier reçoit le programme d'exemple `tangage.program` et le
+  fichier `appareils.txt` (la liste exacte des noms, refaite à chaque F6). Sur le PC, le dossier est
+  `%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\programmes`.
+- **Le programme commande pour de vrai** : 60 ticks par seconde de jeu, le stick gauche est son
+  joystick (`ask x`, `ask y`), les touches tenues sont ses touches (`while "c" pressed`). Après chaque
+  tick, un propulseur allumé pousse à sa puissance (`x% power`, `y% power`), un propulseur éteint ne
+  pousse pas. Aucune compensation automatique : un propulseur nommé dans un programme n'est plus touché
+  par le calcul automatique des poussées, jusqu'au STOP.
+- **Dans un petit cadre à droite de l'écran** : l'état du programme, le stick, les propulseurs commandés et leur
+  poussée, et les dernières lignes écrites par le programme (`show`, erreurs).
+- **Le programme d'exemple** (`tangage.program`) lève ou baisse le nez avec les 4 petits propulseurs du
+  tangage, à la puissance du stick (stick à moitié = la moitié de la poussée).
+- Nouveau dans le moteur : la liste des appareils qu'un programme commande (`program_devices`).
+  Version du moteur C++ : `hel-engine 0.14.0-cpp`.
+- Mesure (dans le cloud) : en marche, l'ordinateur de bord coûte environ 0,02 ms par image à x100
+  (50 ticks) ; une seule fois au F6, le calcul des poussées refait sa répartition (environ 7 ms).
+
 ## Lancer les tests
 Dans ce dossier :
 
     npm test              # tests JS (217, dont la comparaison C++ / JS de la vérification)
-    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (A) + 611 (B) + 98 (C) + 234 (D)
+    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (A) + 611 (B) + 98 (C) + 234 (D) + 42 (E)
     npm run test:tout     # les deux
 
 Vérifier un programme sans l'exécuter : `engine-cpp/build/hel check mon.program`.
@@ -191,8 +216,33 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     L'électricité (atelier, étape 9) est en pause : rien n'est relié à la batterie pour l'instant.
 31. **Garder les versions installées dans la sauvegarde de partie** : pas encore fait (étape F, avec l'écran).
 
+Étape E (branchement dans le jeu) : choix provisoires, faits pour que l'essai marche, à confirmer ou changer.
+32. **Le joystick** = le stick gauche du jeu (les commandes de tangage et de roulis : manette ou flèches
+    du clavier), de −1000 à +1000, haut et droite = positif. Le stick gauche continue AUSSI de commander
+    le tangage et le roulis automatiques avec les propulseurs que le programme ne commande pas.
+33. **Un seul ordinateur**, « ordinateur de bord » (166.016.900), qui voit tous les propulseurs : il n'y a
+    pas encore d'ordinateurs à poser dans l'atelier (électricité en pause).
+34. **Nom d'un propulseur** = son nom dans le plan de l'atelier ; une pièce posée garde le nom qu'on lui
+    a donné (avec le nom du morceau si elle a plusieurs propulseurs). Un nom que HEL-Lang ne sait pas
+    écrire serait laissé de côté (aucun aujourd'hui, `appareils.txt` le dirait).
+35. **Puissance → poussée** : éteint = 0 ; allumé = sa puissance ÷ sa poussée max ; allumé sans puissance
+    réglée = pleine poussée (d'après l'exemple Notion « le second reste à 1000 »). Jamais plus que la
+    poussée max.
+36. **`put`** ne fait rien sur un propulseur dans le jeu (la règle ne dit pas ce qu'il change) ; mais un
+    propulseur nommé dans un `put` est quand même pris par le programme (donc à 0 s'il n'est pas allumé).
+37. **Quand un propulseur est « pris »** : dès que le programme est lancé, s'il est nommé quelque part dans le
+    texte (même dans un `if` jamais pris). Il reste pris jusqu'au STOP (F6), même si le programme est fini
+    ou s'est arrêté sur une erreur : il garde alors son dernier état.
+38. **Deux programmes sur le même propulseur** : le dernier lancé l'emporte, et l'écran le signale.
+39. **Temps accéléré** limité à x100 quand un programme tourne (2 ticks par petit pas de physique).
+40. **Sondes** : le jeu n'en donne pas encore (capteurs en pause) : `ask temp` arrête le programme avec « Composant « temp » indisponible : le jeu ne donne pas sa valeur ».
+41. **Touches** = les lettres et les chiffres tenus au clavier (pas encore les boutons de la manette).
+42. **Stick au centre** : `y% power` met la puissance à 0 (le propulseur reste allumé mais ne pousse plus).
+43. **Affichage du jeu** : les lignes « machine » et grises de chaque tick ne sont pas montrées (trop
+    nombreuses) ; l'écran HELIOS-9 (étape F) les montrera.
+
 ## La suite (programme A à G)
 B (fait) : la vérification en C++ et une seule table des commandes ; C (fait) : l'exécution continue
-(60 ticks/s) et un chef d'orchestre ; D (fait) : les appareils du jeu, le réseau, UPLOAD ; E : branchement dans le jeu ;
+(60 ticks/s) et un chef d'orchestre ; D (fait) : les appareils du jeu, le réseau, UPLOAD ; E (fait) : branchement dans le jeu ;
 F : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
 `docs/ARCHITECTURE.md`, `PARITY-AUDIT-2026-11-28.md`, `README.md`) sont gardés, avec une note en tête.

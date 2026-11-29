@@ -327,6 +327,17 @@ Référence unique : le programme du système de lumière, https://claude.ai/art
   droite) et seuls les sons purs ont deux voies. 24 sons purs de côté ≈ 0,4 % d'un cœur (cloud).
 - Tests : ceux du son du jeu (`scenes/tests_son.tscn` à la racine), pas ceux du labo.
 
+## HELIOS-9 (partie C++ `Helios9`, étape E du 29/11/2026)
+- Le moteur du langage HEL-Lang (`helios9/engine-cpp/src/*.cpp`, à la racine du dépôt) est compilé DANS cette
+  extension : `cpp/SConstruct` ajoute ces sources (objets dans `cpp/obj/helios9/<plateforme>/`, dossier ignoré
+  par git). Règle de Gwenaël : une seule extension. Le moteur compile sans exceptions ; il ne faut pas copier ses
+  sources ici, on les prend à leur place (le moteur C++ est la seule source de vérité du langage).
+- `cpp/src/helios9.h/.cpp` : classe `Helios9` (RefCounted) = le chef d'orchestre du moteur (`hel::Orchestrator`),
+  traduit en types Godot. Le jeu s'en sert dans `scripts/helios9/ordinateurs_bord.gd` ; le labo ne s'en sert pas.
+  `device_states(id, noms)` et `take_output(id, false, types_cachés)` sont les appels légers de chaque tick.
+- Tests : ceux du moteur (`cd helios9/engine-cpp && make test`) et ceux du jeu (`_tests_helios9` dans
+  `scripts/tests_physique.gd`).
+
 ## Organisation
 | Chemin | Contenu |
 |---|---|

@@ -25,6 +25,7 @@ const ModeleVaisseau = preload("res://scripts/modele_vaisseau.gd")
 const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
 const Partie = preload("res://scripts/partie.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
+const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 
 # =====================================================================
 # CONSTANTES
@@ -89,6 +90,10 @@ var toile = null                     # Einstein B : la « toile de l'espace » (
 ## d'une minute. L'ombre y fait 0,08° (5 pixels) et les étoiles derrière lui bougent de façon visible.
 const DISTANCE_TROU_NOIR := 5.0e7
 var ordinateur = PiloteAuto.new()    # ordinateur de bord (pilote automatique)
+var helios = null                    # HELIOS-9 : les programmes HEL-Lang des ordinateurs du vaisseau (étape E)
+var helios_hud: Label               # ce qu'ils font (petit cadre à droite)
+var _helios_info := ""              # résultat de la dernière touche F6 (affiché quelques secondes)
+var _helios_info_fin := 0
 var droide = null                    # droïde R-7 (petite IA, ordres calmes) : droide.gd
 var modele_droide: Node = null
 var force_cote := Vector3.ZERO       # force de côté demandée par le pilote auto (N)
@@ -307,6 +312,9 @@ func _ready() -> void:
 		_poser_devant_hangar()   # après le relief et les astres : il se pose sur le vrai sol
 	_creer_hud()
 	_appliquer_vue()
+	# HELIOS-9 (étape E) : l'ordinateur de bord connaît les propulseurs par leur nom de l'atelier (rien ne tourne
+	# avant la touche F6, qui installe et lance les programmes)
+	helios = OrdinateursBord.new(vaisseau)
 	droide = Droide.new()
 	add_child(droide)
 	droide.installer(self, couche_hud, modele_droide)
@@ -716,6 +724,21 @@ func _creer_hud() -> void:
 	compteur.offset_top = 12
 	compteur.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	couche.add_child(compteur)
+	# HELIOS-9 : un petit cadre à droite, sous les longues lignes du tableau (en 1280 × 720 aussi)
+	helios_hud = _label(13, Color(0.56, 0.9, 0.62))
+	helios_hud.anchor_left = 1.0
+	helios_hud.anchor_right = 1.0
+	helios_hud.offset_left = -344
+	helios_hud.offset_right = -12
+	helios_hud.offset_top = 300
+	helios_hud.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var cadre := StyleBoxFlat.new()
+	cadre.bg_color = Color(0.0, 0.04, 0.02, 0.6)
+	cadre.set_content_margin_all(8)
+	cadre.set_corner_radius_all(4)
+	helios_hud.add_theme_stylebox_override("normal", cadre)
+	helios_hud.visible = false
+	couche.add_child(helios_hud)
 	aide = _label(14, Color(0.8, 0.85, 1.0))
 	aide.anchor_top = 1.0
 	aide.anchor_bottom = 1.0
@@ -755,6 +778,7 @@ func _ecrire_aide() -> void:
 		+ "Einstein : %s toile de l'espace (courbure)   %s saut d'essai vers le trou noir Gaia BH1   %s trou de ver vers Alpha du Centaure\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
 		+ "Dans le cockpit, on peut aussi cliquer sur les boutons et les interrupteurs\n"
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
+		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord (le stick gauche est leur joystick)\n" % c.resume("helios9")
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
@@ -822,6 +846,10 @@ func _lire_boutons() -> void:
 	if _appui("train"): vaisseau.sortir_train(vaisseau.train_consigne < 0.5)
 	if _appui("vol_vertical"): vaisseau.passer_vol_vertical(vaisseau.vertical_consigne < 0.5)
 	if _appui("vanne_cabine") and vaisseau.vie != null: vaisseau.vie.ouvrir_vanne(not vaisseau.vie.vanne_ouverte)
+	if _appui("helios9") and helios != null:
+		_helios_info = helios.basculer()
+		_helios_info_fin = Time.get_ticks_msec() + 8000
+		helios.appliquer(vaisseau)   # propulseurs pris ou rendus tout de suite
 	if _appui("vue"):
 		vue_interieure = not vue_interieure
 		_appliquer_vue()
@@ -945,6 +973,11 @@ func _lire_ordres(delta: float) -> void:
 	var l := 0.0 if ecrit else Input.get_axis("lacet_droite", "lacet_gauche")
 	var r := 0.0 if ecrit else Input.get_axis("roulis_droite", "roulis_gauche")
 	ordres_pilote = Vector3(t, l, r)
+	# HELIOS-9 : le joystick des programmes = le stick gauche (actions du roulis et du tangage : n'importe quelle
+	# manette, ou le clavier), haut et droite positifs ; les touches tenues servent à « while "c" pressed »
+	if helios != null:
+		var stick := Vector2.ZERO if ecrit else Vector2(Input.get_axis("roulis_gauche", "roulis_droite"), Input.get_axis("tangage_bas", "tangage_haut"))
+		helios.entrees(stick, PackedStringArray() if ecrit else _touches_tenues())
 	# étape 6 (sol) : les palonniers du lacet tournent aussi la roue avant ; Maj serre les freins des roues
 	vaisseau.braquage_consigne = l
 	vaisseau.frein = 0.0 if ecrit else Input.get_action_strength("frein")
@@ -1005,19 +1038,41 @@ func _physics_process(delta: float) -> void:
 			force_cote = ordinateur.force_cote
 			ordres = ordinateur.ordres
 			vaisseau.commander(gaz, ordres.x, ordres.y, ordres.z, force_cote)
+			_avancer_helios(dt_ap)
 			vaisseau.pas(dt_ap)
 			if vaisseau.ecrase:
 				break
 		return
 	vaisseau.commander(gaz, ordres.x, ordres.y, ordres.z, force_cote)
 	if acc_effectif == 1:
+		_avancer_helios(PAS)
 		vaisseau.pas(PAS)
 	else:
 		# au-delà de x1000, plus de petits pas (au plus 8 s chacun à x100 000) pour rester précis
 		var n: int = mini(acc_effectif, 25) if acc_effectif <= 1000 else 100
 		var dt: float = PAS * acc_effectif / n
 		for i in n:
+			_avancer_helios(dt)
 			vaisseau.pas(dt)
+
+
+## HELIOS-9 : les ticks dus pendant ce petit pas (60 par seconde de jeu), puis les propulseurs commandés prennent
+## leur niveau. Le temps passe pour les programmes comme pour le vaisseau.
+func _avancer_helios(dt: float) -> void:
+	if helios != null:
+		helios.avancer(dt, vaisseau)
+
+
+## Les touches tenues (lettres et chiffres, en minuscules), pour « while "c" pressed » des programmes HELIOS-9.
+func _touches_tenues() -> PackedStringArray:
+	var out := PackedStringArray()
+	for k in range(KEY_A, KEY_Z + 1):
+		if Input.is_key_label_pressed(k):
+			out.append(char(k).to_lower())
+	for k in range(KEY_0, KEY_9 + 1):
+		if Input.is_key_label_pressed(k):
+			out.append(char(k))
+	return out
 
 
 ## Grandes distances : accélération du temps vraiment appliquée. Jusqu'à x100 000, comme demandé.
@@ -1030,6 +1085,12 @@ func temps_permis(acc: int) -> int:
 	# Le temps est donc limité à x100 près du sol (une journée de la planète passe encore en 72 s).
 	# (en orbite, une image à x10 millions fait 830 s de chemin : on prend alors la plus grande
 	# accélération dont le pas ne s'approche pas du sol, les autres limites s'appliquent ensuite)
+	# HELIOS-9 : un programme qui tourne doit suivre le vaisseau tick par tick (60 par seconde de jeu) : au-delà
+	# de x100, un petit pas de physique durerait trop de ticks
+	_limite_helios = false
+	if helios != null and acc > OrdinateursBord.TEMPS_MAX and helios.en_marche():
+		acc = OrdinateursBord.TEMPS_MAX
+		_limite_helios = true
 	_limite_sol = false
 	if acc > TEMPS_MAX_SOL and vaisseau.pres_du_sol(pas_physique(acc)):
 		var ok_sol := TEMPS_MAX_SOL
@@ -1059,6 +1120,7 @@ func temps_permis(acc: int) -> int:
 
 var _limite_air := false
 var _limite_sol := false
+var _limite_helios := false
 const TEMPS_MAX_SOL := 100   # accélération du temps permise près du sol (voir temps_permis)
 var _vent_chaleur := Vector3.ZERO
 
@@ -1533,6 +1595,8 @@ func _mettre_a_jour_hud() -> void:
 		var permis := temps_permis(acc_temps)
 		if acc_effectif < permis:
 			temps_txt += " (pilote auto : x%s)" % _nombre(acc_effectif)
+		elif _limite_helios and acc_effectif == OrdinateursBord.TEMPS_MAX:
+			temps_txt += " (x%s : un programme HELIOS-9 tourne)" % _nombre(acc_effectif)
 		elif _limite_sol and acc_effectif == TEMPS_MAX_SOL:
 			temps_txt += " (x%s : trop près du sol pour aller plus vite)" % _nombre(acc_effectif)
 		elif _limite_air:
@@ -1544,6 +1608,12 @@ func _mettre_a_jour_hud() -> void:
 		lignes.append(lumiere.infos())
 		lignes.append("TÊTE          %s (déplacement %.1f cm)      calcul de la lumière %.1f ms par image" % ["bouge avec les G" if tete_g else "fixe", tete_g_pos.length() * 100.0, temps_lumiere_ms])
 	hud.text = "\n".join(lignes)
+	if helios != null:
+		var h: String = helios.texte_hud()
+		if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
+			h = (h + "\n" if h != "" else "") + _helios_info
+		helios_hud.text = h
+		helios_hud.visible = h != ""
 
 
 func _mettre_a_jour_message() -> void:

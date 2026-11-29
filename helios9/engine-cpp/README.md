@@ -42,6 +42,14 @@
 > `hel_orch_installed`, `hel_orch_installations` ; `hel check --appareils`, `hel orchestre --ip --appareils`.
 > Version `hel-engine 0.13.0-cpp`.
 
+> **Étape E (29/11/2026) : branché dans le jeu.** Les sources de `src/` sont compilées DANS l'extension
+> « lumiere » du jeu (`labo-lumiere/cpp/SConstruct` les ajoute ; pas de deuxième extension). La classe
+> Godot `Helios9` (`labo-lumiere/cpp/src/helios9.h/.cpp`) enveloppe le chef d'orchestre ; le jeu s'en sert
+> dans `scripts/helios9/ordinateurs_bord.gd`. Nouveau : `Orchestrator::programDevices(id)` /
+> `hel_orch_program_devices` = les appareils que le programme commande (dans l'ordre du texte, sans
+> doublon ; en mode réel, seulement ceux de la table) : le jeu les sort de sa répartition automatique des
+> poussées. Tests : `tests/test_branchement.cpp` (42). Version `hel-engine 0.14.0-cpp`.
+
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité
 sémantique) : parseur + interpréteur du langage HELIOS-9, déterministe,
@@ -57,7 +65,7 @@ sans dépendance, ~3 000 lignes.
                     et `hel commandes [--json|--markdown]`
     tests/          test_main.cpp (126 vérifications) + test_noms_et_puissance.cpp (101, étape A)
                     + test_verification.cpp (611, étape B) + test_pas_a_pas.cpp (98, étape C)
-                    + test_reseau.cpp (234, étape D)
+                    + test_reseau.cpp (234, étape D) + test_branchement.cpp (42, étape E)
                     + fixtures/ (13 programmes du seed)
     godot/          hel_engine.h (ABI C publique) · godot_adapter.cpp · INTEGRATION-GODOT.md
 
