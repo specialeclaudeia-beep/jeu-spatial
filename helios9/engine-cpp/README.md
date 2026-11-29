@@ -7,6 +7,15 @@
 > modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
 > date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
 
+>
+> **Étape B (29/11/2026).** La vérification des programmes (l'ancien `analyze` du JS) est faite en
+> C++ (`src/analyzer.cpp`), avec les mêmes messages. Toutes les commandes sont décrites UNE fois
+> dans la table `src/commands.cpp` (forme, vérifications, action, aide, mots colorés) : le parseur,
+> la vérification, l'interpréteur et l'éditeur la lisent. Une ligne mal écrite donne toujours une
+> erreur (sorte `Kind::Bad` + message), jamais un saut silencieux ; `hel_engine_run*` vérifie avant
+> d'exécuter et refuse un programme qui a une erreur. Nouveaux : `hel_engine_check`,
+> `hel_engine_commands`, `hel check`, `hel commandes`. Liste lisible : `../docs/COMMANDES.md`.
+
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité
 sémantique) : parseur + interpréteur du langage HELIOS-9, déterministe,
@@ -14,18 +23,22 @@ sans dépendance, ~3 000 lignes.
 
 ## Contenu
 
-    src/            ast, lexer, sensors, expr, parser, interpreter, capi (ABI C), json
-    cli/hel.cpp     outil `hel run|parse <fichier.program> [--seed N] [--events] [--joystick x,y] [--nominal k=v[;k=v]] [--default-nominal watts]`
-    tests/          test_main.cpp (126 vérifications) + test_noms_et_puissance.cpp (101, étape A) + fixtures/ (13 programmes du seed)
+    src/            ast, lexer, sensors, expr, commands (LA table des commandes), parser, analyzer (vérification),
+                    interpreter, capi (ABI C), json
+    cli/hel.cpp     outil `hel run|check|parse <fichier.program> …` et `hel commandes [--json|--markdown]`
+    tests/          test_main.cpp (126 vérifications) + test_noms_et_puissance.cpp (101, étape A)
+                    + test_verification.cpp (611, étape B) + fixtures/ (13 programmes du seed)
     godot/          hel_engine.h (ABI C publique) · godot_adapter.cpp · INTEGRATION-GODOT.md
 
 ## Build & tests natifs (g++ 14 ou clang++ ≥ 15)
 
     make            # CLI + tests
-    make test       # 126 + 101 vérifications
+    make test       # 126 + 101 + 611 vérifications
     make cli
     ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program
+    ./build/hel check <fichier.program | -> [--devices "engine 2;thruster left"] [--json]
     ./build/hel parse <fichier.program>     # dump des instructions normalisées
+    ./build/hel commandes                   # la table des commandes avec l'aide
 
 ## Construire le module WASM (pont navigateur de la GUI)
 
@@ -54,13 +67,14 @@ Le module WASM commité vit dans `../js/bridge/wasm/` et est chargé par
 ## Contrat d'API pour les hôtes
 
 Voir `godot/hel_engine.h` : `hel_engine_version`, `hel_engine_run`,
-`hel_engine_run_ex` (graine 32 bits, localIp, fakeInbox U+001F/\\n),
-`hel_engine_free`. Sortie JSON unique : `{ok, outputs, lines[], events[], log[]}`.
+`hel_engine_run_ex` (graine 32 bits, localIp, fakeInbox U+001F/\\n), `hel_engine_run_ex2`,
+`hel_engine_check` (vérification seule), `hel_engine_commands` (la table pour l'éditeur),
+`hel_engine_free`. Sortie JSON de run : `{ok, outputs, lines[], events[], log[], errors[], warnings[]}`.
 
 ## Ce qui n'est PAS porté (volontairement)
 
-- **Analyse statique** (`analyze` du JS) — reste dans `js/lang/hel.js` ;
-  la GUI s'en sert via le pont pour la surbrillance et l'Atelier.
+- ~~**Analyse statique** (`analyze` du JS)~~ — portée en C++ à l'étape B (`src/analyzer.cpp`).
+  La page web modèle utilise encore celle de `js/lang/hel.js` (plus développée).
 - **Cadence paceMs / cyclePauseMs** — la simulation C++ est instantanée ;
   la GUI rejoue les lignes avec la cadence demandée (et STOP fonctionne).
 - **Graine Math.random** — ici : xorshift64* déterministe (graine 32→64 bits, fmix).

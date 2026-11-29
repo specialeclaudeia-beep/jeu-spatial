@@ -2,6 +2,7 @@
 #include "interpreter.hpp"
 #include "sensors.hpp"
 #include "expr.hpp"
+#include "commands.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -14,15 +15,7 @@ static const int KEY_PRESS_CYCLES = 4;
 static const long long STEPS_LIMIT = 500;
 
 /* ── utilitaires : listes de pointeurs vers nœuds ────────── */
-static std::string upperText(const std::string& s) { std::string r; r.reserve(s.size()); for (char c : s) r += (char)std::toupper((unsigned char)c); return r; }
 static double clamp1000(double v) { if (!std::isfinite(v)) return 0.0; return std::max(-1000.0, std::min(1000.0, v)); }
-static double nominalOf(const RuntimeState& st, const std::string& machine) {
-    auto it = st.nominalPower.find(machine);
-    if (it == st.nominalPower.end()) it = st.nominalPower.find("*");
-    double v = (it != st.nominalPower.end()) ? it->second : st.defaultNominalPower;
-    if (!std::isfinite(v) || v <= 0.0) v = 2000.0;
-    return v;
-}
 
 static std::vector<const Stmt*> rawOf(const std::vector<StmtPtr>& nodes) {
     std::vector<const Stmt*> out; out.reserve(nodes.size());
@@ -240,9 +233,17 @@ static std::string execLoop(const Stmt* node, RuntimeState& st, const std::funct
     return outcome;
 }
 
-/* ════════════════════ execNode (switch) ════════════════════ */
+/* ════════════════════ execNode ════════════════════
+   Les commandes simples (start, stop, put, power, ask, send, show, log…) ont leur action
+   dans la table des commandes (commands.cpp, champ « exec ») : on l'appelle directement.
+   Ici ne restent que les structures (boucles, conditions, attentes, appels). */
 static long long execNode(const Stmt* node, const std::vector<const Stmt*>& siblings, size_t index, RuntimeState& st) {
     const int ln = node->line;
+
+    if (node->kind != Kind::Bad && node->cmd && node->cmd->exec) {
+        node->cmd->exec(*node, st);
+        return 0;
+    }
 
     switch (node->kind) {
 
@@ -306,161 +307,11 @@ static long long execNode(const Stmt* node, const std::vector<const Stmt*>& sibl
     case Kind::Else:
         return 0;   // consommé par le if/elseIf/while/confirm frère
 
-    case Kind::Check:
-        st.pendingCheck = std::make_pair(node->left, node->right);
-        st.evt(EngineEvent{ "check", ln, "", 0, { { "left", node->left }, { "right", node->right } } });
-        return 0;
-
-    case Kind::Assign: {
-        Value value = evaluate(node->exprSrc, st);
-        st.vars[node->name] = value;
-        bool isMachine = false;
-        for (const auto& m : MACHINES) if (m == node->name) { isMachine = true; break; }
-        if (isMachine) st.machines[node->name] = valueToText(value);   // moteur lisible comme variable (spec S12)
-        ++st.effectCount;
-        st.evt(EngineEvent{ "set", ln, "", 0, { { "name", node->name }, { "value", valueToText(value) } } });
-        return 0;
-    }
-
-    case Kind::Sup:
-        st.vars[node->name] = std::nullopt;   // la variable existe toujours
-        st.emit("dim", "[variable] " + node->name + " — valeur supprimée (la variable existe toujours)");
-        st.evt(EngineEvent{ "sup", ln, "", 0, { { "name", node->name } } });
-        return 0;
-
-    case Kind::Ask: {
-        double value = readSensor(st.sensors, node->name, st.seed);
-        auto old = st.vars.find(node->name);
-        if (old != st.vars.end() && old->second.has_value()) st.vars["last_" + node->name] = *old->second;
-        else st.vars["last_" + node->name] = Value{ value };   // premier ask : pas de fausse alerte
-        st.vars[node->name] = Value{ value };
-        ++st.effectCount;
-        st.emit("dim", "[sonde] " + node->name + " ← " + formatSensor(node->name, value));
-        st.evt(EngineEvent{ "ask", ln, "", 0, { { "name", node->name }, { "value", valueToText(Value{ value }) } } });
-        return 0;
-    }
-
-    case Kind::Start:
-        st.machines[node->machine] = "on";
-        st.emit("machine", upperText(node->machine) + " → START");
-        // note : JS affiche MACHINE en majuscules — l'UI fait la casse ; texte canonique conservé en minuscule
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "machine", ln, "", 0, { { "machine", node->machine }, { "action", "start" } } });
-        return 0;
-
-    case Kind::Stop:
-        st.machines[node->machine] = "off";
-        st.emit("machine", upperText(node->machine) + " → STOP");
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "machine", ln, "", 0, { { "machine", node->machine }, { "action", "stop" } } });
-        return 0;
-
-    case Kind::Put: {
-        Value value = evaluate(node->exprSrc, st);
-        st.emit("machine", "PUT " + node->machine + " ← " + valueToText(value));
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "machine", ln, "", 0, { { "machine", node->machine }, { "action", "put" }, { "value", valueToText(value) } } });
-        return 0;
-    }
-
-    case Kind::Power: {
-        /* x% / y% power <cible> (<sortie'>) — proportionnelle : |axe|/1000 × nominale */
-        double axis = 0.0;
-        auto it = st.sensors.values.find(node->axis);
-        if (it != st.sensors.values.end()) axis = it->second;
-        const double nominal = nominalOf(st, node->machine);
-        const double eff = round2(nominal * std::fabs(axis) / 1000.0);
-        st.powers[node->machine] = eff;
-        st.emit("machine", upperText(node->machine) + " → POWER " + numberToText(eff));
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "machine", ln, "", 0, { { "machine", node->machine }, { "action", "power" }, { "value", numberToText(eff) } } });
-        /* portée prime : x′ = valeur calculée (lisible ensuite, comme après une commande) */
-        std::unordered_map<std::string, Value> prime;
-        if (st.primeScope.has_value()) prime = *st.primeScope;
-        prime[node->name] = Value{ eff };
-        st.primeScope = std::move(prime);
-        if (!node->outPrime) st.vars[node->name] = Value{ eff };
-        return 0;
-    }
-
-    case Kind::PowerBad:
-        return 0;   // l'analyse statique a déjà émis le diagnostic précis
-
-    case Kind::Send:
-    case Kind::Respond:
-    case Kind::Reply: {
-        const bool isRespond = node->kind == Kind::Respond;
-        const bool isReply   = node->kind == Kind::Reply;
-        const std::string text = valueToText(evaluate(node->exprSrc, st));
-        std::string target = isRespond ? "network" : (!node->target.empty() ? node->target : "network");
-        if (isReply) {
-            if (st.lastReceived.has_value() && !st.lastReceived->from.empty()) target = st.lastReceived->from;
-            else st.emit("warn", "reply sans message reçu — diffusion à tout le réseau");
-        }
-        const std::string type = (isRespond || isReply) ? "message" : (node->type.empty() ? "message" : node->type);
-        const std::string targetLabel = target == "network" ? "réseau (diffusion)" : target;
-        st.emit("tx", st.localIp + " → " + targetLabel + " : « " + text + " » (" + type + ")");
-        ++st.outputs; ++st.effectCount; ++st.obsCount;
-        if (node->freqTicks > 0) st.emit("dim", "(fréquence " + std::to_string(node->freqTicks) + " ignorée en simulation TEST — la cadence réelle dépend du contexte)");
-        st.evt(EngineEvent{ "send", ln, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
-        return 0;
-    }
-
-    case Kind::Receive:
-    case Kind::ReceiveOnly: {
-        std::vector<std::string> types;
-        if (node->kind == Kind::ReceiveOnly) types = node->types;
-        const std::string from = node->kind == Kind::ReceiveOnly ? node->from : std::string();
-        std::vector<Message> matches, discardedList;
-        for (const auto& m : st.inbox) {
-            bool typeOk = types.empty();
-            if (!typeOk) for (const auto& t : types) if (t == m.type) { typeOk = true; break; }
-            bool fromOk = from.empty() || m.from == from;
-            if (typeOk && fromOk) matches.push_back(m); else discardedList.push_back(m);
-        }
-        const size_t discarded = discardedList.size();
-        if (discarded) st.emit("dim", "[réseau] " + std::to_string(discarded) + " message(s) hors filtre ignoré(s) (non conservés)");
-        st.inbox.clear();   // reçoit = consomme (spec §5)
-        if (matches.empty()) {
-            if (!discarded) {
-                std::string suffix;
-                if (!types.empty()) { suffix = " (filtre : "; for (size_t k = 0; k < types.size(); ++k) { if (k) suffix += ", "; suffix += types[k]; } suffix += ")"; }
-                st.emit("dim", "[réseau] aucun message" + suffix + " — boîte de réception vide");
-            }
-            return 0;
-        }
-        st.lastReceived = matches.back();
-        std::string suffix = matches.size() > 1 ? " (+" + std::to_string(matches.size() - 1) + " omis)" : "";
-        st.emit("tx", "[réseau] ← " + st.lastReceived->type + " de " + st.lastReceived->from + " : « " + st.lastReceived->text + " »" + suffix);
-        st.evt(EngineEvent{ "recv", ln, st.lastReceived->text, 0,
-            { { "message", st.lastReceived->text }, { "from", st.lastReceived->from }, { "messageType", st.lastReceived->type } } });
-        return 0;
-    }
-
     case Kind::Wait:
         return execWait(node, siblings, index, st);
 
-    case Kind::Unwait:
-        if (st.activeWait && st.activeWait->pos == node->index && !st.activeWait->cancelled) ++st.obsCount;   // une annulation effective EST l'effet recherché
-        if (st.activeWait && st.activeWait->pos == node->index) {
-            st.activeWait->cancelled = true;
-            st.emit("dim", "[attente] unwait \"" + std::to_string(node->index) + "\" — attente annulée");
-        } else {
-            st.emit("dim", "[attente] unwait \"" + std::to_string(node->index) + "\" — aucun effet (attente terminée ou numéro inexistant)");
-        }
-        return 0;
-
     case Kind::Break:    throw BreakSignal{};
     case Kind::Continue: throw ContinueSignal{};
-
-    case Kind::Pause: {
-        for (auto it = st.loopStack.rbegin(); it != st.loopStack.rend(); ++it) if (!it->paused) { it->paused = true; break; }
-        return 0;
-    }
-    case Kind::Resume: {
-        for (auto it = st.loopStack.rbegin(); it != st.loopStack.rend(); ++it) if (it->paused) { it->paused = false; break; }
-        return 0;
-    }
 
     case Kind::Return: {
         Value value = !node->exprSrc.empty() ? evaluate(node->exprSrc, st) : Value{ 0.0 };
@@ -472,23 +323,6 @@ static long long execNode(const Stmt* node, const std::vector<const Stmt*>& sibl
 
     case Kind::Call:
         return execCall(node, st);
-
-    case Kind::Approb: {
-        const std::string action = normalizeText(node->action);
-        ApprobRecord record;
-        record.id = (int)st.approbs.size() + 1;
-        record.action = action; record.target = node->target; record.tick = st.ticks; record.resolved = false;
-        st.approbs.push_back(record);
-        st.pendingApprobs.push_back(record);
-        st.log.push_back({ st.ticks, "demande approb envoyée : " + action });
-        const std::string targetLabel = node->target == "network" ? "réseau (diffusion)" : node->target;
-        st.emit("tx", st.localIp + " → " + targetLabel + " : « approb " + action + " » (message)");
-        ++st.outputs; ++st.effectCount; ++st.obsCount;
-        /* La demande est transmise comme un message (§12) : le destinataire filtre sur « message » */
-        st.evt(EngineEvent{ "send", ln, "approb " + action, 0,
-            { { "message", "approb " + action }, { "to", node->target }, { "messageType", "message" } } });
-        return 0;
-    }
 
     case Kind::Confirm: {
         ApprobRecord* pending = nullptr;
@@ -522,50 +356,10 @@ static long long execNode(const Stmt* node, const std::vector<const Stmt*>& sibl
         return skipped;
     }
 
-    case Kind::Log: {
-        const std::string text = valueToText(evaluate(node->exprSrc, st));
-        st.log.push_back({ st.ticks, text });
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "log", ln, text, 0, { { "text", text } } });
-        return 0;
-    }
-
-    case Kind::ShowLog:
-        if (st.log.empty()) st.emit("out", "[journal] vide");
-        else {
-            int i = 0;
-            for (const auto& entry : st.log)
-                st.emit("out", "[log #" + std::to_string(++i) + "] (tick " + std::to_string(entry.tick) + ") " + entry.text);
-        }
-        return 0;
-
-    case Kind::ClearLog:
-        st.log.clear();
-        st.emit("dim", "[journal] activité effacée");
-        return 0;
-
-    case Kind::ClearScreen:
-        if (st.onClearScreen) st.onClearScreen();
-        st.emit("dim", "(écran effacé)");
-        ++st.obsCount;
-        return 0;
-
-    case Kind::Show: {
-        Value raw = evaluate(node->exprSrc, st);
-        ++st.outputs;
-        const std::string text = formatShow(node->exprSrc, raw);
-        st.emit("out", "[sortie] " + text);
-        ++st.effectCount; ++st.obsCount;
-        st.evt(EngineEvent{ "show", ln, text, 0, { { "expr", node->exprSrc }, { "value", valueToText(raw) }, { "text", text } } });
-        return 0;
-    }
-
-    /* L'analyse statique a déjà émis le diagnostic précis — on ne refait pas ici. */
-    case Kind::AlwaysBad: case Kind::RepeatBad: case Kind::WhileBad: case Kind::CheckBad:
-    case Kind::AskBad:   case Kind::MachineBad: case Kind::PutBad:   case Kind::SupBad:
-    case Kind::SendBad:  case Kind::ReceiveBad: case Kind::WaitBad:  case Kind::UnwaitBad:
-    case Kind::ApprobBad:case Kind::ConfirmBad: case Kind::LogBad:
-        return 0;
+    /* Ligne mal écrite : jamais sautée en silence (étape B). La vérification l'a déjà refusée ;
+       si on exécute quand même sans vérifier, c'est une erreur à cette ligne. */
+    case Kind::Bad:
+        throw RuntimeError{ node->badMessage.empty() ? std::string("Syntaxe invalide") : node->badMessage, ln };
 
     case Kind::Then:
         return 0;   // « then » seul résiduel — normalisation déjà passée ; inerte

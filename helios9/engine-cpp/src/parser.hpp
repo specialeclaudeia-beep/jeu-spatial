@@ -7,10 +7,16 @@
 
 namespace hel {
 
+/** Une ligne du fichier : numéro (à partir de 1), indentation (tabulation = 4 espaces),
+    texte sans commentaire ni espaces autour, et ligne brute telle qu'écrite. */
+struct SourceLine { int line = 0; int indent = 0; std::string text; std::string raw; };
+
 struct ParsedProgram {
     Program program;
+    std::vector<SourceLine> lines;     // toutes les lignes, vides comprises (pour la vérification)
 };
 
+std::vector<SourceLine> parseLines(const std::string& source);
 ParsedProgram parseProgram(const std::string& source);
 
 /** Nom d'appareil (ou de sonde) : un ou plusieurs mots séparés par des espaces,

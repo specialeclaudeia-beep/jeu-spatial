@@ -9,67 +9,62 @@ static const std::unordered_set<std::string> COMPARATORS = {
 };
 bool isComparatorToken(const std::string& v) { return COMPARATORS.count(lowerText(v)) != 0; }
 
-/* Ordre de reconnaissance identique au TOKEN_RE JS. */
+/* Reconnaît UN mot de calcul qui commence exactement en q (même ordre que l'ancien TOKEN_RE de
+   l'éditeur web : nombre, texte entre guillemets fermé, nom avec ' éventuel, opérateurs).
+   Renvoie la longueur lue, 0 si aucun mot ne commence ici. */
+static size_t tokenAt(const std::string& src, size_t q, Token& tok) {
+    const size_t n = src.size();
+    const char c = src[q];
+    auto digit = [&](size_t k) { return k < n && std::isdigit((unsigned char)src[k]); };
+    if (digit(q)) {                                   // \d+(?:\.\d+)?
+        size_t j = q;
+        while (digit(j)) ++j;
+        if (j < n && src[j] == '.' && digit(j + 1)) { ++j; while (digit(j)) ++j; }
+        tok = { src.substr(q, j - q), true, false, false };
+        return j - q;
+    }
+    if (c == '"') {                                   // "(?:[^"\\]|\\.)*" — doit être fermé
+        size_t j = q + 1;
+        while (j < n) {
+            if (src[j] == '\\') { if (j + 1 < n) { j += 2; continue; } return 0; }
+            if (src[j] == '"') { tok = { src.substr(q, j + 1 - q), false, true, false }; return j + 1 - q; }
+            ++j;
+        }
+        return 0;
+    }
+    if (std::isalpha((unsigned char)c) || c == '_') { // [A-Za-z_]\w*'?
+        size_t j = q;
+        while (j < n && (std::isalnum((unsigned char)src[j]) || src[j] == '_')) ++j;
+        const bool prime = j < n && src[j] == '\'';
+        tok = { src.substr(q, j - q), false, false, prime };
+        return j - q + (prime ? 1 : 0);
+    }
+    static const char* const twoChars[] = { "=>", ">=", "<=", "=<", "==", "!=" };
+    for (const char* op : twoChars)
+        if (q + 1 < n && src[q] == op[0] && src[q + 1] == op[1]) { tok = { op, false, false, false }; return 2; }
+    if (std::string("><=+-*/%(),!").find(c) != std::string::npos) { tok = { std::string(1, c), false, false, false }; return 1; }
+    return 0;
+}
+
+/* Découpe une expression en mots. Ce qui ne forme aucun mot est rangé dans « bad », par
+   morceaux (le texte entre deux mots, sans les espaces autour), comme l'ancien éditeur web. */
 Tokenized tokenizeExpr(const std::string& src) {
     Tokenized out;
     const size_t n = src.size();
-    size_t i = 0;
-    auto two = [&](const char* a, const char* b) {
-        return i + 1 < n && src[i] == a[0] && src[i + 1] == b[0];
-    };
-    while (i < n) {
-        char c = src[i];
-        if (std::isspace((unsigned char)c)) { ++i; continue; }
-        // nombre
-        if (std::isdigit((unsigned char)c)) {
-            size_t j = i;
-            while (j < n && (std::isdigit((unsigned char)src[j]) || src[j] == '.')) ++j;
-            out.tokens.push_back({ src.substr(i, j - i), true, false, false });
-            i = j;
-            continue;
-        }
-        // chaîne
-        if (c == '"') {
-            size_t j = i + 1;
-            bool closed = false;
-            while (j < n) {
-                if (src[j] == '\\') { j += 2; continue; }
-                if (src[j] == '"') { closed = true; ++j; break; }
-                ++j;
-            }
-            if (!closed) { /* chaîne non terminée : garder telle quelle ; l'analyseur la signalera */ }
-            out.tokens.push_back({ src.substr(i, j - i), false, true, false });
-            i = j;
-            continue;
-        }
-        // identifiants (avec éventuel prime terminal)
-        if (std::isalpha((unsigned char)c) || c == '_') {
-            size_t j = i;
-            while (j < n && (std::isalnum((unsigned char)src[j]) || src[j] == '_')) ++j;
-            bool prime = (j < n && src[j] == '\'');
-            out.tokens.push_back({ src.substr(i, j - i), false, false, prime });
-            if (prime) ++j;
-            i = j;
-            continue;
-        }
-        // opérateurs multi-caractères
-        if (two("=", ">")) { out.tokens.push_back({ "=>", false, false, false }); i += 2; continue; }
-        if (two("=", "<")) { out.tokens.push_back({ "=<", false, false, false }); i += 2; continue; }
-        if (two(">", "=")) { out.tokens.push_back({ ">=", false, false, false }); i += 2; continue; }
-        if (two("<", "=")) { out.tokens.push_back({ "<=", false, false, false }); i += 2; continue; }
-        if (two("=", "=")) { out.tokens.push_back({ "==", false, false, false }); i += 2; continue; }
-        if (two("!", "=")) { out.tokens.push_back({ "!=", false, false, false }); i += 2; continue; }
-        // mono-caractères
-        if (std::string("><=+-*/%(),!").find(c) != std::string::npos) {
-            out.tokens.push_back({ std::string(1, c), false, false, false });
-            ++i;
-            continue;
-        }
-        // « dif » est déjà capturé comme identifiant
-        // caractère inconnu
-        out.bad.emplace_back(1, c);
-        ++i;
+    size_t last = 0;   // fin du dernier mot lu
+    size_t q = 0;
+    while (q < n) {
+        Token tok;
+        const size_t len = std::isspace((unsigned char)src[q]) ? 0 : tokenAt(src, q, tok);
+        if (len == 0) { ++q; continue; }
+        const std::string gap = trimText(src.substr(last, q - last));
+        if (!gap.empty()) out.bad.push_back(gap);
+        out.tokens.push_back(std::move(tok));
+        q += len;
+        last = q;
     }
+    const std::string tail = trimText(src.substr(last));
+    if (!tail.empty()) out.bad.push_back(tail);
     return out;
 }
 

@@ -1,11 +1,18 @@
 /* hel — CLI de simulation HEL-Lang (outil de dev / debug / CI).
    Usage : hel run <fichier.program> [--seed N] [--events] [--quiet]
                    [--joystick x,y] [--nominal machine=watts[;machine=watts][*]...] [--default-nominal watts]
+                   (le programme est vérifié d'abord : une erreur → rien ne tourne)
+           hel check <fichier.program | -> [--devices "a;b 2"] [--installed "a;b"] [--computer NOM] [--json]
+                   (vérification seule ; « - » = lire le programme sur l'entrée standard)
            hel parse <fichier.program>
-   Codes : 0 = ok · 1 = erreur d'exécution · 2 = usage/IO */
+           hel commandes [--json | --markdown]   (la table des commandes, avec l'aide)
+   Codes : 0 = ok · 1 = erreur (vérification ou exécution) · 2 = usage/IO */
 #include "../src/interpreter.hpp"
 #include "../src/parser.hpp"
 #include "../src/sensors.hpp"
+#include "../src/analyzer.hpp"
+#include "../src/commands.hpp"
+#include <iostream>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -13,18 +20,85 @@
 #include <cstdlib>
 #include <cmath>
 #include <unordered_map>
+#include <algorithm>
+#include <vector>
 
 using namespace hel;
 
-static int usage() { std::fprintf(stderr, "usage: hel run <fichier.program> [--seed N] [--events] [--quiet]\n       hel parse <fichier.program>\n"); return 2; }
-static bool readFile(const char* path, std::string& out) { std::ifstream f(path); if (!f) return false; std::ostringstream ss; ss << f.rdbuf(); out = ss.str(); return true; }
+static int usage() {
+    std::fprintf(stderr, "usage: hel run <fichier.program> [--seed N] [--events] [--quiet]\n"
+                         "       hel check <fichier.program | -> [--devices \"a;b\"] [--installed \"a;b\"] [--computer NOM] [--json]\n"
+                         "       hel parse <fichier.program>\n"
+                         "       hel commandes [--json | --markdown]\n");
+    return 2;
+}
+static bool readFile(const char* path, std::string& out) {
+    if (!std::strcmp(path, "-")) { std::ostringstream ss; ss << std::cin.rdbuf(); out = ss.str(); return true; }
+    std::ifstream f(path, std::ios::binary); if (!f) return false; std::ostringstream ss; ss << f.rdbuf(); out = ss.str(); return true;
+}
+static std::vector<std::string> splitList(const char* spec) {
+    std::vector<std::string> out;
+    std::istringstream ss(spec);
+    std::string item;
+    while (std::getline(ss, item, ';')) {
+        const size_t eq = item.find('=');
+        std::string key = trimText(eq == std::string::npos ? item : item.substr(0, eq));
+        if (!key.empty()) out.push_back(key);
+    }
+    return out;
+}
+
+static void markdownExample(const char* ex) {
+    std::printf("\n```\n%s\n```\n", ex);
+}
+
+static int printCommands(const char* mode) {
+    if (mode && !std::strcmp(mode, "--json")) { std::printf("%s\n", commandsJson().c_str()); return 0; }
+    const bool md = mode && !std::strcmp(mode, "--markdown");
+    const Family order[] = { Family::Condition, Family::Boucle, Family::Donnee, Family::Appareil,
+                             Family::Reseau, Family::Attente, Family::Commande, Family::Ecran };
+    if (md) std::printf("# Les commandes de HEL-Lang\n\n"
+                        "Ce fichier est fabriqué à partir de la table des commandes du moteur C++\n"
+                        "(`engine-cpp/src/commands.cpp`), avec `engine-cpp/build/hel commandes --markdown`.\n"
+                        "Ne pas le modifier à la main : changer la table, puis refaire le fichier\n"
+                        "(un test vérifie qu'il est à jour). Les règles du langage sont dans Notion, qui fait foi.\n");
+    for (Family f : order) {
+        std::printf(md ? "\n## %s\n" : "\n== %s ==\n", familyLabel(f));
+        for (const auto& d : commandTable()) {
+            if (d.family != f || d.kind == Kind::Bad) continue;   // formes fautives : seulement pour les messages d'erreur
+            if (md) { std::printf("\n### `%s`\n\n%s\n", d.syntax, d.help); markdownExample(d.example); }
+            else std::printf("  %s\n      %s\n", d.syntax, d.help);
+        }
+    }
+    return 0;
+}
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && !std::strcmp(argv[1], "commandes"))
+        return printCommands(argc >= 3 ? argv[2] : nullptr);
     if (argc < 3) return usage();
     const std::string cmd = argv[1];
     const char* path = argv[2];
     std::string source;
     if (!readFile(path, source)) { std::fprintf(stderr, "hel: impossible de lire %s\n", path); return 2; }
+
+    if (cmd == "check") {
+        AnalyzeContext actx;
+        bool json = false;
+        for (int i = 3; i < argc; ++i) {
+            if (!std::strcmp(argv[i], "--json")) json = true;
+            else if (!std::strcmp(argv[i], "--devices") && i + 1 < argc) actx.devices = splitList(argv[++i]);
+            else if (!std::strcmp(argv[i], "--installed") && i + 1 < argc) { actx.hasInstalled = true; actx.installed = splitList(argv[++i]); }
+            else if (!std::strcmp(argv[i], "--computer") && i + 1 < argc) actx.computerName = argv[++i];
+            else return usage();
+        }
+        const Analysis a = analyzeSource(source, actx);
+        if (json) { std::printf("%s\n", analysisJson(a).c_str()); return a.ok() ? 0 : 1; }
+        for (const auto& w : a.warnings) std::printf("[warn] Ligne %d — %s\n", w.line, w.msg.c_str());
+        for (const auto& e : a.errors) std::printf("[err] Error at line %d: %s\n", e.line, e.msg.c_str());
+        std::printf("→ %s (%zu erreur(s), %zu avertissement(s))\n", a.ok() ? "programme correct" : "programme refusé", a.errors.size(), a.warnings.size());
+        return a.ok() ? 0 : 1;
+    }
 
     uint64_t seed = 42; bool showEvents = false; bool quiet = false;
     double joyX = 0.0, joyY = 0.0, defNominal = 2000.0;
@@ -68,6 +142,17 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (cmd != "run") return usage();
+
+    AnalyzeContext actx;
+    for (const auto& [k, v] : nominal) if (k != "*") actx.devices.push_back(k);
+    std::sort(actx.devices.begin(), actx.devices.end());
+    const Analysis analysis = analyze(parsed, actx);
+    for (const auto& w : analysis.warnings) if (!quiet) std::printf("[warn] Ligne %d — %s\n", w.line, w.msg.c_str());
+    if (!analysis.ok()) {
+        for (const auto& e : analysis.errors) std::printf("[err] Error at line %d: %s\n", e.line, e.msg.c_str());
+        std::printf("→ programme refusé : %zu erreur(s), rien n'a été exécuté\n", analysis.errors.size());
+        return 1;
+    }
 
     SimContext ctx;
     ctx.seed = seed;
