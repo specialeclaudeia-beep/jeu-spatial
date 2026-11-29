@@ -29,6 +29,10 @@ struct Diagnostic {
 struct AnalyzeContext {
     /** Appareils déclarés par l'hôte (noms de l'atelier, comme « engine 2 »), en plus de la liste de base. */
     std::vector<std::string> devices;
+    /** Étape D : vrai = « devices » est LA table des appareils donnée par le jeu. La liste de
+        démonstration d'Arena (engine, cooler…) n'existe pas, et un appareil hors table est une
+        erreur pour start, stop, = start (…), put et x%/y% power. Toujours vrai en mode réel. */
+    bool exactDevices = false;
     /** Vrai si l'hôte donne la liste des appareils installés sur cet ordinateur. */
     bool hasInstalled = false;
     std::vector<std::string> installed;

@@ -281,7 +281,7 @@ approb engine = on to 166.016.002
 
 ### `confirm (n)`
 
-Attend au plus n ticks la confirmation du dernier approb ; un else dessous s'exécute si rien n'arrive.
+Attend au plus n ticks la confirmation du dernier approb (la réponse de l'ordinateur à qui la demande a été envoyée) ; un else au même niveau s'exécute si rien n'arrive. La suite du programme s'écrit au même niveau que confirm.
 
 ```
 confirm (150)
@@ -291,7 +291,7 @@ else
 
 ### `confirm`
 
-Attend sans limite la confirmation du dernier approb.
+Attend sans limite la confirmation du dernier approb (la réponse de l'ordinateur à qui la demande a été envoyée).
 
 ```
 confirm

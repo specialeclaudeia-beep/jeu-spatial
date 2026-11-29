@@ -34,6 +34,7 @@ constexpr int TICKS_PER_SECOND = 60;          // Gwenaël, 29/11 : 60 ticks par 
 constexpr int DEFAULT_BUDGET = 1000;          // instructions au plus par tick et par ordinateur
 constexpr long long TEST_CONFIRM_TICKS = 20;  // TEST seulement : la confirmation simulée arrive après 20 ticks
 constexpr int TEST_KEY_PRESS_TICKS = 4;       // TEST seulement : une touche simulée reste tenue 4 ticks
+constexpr size_t MAX_INBOX = 1000;            // boîte de réception : au-delà, les plus anciens messages partent (étape D)
 
 struct ExecConfig {
     bool testMode = true;          // TEST : sondes, touches et confirmations simulées ; sinon tout vient du jeu
@@ -43,6 +44,10 @@ struct ExecConfig {
     bool traceLines = false;       // un événement « line » pour chaque instruction (TEST : oui)
     std::unordered_map<std::string, double> nominalPower;   // nominales données par le jeu (« * » = toutes)
     double defaultNominalPower = 2000.0;                    // TEST seulement
+    /* Table des appareils (étape D) : avec exactDevices, seuls « devices » (et les noms de
+       nominalPower) existent ; sinon, la liste de démonstration d'Arena (TEST sans jeu). */
+    std::vector<std::string> devices;
+    bool exactDevices = false;
     std::vector<Message> inbox;    // messages déjà arrivés
     double joystickX = 0.0, joystickY = 0.0;
 };
@@ -74,6 +79,13 @@ public:
     void setSensor(const std::string& name, double value);
     void setKeysDown(const std::vector<std::string>& keys);
     void deliver(const Message& message);
+
+    /* Réseau (étape D), appelé par le chef d'orchestre après chaque tick. */
+    /** Les messages envoyés depuis le dernier appel (puis la liste est vidée). */
+    std::vector<OutMessage> takeOutbox();
+    /** La demande approb n° id est partie au tour de réseau « round » ; delivered = au moins un
+        destinataire l'a reçue. Une confirmation doit arriver à un tour plus tard que « round ». */
+    void markApprobSent(int approbId, long long round, bool delivered);
 
     /** Arrête l'exécution en la marquant finie (durée de TEST atteinte, par exemple). */
     void endNow();

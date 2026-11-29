@@ -69,17 +69,50 @@ Les quelques différences voulues avec l'ancienne vérification JS sont listées
 - Première mesure (dans le cloud) : 100 ordinateurs avec un programme normal prennent 0,17 ms par tick
   (un tick dure 16,7 ms). Le pire cas (100 ordinateurs qui calculent sans jamais attendre) prend 27 ms :
   à regarder à l'étape G (mesures), sur le PC aussi.
-- Version du moteur C++ : `hel-engine 0.12.0-cpp`.
+- Version du moteur C++ à l'étape C : `hel-engine 0.12.0-cpp`.
+
+## Ce que l'étape D a changé (29/11)
+- **Les appareils viennent du jeu.** Dans le jeu, un ordinateur ne connaît QUE les appareils que le jeu
+  lui donne (leur nom dans l'atelier, et leur puissance nominale = poussée maximale en newtons). Un
+  appareil qui n'est pas dans cette liste est une **erreur de vérification**, avec la liste des bons noms
+  (`start`, `stop`, `= start (…)`, `put`, `x% power`, `y% power`). La liste d'exemple d'Arena (engine,
+  cooler, alarm…) ne sert plus qu'au TEST de démonstration, quand aucun jeu ne donne de liste.
+- **Les ordinateurs se parlent vraiment.** Un `send`, `alert`, `respond`, `reply` ou `approb` part sur le
+  réseau et arrive chez l'ordinateur visé (même adresse), ou chez tous pour une diffusion. Il est lu au
+  tick suivant (1/60 s plus tard). `receive`, `receive only wtd (…)`, `wait (alert from …)` et
+  `if alert from …` voient maintenant les vrais messages.
+- **`confirm` attend une vraie réponse** de l'ordinateur à qui l'`approb` a été envoyé (par exemple son
+  `reply "DONE"`, comme dans l'exemple de la page). Rien n'est confirmé tout seul. Sans réponse,
+  `confirm (150)` s'arrête après 150 ticks et le `else` s'exécute.
+- **Ordinateur injoignable** (adresse inconnue, hors ligne, programme arrêté) : le PC qui envoie affiche
+  « Error at line N: Ordinateur … injoignable — message … non remis », comme dit la page (§ 12), et son
+  programme continue.
+- **Des lignes indentées sous `confirm`** étaient sautées sans rien dire. C'est maintenant une erreur
+  claire : la page dit que la suite s'écrit après `confirm`, et seul un `else` est prévu.
+- **UPLOAD en C++.** Le jeu décrit ses machines (nom, adresse, appareils). UPLOAD installe un programme
+  avec un **numéro de version** (+1 à chaque fois) et le lance : local = sur sa machine ; partagé = sur
+  les machines qui le font déjà tourner (ou toutes la première fois). Une machine hors ligne garde son
+  ancienne version. Un programme qui a une erreur sur une des machines n'est installé nulle part
+  (l'ancien continue de tourner). C'est la façon de faire de l'outil UPLOAD de la page d'Arena, sans ses
+  faux délais ni sa fausse « vérification SHA-256 ».
+- **Le TEST dit ce qui est simulé** : une sonde simulée s'écrit « … (simulée) », une puissance nominale
+  prise par défaut (2000) est annoncée une fois, une confirmation simulée l'est aussi. Un TEST ne parle
+  jamais aux vrais ordinateurs.
+- Mesure (dans le cloud) : 100 ordinateurs qui envoient chacun un message à tout le réseau à chaque tick
+  prennent 0,82 ms par tick en moyenne (4,2 ms au pire) ; avec un programme normal, 0,14 ms.
+- Version du moteur C++ : `hel-engine 0.13.0-cpp`.
 
 ## Lancer les tests
 Dans ce dossier :
 
-    npm test              # tests JS (216, dont la comparaison C++ / JS de la vérification)
-    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (étape A) + 611 (étape B) + 98 (étape C)
+    npm test              # tests JS (217, dont la comparaison C++ / JS de la vérification)
+    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (A) + 611 (B) + 98 (C) + 234 (D)
     npm run test:tout     # les deux
 
 Vérifier un programme sans l'exécuter : `engine-cpp/build/hel check mon.program`.
 Faire tourner plusieurs programmes ensemble : `engine-cpp/build/hel orchestre a.program b.program --test`.
+Les faire se parler pour de vrai : `engine-cpp/build/hel orchestre a.program b.program --ip 166.016.001,166.016.002 --appareils engine`.
+Vérifier avec la liste d'appareils du jeu : `engine-cpp/build/hel check mon.program --appareils "engine 2;haut gauche"`.
 Voir toutes les commandes avec leur aide : `engine-cpp/build/hel commandes`.
 
 Le moteur C++ seul : `cd engine-cpp && make test`. Le modèle web : `npm start`, puis
@@ -125,8 +158,41 @@ Ajoutés à l'étape C (le moteur tourne en continu ; ce que Claude a choisi qua
 18. **Le premier tick est le tick 0** (comme avant dans le journal). Le TEST dure 600 ticks (10 s de jeu)
     ou s'arrête à 5000 lignes d'écran.
 
+Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quand Notion ne le dit pas) :
+
+19. **La liste des appareils** : dans le jeu, seuls les appareils donnés par le jeu existent. La liste
+    d'exemple d'Arena (engine, cooler, alarm, generator, airlock, lights, shields, reactor) ne sert plus
+    qu'au TEST de démonstration sans jeu.
+20. **Le délai du réseau** : un message envoyé pendant un tick est lu au tick suivant. Ordre de remise :
+    l'ordre de création des ordinateurs, puis l'ordre des envois (toujours le même, rejouable).
+21. **À qui va un message** : jamais à celui qui l'envoie. Une diffusion va à tous les autres programmes
+    qui tournent ; un message à une adresse va à chaque programme de cette adresse (chacun sa copie, si
+    une machine fait tourner plusieurs programmes).
+22. **Destinataire injoignable** : erreur affichée chez l'expéditeur (et écrite dans son journal), mais
+    son programme continue (l'envoi est déjà fait). Une diffusion que personne n'écoute n'est pas une erreur.
+23. **`send … to computer`** (exemple de la page § 1) : la page ne dit pas quel ordinateur est
+    « computer ». Le message n'est remis à personne et l'écran le dit (avertissement).
+24. **Ce qui compte comme confirmation** : le premier message (n'importe quel texte) venu de l'ordinateur
+    à qui l'`approb` a été envoyé, arrivé après la demande. `confirm` le prend (il n'est plus dans la boîte
+    pour `receive` ; si un `receive` le prend avant, `confirm` ne le voit pas). Un `approb` sans « to »
+    (diffusion) : la réponse de n'importe quel ordinateur compte.
+25. **`if message approb …` regarde le dernier message reçu**, même ancien (comme avant). Dans l'exemple
+    de la page, l'ordinateur qui reçoit répond donc « DONE » à chaque tour d'`always repeat` tant qu'aucun
+    autre message n'arrive. À trancher : faut-il oublier le dernier message quand `receive` ne trouve rien ?
+26. **Lignes indentées sous `confirm`** : refusées (erreur), voir plus haut.
+27. **TEST** : la confirmation est simulée (après 20 ticks) seulement si l'ordinateur visé n'est pas dans
+    le TEST ; s'il y est, on attend sa vraie réponse.
+28. **La boîte de réception** garde au plus 1000 messages non lus : au-delà, les plus anciens partent
+    (l'écran le dit une fois). Sinon un ordinateur qui ne lit jamais remplirait la mémoire.
+29. **UPLOAD** : un programme faux sur une seule des machines visées → installé nulle part. La nouvelle
+    version repart du début (ses variables repartent de zéro). Une machine ajoutée après le premier
+    UPLOAD d'un programme partagé n'est pas visée ensuite (comme dans l'outil d'Arena).
+30. **Hors ligne** = « joignable ou non par le réseau » (le jeu décide : câble coupé, machine éteinte…).
+    L'électricité (atelier, étape 9) est en pause : rien n'est relié à la batterie pour l'instant.
+31. **Garder les versions installées dans la sauvegarde de partie** : pas encore fait (étape F, avec l'écran).
+
 ## La suite (programme A à G)
 B (fait) : la vérification en C++ et une seule table des commandes ; C (fait) : l'exécution continue
-(60 ticks/s) et un chef d'orchestre ; D : les appareils du jeu, le réseau, UPLOAD ; E : branchement dans le jeu ;
+(60 ticks/s) et un chef d'orchestre ; D (fait) : les appareils du jeu, le réseau, UPLOAD ; E : branchement dans le jeu ;
 F : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
 `docs/ARCHITECTURE.md`, `PARITY-AUDIT-2026-11-28.md`, `README.md`) sont gardés, avec une note en tête.

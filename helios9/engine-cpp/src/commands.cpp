@@ -149,8 +149,16 @@ static void splitSendTail(const std::string& rest, std::string& text, std::strin
     text = trimText(s);
 }
 
-static bool isMachineName(const std::string& name) {
-    for (const auto& m : MACHINES) if (m == name) return true;
+/** Un appareil de cet ordinateur (table du jeu, ou liste de démonstration d'Arena en TEST sans table). */
+static bool isMachineName(const RuntimeState& st, const std::string& name) {
+    return st.deviceNames.count(name) != 0;
+}
+
+/** Mode « table du jeu » (étape D) : un appareil que le jeu ne donne pas n'existe pas.
+    Jamais atteint si la vérification a été faite ; c'est une sécurité. */
+static bool deviceGiven(const Stmt& s, RuntimeState& st, const std::string& name) {
+    if (!st.exactDevices || st.deviceNames.count(name)) return true;
+    st.fail("Appareil « " + name + " » inconnu : le jeu ne donne pas cet appareil à cet ordinateur", s.line);
     return false;
 }
 
@@ -346,7 +354,22 @@ static void checkAssign(const Stmt& s, CheckCtx& c) {
     c.defined.insert(s.name);
 }
 
+/** Table du jeu (étape D) : seuls les appareils donnés par le jeu existent. */
+static bool checkGivenDevice(const std::string& name, int line, CheckCtx& c) {
+    if (c.knownMachineSet.count(name)) return true;
+    std::string where = c.ctx.computerName.empty() ? std::string() : " sur " + c.ctx.computerName;
+    if (c.knownMachines.empty()) {
+        c.error(line, "Appareil « " + name + " » inconnu" + where + " — le jeu ne donne aucun appareil à cet ordinateur");
+        return false;
+    }
+    std::string list;
+    for (size_t i = 0; i < c.knownMachines.size(); ++i) { if (i) list += ", "; list += c.knownMachines[i]; }
+    c.error(line, "Appareil « " + name + " » inconnu" + where + " — appareils donnés par le jeu : " + list);
+    return false;
+}
+
 static void checkKnownMachine(const Stmt& s, CheckCtx& c) {
+    if (c.ctx.exactDevices) { checkGivenDevice(s.machine, s.line, c); return; }
     if (!c.knownMachineSet.count(s.machine)) {
         std::string list;
         for (size_t i = 0; i < c.knownMachines.size(); ++i) { if (i) list += ", "; list += c.knownMachines[i]; }
@@ -372,8 +395,16 @@ static void checkStartState(const Stmt& s, CheckCtx& c) {
 
 static void checkExprOnly(const Stmt& s, CheckCtx& c) { c.checkCond(s.exprSrc, s.line); }
 
+/* put … to (…) : avec la table du jeu, l'appareil visé doit exister (étape D) */
+static void checkPut(const Stmt& s, CheckCtx& c) {
+    if (c.ctx.exactDevices) checkGivenDevice(s.machine, s.line, c);
+    c.checkCond(s.exprSrc, s.line);
+}
+
 static void checkPower(const Stmt& s, CheckCtx& c) {
-    /* x%/y% power <cible> (<sortie'>) — la nominale vient de l'appareil (hôte) */
+    /* x%/y% power <cible> (<sortie'>) — la nominale vient de l'appareil (hôte) ;
+       avec la table du jeu, l'appareil doit exister (étape D) */
+    if (c.ctx.exactDevices) checkGivenDevice(s.machine, s.line, c);
     c.defined.insert(s.outPrime ? s.name + "'" : s.name);
 }
 
@@ -509,7 +540,7 @@ static void execAssign(const Stmt& s, RuntimeState& st) {
     Value value = evaluate(s.exprSrc, st);
     if (st.err) return;
     st.vars[s.name] = value;
-    if (isMachineName(s.name)) st.machines[s.name] = valueToText(value);   // moteur lisible comme variable (spec S12)
+    if (isMachineName(st, s.name)) st.machines[s.name] = valueToText(value);   // moteur lisible comme variable (spec S12)
     ++st.effectCount;
     st.evt(EngineEvent{ "set", s.line, "", 0, { { "name", s.name }, { "value", valueToText(value) } } });
 }
@@ -541,11 +572,14 @@ static void execAsk(const Stmt& s, RuntimeState& st) {
     else st.vars["last_" + s.name] = Value{ value };   // premier ask : pas de fausse alerte
     st.vars[s.name] = Value{ value };
     ++st.effectCount;
-    st.emit("dim", "[sonde] " + s.name + " ← " + formatSensor(s.name, value));
+    /* En TEST, une sonde est simulée : l'écran le dit (étape D). Le joystick (x, y) vient toujours de l'hôte. */
+    const bool simulated = st.testMode && s.name != "x" && s.name != "y";
+    st.emit("dim", "[sonde] " + s.name + " ← " + formatSensor(s.name, value) + (simulated ? " (simulée)" : ""));
     st.evt(EngineEvent{ "ask", s.line, "", 0, { { "name", s.name }, { "value", valueToText(Value{ value }) } } });
 }
 
 static void setMachine(const Stmt& s, RuntimeState& st, bool on) {
+    if (!deviceGiven(s, st, s.machine)) return;
     st.machines[s.machine] = on ? "on" : "off";
     st.emit("machine", upperText(s.machine) + (on ? " → START" : " → STOP"));
     ++st.effectCount; ++st.obsCount;
@@ -566,6 +600,7 @@ static void execStartState(const Stmt& s, RuntimeState& st) {
 }
 
 static void execPut(const Stmt& s, RuntimeState& st) {
+    if (!deviceGiven(s, st, s.machine)) return;
     Value value = evaluate(s.exprSrc, st);
     if (st.err) return;
     st.emit("machine", "PUT " + s.machine + " ← " + valueToText(value));
@@ -575,6 +610,7 @@ static void execPut(const Stmt& s, RuntimeState& st) {
 
 static void execPower(const Stmt& s, RuntimeState& st) {
     /* x% / y% power <cible> (<sortie'>) — proportionnelle : |axe|/1000 × nominale */
+    if (!deviceGiven(s, st, s.machine)) return;
     double axis = 0.0;
     auto it = st.sensors.values.find(s.axis);
     if (it != st.sensors.values.end()) axis = it->second;
@@ -583,6 +619,10 @@ static void execPower(const Stmt& s, RuntimeState& st) {
         st.fail("Appareil « " + s.machine + " » : sa puissance nominale n'est pas donnée par le jeu", s.line);
         return;
     }
+    /* TEST sans nominale du jeu : 2000 par défaut — l'écran le dit une fois par appareil (étape D) */
+    if (st.testMode && !st.nominalPower.count(s.machine) && !st.nominalPower.count("*")
+        && st.defaultNominalNoticed.insert(s.machine).second)
+        st.emit("dim", "[TEST] « " + s.machine + " » : puissance nominale du jeu absente, " + numberToText(nominal) + " prise par défaut (TEST seulement)");
     const double eff = round2(nominal * std::fabs(axis) / 1000.0);
     st.powers[s.machine] = eff;
     st.emit("machine", upperText(s.machine) + " → POWER " + numberToText(eff));
@@ -613,6 +653,7 @@ static void execSend(const Stmt& s, RuntimeState& st) {
     ++st.outputs; ++st.effectCount; ++st.obsCount;
     /* « frequency (n) » : le moteur pas à pas attend n ticks après cet envoi (executor.cpp). */
     st.evt(EngineEvent{ "send", s.line, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
+    st.outbox.push_back(OutMessage{ type, target, text, s.line, 0 });   // le réseau le remet après le tick (étape D)
 }
 
 static void execReceive(const Stmt& s, RuntimeState& st) {
@@ -676,6 +717,7 @@ static void execApprob(const Stmt& s, RuntimeState& st) {
     ApprobRecord record;
     record.id = (int)st.approbs.size() + 1;
     record.action = action; record.target = s.target; record.tick = st.ticks; record.resolved = false;
+    record.sentAt = -1;   // posé par le réseau quand la demande part (étape D) ; seul, toute réponse compte
     st.approbs.push_back(record);
     st.pendingApprobs.push_back(record);
     st.log.push_back({ st.ticks, "demande approb envoyée : " + action });
@@ -684,7 +726,8 @@ static void execApprob(const Stmt& s, RuntimeState& st) {
     ++st.outputs; ++st.effectCount; ++st.obsCount;
     /* La demande est transmise comme un message (§12) : le destinataire filtre sur « message » */
     st.evt(EngineEvent{ "send", s.line, "approb " + action, 0,
-        { { "message", "approb " + action }, { "to", s.target }, { "messageType", "message" } } });
+        { { "message", "approb " + action }, { "to", s.target }, { "messageType", "message" }, { "approb", std::to_string(record.id) } } });
+    st.outbox.push_back(OutMessage{ "message", s.target, "approb " + action, s.line, record.id });
 }
 
 static void execLog(const Stmt& s, RuntimeState& st) {
@@ -786,7 +829,7 @@ const std::vector<CommandDef>& commandTable() {
         "stop engine 2", false, checkKnownMachine, execStop },
     CD{ "put", Kind::Put, R"(^put\s+([A-Za-z_]\w*)\s*\(\s*([^)]*)\s*\)\s+to\s+\(([^)]*)\)\s*$)", false, false, fillPutProp, nullptr, nullptr,
         F::Appareil, "put to", "put <propriété>(<appareil>) to (<valeur>)", "Donne une valeur à une propriété d'un appareil.",
-        "put power(engine) to (3000)", false, checkExprOnly, execPut },
+        "put power(engine) to (3000)", false, checkPut, execPut },
     CD{ "x% power", Kind::Power, R"(^([xXyY])%\s+power\s+(.+?)\s*\(\s*([A-Za-z_]\w*)(')?\s*\)\s*$)", true, false, fillPower,
         R"(^[xXyY]\s*%\s*power\b)", "Syntaxe : x% power <appareil> (<sortie′>) — ex. x% power engine(x′)",
         F::Appareil, "power", "x% power <appareil> (x') / y% power <appareil> (y')",
@@ -795,7 +838,7 @@ const std::vector<CommandDef>& commandTable() {
     CD{ "put-target", Kind::Put, R"(^put\s+(.+?)\s+to\s+\(([^)]*)\)\s*$)", false, false, fillPutGeneric,
         R"(^put\b)", "Syntaxe : put <prop>(<cible>) to (<valeur>)",
         F::Appareil, "put to", "put <cible> to (<valeur>)", "Donne une valeur à une cible.",
-        "put engine to (3000)", false, checkExprOnly, execPut },
+        "put engine to (3000)", false, checkPut, execPut },
     CD{ "sup", Kind::Sup, R"(^sup\s+([A-Za-z_]\w*)$)", false, false, fillName,
         R"(^sup\b)", "Syntaxe : sup <variable>",
         F::Donnee, "sup", "sup <variable>", "Efface la valeur d'une variable ; la variable existe toujours.",
@@ -874,11 +917,11 @@ const std::vector<CommandDef>& commandTable() {
         F::Reseau, "approb to", "approb <action> [to <ip>]", "Demande à un ordinateur distant de faire une action ; la demande part comme un message.",
         "approb engine = on to 166.016.002", false, checkApprob, execApprob },
     CD{ "confirm-n", Kind::Confirm, R"(^confirm\s*\(\s*(\d+)\s*\)\s*$)", true, false, fillConfirmN, nullptr, nullptr,
-        F::Reseau, "confirm", "confirm (n)", "Attend au plus n ticks la confirmation du dernier approb ; un else dessous s'exécute si rien n'arrive.",
+        F::Reseau, "confirm", "confirm (n)", "Attend au plus n ticks la confirmation du dernier approb (la réponse de l'ordinateur à qui la demande a été envoyée) ; un else au même niveau s'exécute si rien n'arrive. La suite du programme s'écrit au même niveau que confirm.",
         "confirm (150)\nelse\n    send \"NO RESPONSE\"", false, checkConfirm, nullptr },
     CD{ "confirm", Kind::Confirm, R"(^confirm$)", true, false, fillConfirmBare,
         R"(^confirm\b)", "Syntaxe : confirm [(150)]",
-        F::Reseau, "confirm", "confirm", "Attend sans limite la confirmation du dernier approb.",
+        F::Reseau, "confirm", "confirm", "Attend sans limite la confirmation du dernier approb (la réponse de l'ordinateur à qui la demande a été envoyée).",
         "confirm", false, checkConfirm, nullptr },
     /* ── Écran et journal ── */
     CD{ "show-log", Kind::ShowLog, R"(^show\s+log$)", true, false, nullptr, nullptr, nullptr,

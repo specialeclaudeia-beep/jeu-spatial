@@ -1,5 +1,6 @@
-/* orchestrator.cpp — le chef d'orchestre (étape C, 29/11/2026). Voir orchestrator.hpp. */
-#include "orchestrator.hpp"
+/* orchestrator.cpp — le chef d'orchestre (étape C, 29/11/2026). Voir orchestrator.hpp.
+   Étape D : le réseau est dans network.cpp, les machines et UPLOAD dans installer.cpp. */
+#include "orchestrator_internal.hpp"
 #include "json.hpp"
 #include <algorithm>
 
@@ -18,48 +19,17 @@ const char* computerStatusName(ComputerStatus s) {
     return "?";
 }
 
-struct Orchestrator::Computer {
-    int id = 0;
-    ComputerSpec spec;
-    ParsedProgram parsed;
-    Analysis analysis;
-    std::unique_ptr<Executor> exec;
-    ComputerStatus status = ComputerStatus::Created;
-    Inputs inputs;
-    bool hasInputs = false;
-    bool testLimit = false;
-    Output pending;          // sortie écrite hors du moteur (programme refusé)
-    size_t droppedLines = 0;
-
-    void applyInputs() {
-        if (!exec || !hasInputs) return;
-        exec->setJoystick(inputs.joystickX, inputs.joystickY);
-        for (const auto& [name, value] : inputs.sensors) exec->setSensor(name, value);
-        exec->setKeysDown(inputs.keysDown);
+AnalyzeContext analyzeContextFor(const ComputerSpec& spec, bool exactDevices) {
+    AnalyzeContext actx;
+    actx.devices = spec.devices;
+    for (const auto& [name, watts] : spec.nominalPower) {
+        (void)watts;
+        if (name != "*" && std::find(actx.devices.begin(), actx.devices.end(), name) == actx.devices.end()) actx.devices.push_back(name);
     }
-
-    void syncStatus() {
-        if (!exec) return;
-        if (status != ComputerStatus::Running && status != ComputerStatus::Paused) return;
-        switch (exec->status()) {
-            case ExecStatus::Finished: status = ComputerStatus::Finished; break;
-            case ExecStatus::Failed:   status = ComputerStatus::Failed; break;
-            default: break;
-        }
-    }
-
-    /** Si personne ne lit la sortie, on ne garde pas tout (mémoire) : les plus anciennes lignes partent. */
-    void trimOutput() {
-        if (!exec) return;
-        RuntimeState& st = exec->state();
-        if (st.lines.size() <= MAX_PENDING_LINES) return;
-        const size_t drop = st.lines.size() - MAX_PENDING_LINES / 2;
-        st.lines.erase(st.lines.begin(), st.lines.begin() + (long)drop);
-        st.lineTicks.erase(st.lineTicks.begin(), st.lineTicks.begin() + (long)drop);
-        droppedLines += drop;
-        if (st.events.size() > MAX_PENDING_LINES) st.events.erase(st.events.begin(), st.events.end() - (long)(MAX_PENDING_LINES / 2));
-    }
-};
+    actx.exactDevices = exactDevices;
+    actx.computerName = spec.name;
+    return actx;
+}
 
 Orchestrator::Orchestrator() = default;
 Orchestrator::~Orchestrator() = default;
@@ -78,14 +48,7 @@ int Orchestrator::create(const std::string& source, const ComputerSpec& spec) {
     c->id = nextId_++;
     c->spec = spec;
     c->parsed = parseProgram(source);
-    AnalyzeContext actx;
-    actx.devices = spec.devices;
-    for (const auto& [name, watts] : spec.nominalPower) {
-        (void)watts;
-        if (name != "*" && std::find(actx.devices.begin(), actx.devices.end(), name) == actx.devices.end()) actx.devices.push_back(name);
-    }
-    actx.computerName = spec.name;
-    c->analysis = analyze(c->parsed, actx);   // vérifié avant tout lancement
+    c->analysis = analyze(c->parsed, analyzeContextFor(spec, c->exactDevices()));   // vérifié avant tout lancement
     const int id = c->id;
     computers_.emplace(id, std::move(c));
     return id;
@@ -121,6 +84,9 @@ bool Orchestrator::start(int id) {
     cfg.traceLines = c->spec.traceLines;
     cfg.nominalPower = c->spec.nominalPower;
     cfg.defaultNominalPower = c->spec.defaultNominalPower;
+    cfg.devices = c->spec.devices;
+    cfg.exactDevices = c->exactDevices();
+    cfg.localIp = c->ip();
     c->exec = std::make_unique<Executor>(c->parsed.program, cfg);
     c->testLimit = false;
     c->applyInputs();
@@ -146,7 +112,9 @@ bool Orchestrator::deliver(int id, const Message& message) {
     Computer* c = find(id);
     if (!c || !c->exec) return false;
     if (c->status != ComputerStatus::Running && c->status != ComputerStatus::Paused) return false;
-    c->exec->deliver(message);
+    Message m = message;
+    m.arrived = ticks_ + 1;   // lu au tick suivant ; compte comme une réponse à un approb déjà parti
+    c->exec->deliver(m);
     return true;
 }
 
@@ -168,6 +136,7 @@ void Orchestrator::tick() {
         }
         c->trimOutput();
     }
+    routeNetwork();   // étape D : les messages de ce tick partent (lus au tick suivant)
 }
 
 bool Orchestrator::pause(int id) {
@@ -192,7 +161,19 @@ bool Orchestrator::stop(int id) {
     return true;
 }
 
-bool Orchestrator::destroy(int id) { return computers_.erase(id) != 0; }
+bool Orchestrator::destroy(int id) {
+    Computer* c = find(id);
+    if (!c) return false;
+    if (c->machineId) {   // programme installé par UPLOAD : la machine ne le fait plus tourner
+        auto f = files_.find(c->file);
+        if (f != files_.end()) {
+            auto it = f->second->computerOf.find(c->machineId);
+            if (it != f->second->computerOf.end() && it->second == id) f->second->computerOf.erase(it);
+        }
+    }
+    computers_.erase(id);
+    return true;
+}
 
 Output Orchestrator::takeOutput(int id) {
     Output out;
@@ -242,6 +223,11 @@ std::string Orchestrator::statusJson(int id) const {
         + ",\"ticks\":" + std::to_string(c->exec ? c->exec->tick() : 0)
         + ",\"steps\":" + std::to_string(c->exec ? c->exec->state().steps : 0)
         + ",\"testLimit\":" + (c->testLimit ? "true" : "false")
+        + ",\"ip\":" + jsonString(c->ip())
+        + ",\"online\":" + (c->online ? "true" : "false")
+        + ",\"machine\":" + std::to_string(c->machineId)
+        + ",\"file\":" + jsonString(c->file)
+        + ",\"version\":" + std::to_string(c->version)
         + "," + analysisJsonFields(c->analysis) + "}";
     return out;
 }

@@ -109,6 +109,9 @@ const ECARTS = [
     cpp: { errors: [], warnings: ['2: Variable « sensor » utilisée avant d\'être définie'] } },
   { name: 'majuscules acceptées pour les boucles (règle du moteur C++, inchangée)', source: 'ALWAYS REPEAT\n    ask temp\n',
     cpp: { errors: [], warnings: [] } },
+  { name: 'lignes indentées sous confirm : erreur claire (étape D ; avant, sautées en silence)',
+    source: 'approb engine = on to 166.016.002\nconfirm (150)\n    show "ok"\nelse\n    send "NO RESPONSE"\n',
+    cpp: { errors: ['3: Lignes indentées sous « confirm » : la page ne définit pas ce bloc — la suite s\'écrit au même niveau que confirm (seul un else, au même niveau, est prévu si la confirmation n\'arrive pas)'], warnings: [] } },
 ];
 for (const e of ECARTS) {
   test(`écart voulu — ${e.name}`, { skip: buildError ?? false }, () => {

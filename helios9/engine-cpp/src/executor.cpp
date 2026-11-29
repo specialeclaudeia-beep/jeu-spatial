@@ -108,6 +108,7 @@ struct Executor::Impl {
     ExecStatus status = ExecStatus::Ready;
     long long tick = 0;
     int budget = 0;
+    bool inboxFull = false;   // boîte de réception pleine déjà signalée
 
     std::vector<Frame> frames;
     std::vector<CallSave> calls;
@@ -126,7 +127,16 @@ struct Executor::Impl {
         st.sensors.values["y"] = round2(clamp1000(cfg.joystickY));
         st.nominalPower = cfg.nominalPower;
         st.defaultNominalPower = (std::isfinite(cfg.defaultNominalPower) && cfg.defaultNominalPower > 0.0) ? cfg.defaultNominalPower : 2000.0;
-        for (const auto& m : MACHINES) st.machines[m] = "off";   // engine → on/off via `start engine` (spec S12)
+        /* Appareils de cet ordinateur (étape D) : la table du jeu, ou la liste de démonstration d'Arena
+           (TEST sans table). Chacun commence éteint ; « start engine » l'allume (spec S12). */
+        st.exactDevices = cfg.exactDevices;
+        if (cfg.exactDevices) {
+            for (const auto& d : cfg.devices) if (d != "*") st.deviceNames.insert(d);
+            for (const auto& [name, watts] : cfg.nominalPower) { (void)watts; if (name != "*") st.deviceNames.insert(name); }
+        } else {
+            for (const auto& m : MACHINES) st.deviceNames.insert(m);
+        }
+        for (const auto& m : st.deviceNames) st.machines[m] = "off";
         st.inbox = cfg.inbox;
         st.seed = cfg.seed;
         if (cfg.budget < 1) cfg.budget = 1;
@@ -590,14 +600,45 @@ struct Executor::Impl {
         return Step::Go;
     }
 
+    /** La confirmation (Notion § 12 : « le programme destinataire doit explicitement répondre ») :
+        le premier message venu de l'ordinateur à qui la demande a été envoyée, arrivé après la
+        demande. approb sans « to » (diffusion) : une réponse de n'importe quel ordinateur compte.
+        Le message est pris par confirm (étape D, point 24 du LISEZMOI). */
+    bool takeConfirmation(const ApprobRecord& pending, Message& out) {
+        for (size_t i = 0; i < st.inbox.size(); ++i) {
+            const Message& m = st.inbox[i];
+            if (pending.sentAt >= 0 && m.arrived <= pending.sentAt) continue;
+            if (pending.target != "network" && m.from != pending.target) continue;
+            out = m;
+            st.inbox.erase(st.inbox.begin() + (long)i);
+            return true;
+        }
+        return false;
+    }
+
     Step stepConfirm() {
         Frame& k = frames.back();
         if (tick <= k.lastTick) return Step::Yield;
         k.lastTick = tick;
         const long long waited = tick - k.startTick;
-        if (cfg.testMode && waited >= TEST_CONFIRM_TICKS) {
-            /* TEST seulement : la réponse de l'autre ordinateur est simulée (elle le dit). En vrai, rien
-               n'est confirmé tout seul (Notion § 12) : la confirmation viendra du réseau (étape D). */
+        {
+            Message reply;
+            if (takeConfirmation(st.pendingApprobs[k.approb], reply)) {
+                /* Une vraie réponse, arrivée par le réseau (étape D). */
+                const std::string action = st.pendingApprobs[k.approb].action;
+                const int line = k.stmt->line;
+                frames.pop_back();
+                st.lastReceived = reply;
+                st.log.push_back({ st.ticks, "confirmation reçue : " + action });
+                st.emit("ok", "[réseau] confirmation reçue de " + reply.from + " — " + action + " (« " + reply.text + " »)");
+                ++st.effectCount; ++st.obsCount;
+                st.evt(EngineEvent{ "confirm", line, action, 0, { { "action", action }, { "ok", "1" }, { "from", reply.from }, { "message", reply.text } } });
+                return Step::Go;
+            }
+        }
+        if (cfg.testMode && !st.pendingApprobs[k.approb].peerPresent && waited >= TEST_CONFIRM_TICKS) {
+            /* TEST seulement, et seulement si l'ordinateur visé n'est pas dans le TEST : sa réponse est
+               simulée (l'écran le dit). En vrai, rien n'est confirmé tout seul (Notion § 12). */
             const ApprobRecord& pending = st.pendingApprobs[k.approb];
             const std::string action = pending.action;
             const std::string from = pending.target == "network" ? "166.016.900" : pending.target;
@@ -718,7 +759,30 @@ void Executor::setKeysDown(const std::vector<std::string>& keys) {
     impl_->st.keysDown.clear();
     for (const auto& k : keys) impl_->st.keysDown.insert(lowerText(k));
 }
-void Executor::deliver(const Message& message) { impl_->st.inbox.push_back(message); }
+void Executor::deliver(const Message& message) {
+    RuntimeState& st = impl_->st;
+    if (st.inbox.size() >= MAX_INBOX) {
+        /* Boîte pleine (personne ne lit) : le plus ancien message part, et l'écran le dit une fois. */
+        st.inbox.erase(st.inbox.begin());
+        if (!impl_->inboxFull) st.emit("warn", "[réseau] boîte de réception pleine (" + std::to_string(MAX_INBOX) + " messages non lus) : les plus anciens sont effacés");
+        impl_->inboxFull = true;
+    } else if (st.inbox.size() < MAX_INBOX / 2) {
+        impl_->inboxFull = false;
+    }
+    st.inbox.push_back(message);
+}
+
+std::vector<OutMessage> Executor::takeOutbox() {
+    std::vector<OutMessage> out;
+    out.swap(impl_->st.outbox);
+    return out;
+}
+
+void Executor::markApprobSent(int approbId, long long round, bool delivered) {
+    RuntimeState& st = impl_->st;
+    for (auto& r : st.pendingApprobs) if (r.id == approbId) { r.sentAt = round; r.peerPresent = delivered; }
+    for (auto& r : st.approbs) if (r.id == approbId) { r.sentAt = round; r.peerPresent = delivered; }
+}
 void Executor::endNow() {
     if (impl_->status != ExecStatus::Running) return;
     impl_->frames.clear();
