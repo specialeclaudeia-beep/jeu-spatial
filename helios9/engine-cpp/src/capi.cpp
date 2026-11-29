@@ -8,12 +8,20 @@
    Sortie : JSON { ok, outputs, lines[], events[], log[], errors[], warnings[] } (chaîne possédée
             par le moteur, à libérer avec hel_engine_free).
    Depuis l'étape B (29/11/2026) : le programme est VÉRIFIÉ en C++ avant de tourner. S'il a une
-   erreur, il ne tourne pas : ok = false, une ligne « Error at line N: … » par erreur. */
+   erreur, il ne tourne pas : ok = false, une ligne « Error at line N: … » par erreur.
+   Depuis l'étape C (29/11/2026) : le moteur tourne PAS À PAS (60 ticks par seconde de jeu).
+     - hel_engine_run* = le TEST (même moteur, appareils simulés, durée bornée : 600 ticks par
+       défaut, hel_engine_run_ex3 pour en choisir une autre) ;
+     - hel_orch_* = le CHEF D'ORCHESTRE des ordinateurs du jeu (exécution continue, plusieurs
+       ordinateurs, entrées du jeu à chaque tick). Voir orchestrator.hpp. */
 #include "json.hpp"
 #include "interpreter.hpp"
 #include "parser.hpp"
 #include "analyzer.hpp"
 #include "commands.hpp"
+#include "orchestrator.hpp"
+#include <map>
+#include <memory>
 #include <cstring>
 #include <cstdlib>
 #include <string>
@@ -71,27 +79,21 @@ static void parseDeviceSpec(const char* spec, SimContext* ctx, std::vector<std::
     }
 }
 
-static std::string resultJson(const SimResult& res, const Analysis& analysis) {
-    std::ostringstream os;
-    os << "{\"ok\":" << (res.ok ? "true" : "false") << ",\"outputs\":" << res.outputs << ",";
-    os << "\"lines\":[";
+static void eventsJson(std::ostringstream& os, const std::vector<EngineEvent>& events) {
+    os << "[";
     bool first = true;
-    for (const auto& [type, text] : res.state.lines) {
+    for (const auto& e : events) {
         if (!first) os << ",";
         first = false;
-        os << "{\"type\":" << jsonString(type) << ",\"text\":" << jsonString(text) << "}";
-    }
-    os << "],\"events\":[";
-    first = true;
-    for (const auto& e : res.state.events) {
-        if (!first) os << ",";
-        first = false;
-        os << "{\"type\":" << jsonString(e.type) << ",\"line\":" << e.line << ",\"ticks\":" << e.ticks;
+        os << "{\"type\":" << jsonString(e.type) << ",\"line\":" << e.line << ",\"ticks\":" << e.ticks << ",\"tick\":" << e.tick;
         if (!e.detail.empty()) os << ",\"detail\":" << jsonString(e.detail);
         if (!e.data.empty()) {
+            /* ordre fixe (unordered_map) : même JSON d'une fois sur l'autre */
+            std::vector<std::pair<std::string, std::string>> kv(e.data.begin(), e.data.end());
+            std::sort(kv.begin(), kv.end());
             os << ",\"data\":{";
             bool f2 = true;
-            for (const auto& [k, v] : e.data) {
+            for (const auto& [k, v] : kv) {
                 if (!f2) os << ",";
                 f2 = false;
                 os << jsonString(k) << ":" << jsonString(v);
@@ -100,7 +102,23 @@ static std::string resultJson(const SimResult& res, const Analysis& analysis) {
         }
         os << "}";
     }
-    os << "],\"log\":[";
+    os << "]";
+}
+
+static std::string resultJson(const SimResult& res, const Analysis& analysis) {
+    std::ostringstream os;
+    os << "{\"ok\":" << (res.ok ? "true" : "false") << ",\"outputs\":" << res.outputs
+       << ",\"ticks\":" << res.ticks << ",\"testLimit\":" << (res.testLimit ? "true" : "false") << ",";
+    os << "\"lines\":[";
+    for (size_t i = 0; i < res.state.lines.size(); ++i) {
+        if (i) os << ",";
+        os << "{\"type\":" << jsonString(res.state.lines[i].first) << ",\"text\":" << jsonString(res.state.lines[i].second)
+           << ",\"tick\":" << (i < res.state.lineTicks.size() ? res.state.lineTicks[i] : 0) << "}";
+    }
+    os << "],\"events\":";
+    eventsJson(os, res.state.events);
+    os << ",\"log\":[";
+    bool first = true;
     first = true;
     for (const auto& l : res.state.log) {
         if (!first) os << ",";
@@ -136,7 +154,7 @@ static std::string checkAndRun(const char* source, const SimContext& ctx, const 
 
 extern "C" {
 
-const char* hel_engine_version(void) { return "hel-engine 0.11.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes (29/11/2026)
+const char* hel_engine_version(void) { return "hel-engine 0.12.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre (29/11/2026)
 
 /* élargissement fmix32 — graine 32 bits → état 64 bits déterministe */
 static uint64_t seed64(uint32_t s) {
@@ -185,6 +203,33 @@ const char* hel_engine_run_ex2(const char* source,
     return dupCString(checkAndRun(source, ctx, devices));
 }
 
+/* Variante « durée du TEST » (0.12, étape C) — SUR-ENSEMBLE de ex2 :
+   - maxTicks : durée du TEST en ticks (60 = 1 seconde de jeu) ; ≤ 0 → 600 (10 s).
+   Le TEST s'arrête aussi si l'écran dépasse 5000 lignes. La sortie dit "testLimit":true
+   quand le programme tournait encore à la fin du TEST. */
+const char* hel_engine_run_ex3(const char* source,
+                               unsigned int seed,
+                               const char* localIp,
+                               const char* fakeInbox,
+                               double joystickX,
+                               double joystickY,
+                               double defaultNominalPower,
+                               const char* nominalSpec,
+                               int maxTicks) {
+    SimContext ctx;
+    ctx.seed = seed ? seed64(seed) : seed64(42);
+    ctx.localIp = localIp ? localIp : "";
+    parseInbox(fakeInbox, ctx);
+    ctx.joystickX = joystickX;
+    ctx.joystickY = joystickY;
+    if (std::isfinite(defaultNominalPower) && defaultNominalPower > 0.0)
+        ctx.defaultNominalPower = defaultNominalPower;
+    if (maxTicks > 0) ctx.maxTicks = maxTicks;
+    std::vector<std::string> devices;
+    parseDeviceSpec(nominalSpec, &ctx, devices);
+    return dupCString(checkAndRun(source, ctx, devices));
+}
+
 /* Vérifie un programme sans l'exécuter (ce que l'éditeur appelle à chaque frappe).
    deviceSpec : appareils déclarés par le jeu, "engine 2;thruster left" (un « =watts » est accepté et ignoré).
    Sortie : {"ok":bool,"errors":[{"line","message"}],"warnings":[…]} — à libérer avec hel_engine_free. */
@@ -206,5 +251,128 @@ const char* hel_engine_run(const char* source) {
 }
 
 void hel_engine_free(const char* s) { std::free((void*)s); }
+
+/* ═══ Chef d'orchestre (0.12, étape C) ═══════════════════════════════════════
+   Les ordinateurs du jeu tournent EN CONTINU : le jeu appelle hel_orch_tick 60 fois par
+   seconde de jeu, et donne ses entrées (joystick, sondes, touches) avec hel_orch_update_inputs.
+   Un chef d'orchestre est désigné par un numéro (> 0) ; chaque ordinateur aussi.
+   Tout se fait dans UN SEUL fil (celui du jeu) : ces fonctions ne sont pas faites pour être
+   appelées depuis plusieurs fils à la fois. */
+
+static std::map<int, std::unique_ptr<Orchestrator>>& orchestras() {
+    static std::map<int, std::unique_ptr<Orchestrator>> all;
+    return all;
+}
+static int nextOrchestra = 1;
+static Orchestrator* orchestra(int handle) {
+    auto it = orchestras().find(handle);
+    return it == orchestras().end() ? nullptr : it->second.get();
+}
+
+/** "temp=650;pression=1.2" → valeurs des sondes (une valeur qui n'est pas un nombre fini est ignorée). */
+static void parseSensorSpec(const char* spec, std::unordered_map<std::string, double>& out) {
+    if (!spec || !*spec) return;
+    std::istringstream in(spec);
+    std::string item;
+    while (std::getline(in, item, ';')) {
+        const size_t eq = item.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = trimText(item.substr(0, eq));
+        if (key.empty()) continue;
+        const char* valueStart = item.c_str() + eq + 1;
+        char* endp = nullptr;
+        const double v = std::strtod(valueStart, &endp);
+        if (endp == valueStart || !std::isfinite(v)) continue;
+        out[key] = v;
+    }
+}
+
+static std::string outputJson(int id, const Orchestrator& o, const Output& out) {
+    std::ostringstream os;
+    os << "{\"id\":" << id << ",\"status\":" << jsonString(o.exists(id) ? computerStatusName(o.status(id)) : "inconnu")
+       << ",\"ticks\":" << o.computerTicks(id) << ",\"lines\":[";
+    for (size_t i = 0; i < out.lines.size(); ++i) {
+        if (i) os << ",";
+        os << "{\"type\":" << jsonString(out.lines[i].type) << ",\"text\":" << jsonString(out.lines[i].text) << ",\"tick\":" << out.lines[i].tick << "}";
+    }
+    os << "],\"events\":";
+    eventsJson(os, out.events);
+    os << "}";
+    return os.str();
+}
+
+int hel_orch_new(void) {
+    const int handle = nextOrchestra++;
+    orchestras().emplace(handle, std::make_unique<Orchestrator>());
+    return handle;
+}
+
+void hel_orch_free(int orch) { orchestras().erase(orch); }
+
+int hel_orch_create(int orch, const char* source, const char* name, const char* localIp,
+                    int testMode, int testTicks, unsigned int seed,
+                    double defaultNominalPower, const char* nominalSpec) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return 0;
+    ComputerSpec spec;
+    spec.name = name ? name : "";
+    spec.localIp = localIp ? localIp : "";
+    spec.testMode = testMode != 0;
+    spec.testTicks = testTicks > 0 ? testTicks : (testTicks == 0 ? 600 : 0);   // < 0 : TEST sans limite
+    spec.seed = seed ? seed64(seed) : seed64(42);
+    spec.traceLines = spec.testMode;
+    if (std::isfinite(defaultNominalPower) && defaultNominalPower > 0.0) spec.defaultNominalPower = defaultNominalPower;
+    SimContext tmp;
+    parseDeviceSpec(nominalSpec, &tmp, spec.devices);
+    spec.nominalPower = tmp.nominalPower;
+    return o->create(source ? source : "", spec);
+}
+
+int hel_orch_start(int orch, int id)   { Orchestrator* o = orchestra(orch); return o && o->start(id) ? 1 : 0; }
+int hel_orch_pause(int orch, int id)   { Orchestrator* o = orchestra(orch); return o && o->pause(id) ? 1 : 0; }
+int hel_orch_resume(int orch, int id)  { Orchestrator* o = orchestra(orch); return o && o->resume(id) ? 1 : 0; }
+int hel_orch_stop(int orch, int id)    { Orchestrator* o = orchestra(orch); return o && o->stop(id) ? 1 : 0; }
+int hel_orch_destroy(int orch, int id) { Orchestrator* o = orchestra(orch); return o && o->destroy(id) ? 1 : 0; }
+
+int hel_orch_update_inputs(int orch, int id, double joystickX, double joystickY,
+                           const char* sensorSpec, const char* keysDown) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return 0;
+    Inputs in;
+    in.joystickX = joystickX;
+    in.joystickY = joystickY;
+    parseSensorSpec(sensorSpec, in.sensors);
+    if (keysDown && *keysDown) {
+        std::istringstream ks(keysDown);
+        std::string key;
+        while (std::getline(ks, key, ';')) { key = trimText(key); if (!key.empty()) in.keysDown.push_back(key); }
+    }
+    return o->updateInputs(id, in) ? 1 : 0;
+}
+
+int hel_orch_deliver(int orch, int id, const char* type, const char* from, const char* text) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return 0;
+    return o->deliver(id, Message{ type ? type : "message", from ? from : "", text ? text : "" }) ? 1 : 0;
+}
+
+void hel_orch_tick(int orch, int count) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return;
+    for (int i = 0; i < (count > 0 ? count : 1); ++i) o->tick();
+}
+
+const char* hel_orch_output(int orch, int id) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return dupCString("{\"id\":" + std::to_string(id) + ",\"status\":\"inconnu\",\"ticks\":0,\"lines\":[],\"events\":[]}");
+    const Output out = o->takeOutput(id);
+    return dupCString(outputJson(id, *o, out));
+}
+
+const char* hel_orch_status(int orch, int id) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return dupCString("{\"id\":" + std::to_string(id) + ",\"exists\":false}");
+    return dupCString(o->statusJson(id));
+}
 
 } // extern "C"

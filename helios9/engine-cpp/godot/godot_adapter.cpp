@@ -18,11 +18,16 @@
 #include "../src/parser.hpp"
 #include <string>
 
+/* Étape C (29/11/2026) : pour les ordinateurs du jeu (exécution continue), utiliser
+   hel::Orchestrator (../src/orchestrator.hpp) directement en C++, ou les fonctions C
+   hel_orch_* de hel_engine.h. HelEngineAdapter ci-dessous reste le bouton TEST. */
+#include "../src/orchestrator.hpp"
+
 namespace hel_godot {
 
 class HelEngineAdapter {
 public:
-    /* Version du moteur, ex. "hel-engine 0.9.0-cpp". */
+    /* Version du moteur, ex. "hel-engine 0.12.0-cpp". */
     static std::string version() { return hel_engine_version(); }
 
     /* Exécute un programme et renvoie le résultat JSON complet

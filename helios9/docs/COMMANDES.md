@@ -233,7 +233,7 @@ alert to 166.016.016
 
 ### `send <valeur> [to <ip>] [frequency (n)]`
 
-Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit.
+Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit. Avec frequency (n), le programme attend n ticks après l'envoi (lecture provisoire, à confirmer).
 
 ```
 send "RAS" to 166.016.016 frequency(12)

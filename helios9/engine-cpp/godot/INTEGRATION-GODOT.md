@@ -8,6 +8,14 @@
 > date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
 
 
+> **Étape C (29/11/2026).** Pour le jeu, utiliser le **chef d'orchestre** (`src/orchestrator.hpp`, ou
+> les fonctions C `hel_orch_*` de `hel_engine.h`) : les ordinateurs tournent en continu, le jeu appelle
+> `tick()` 60 fois par seconde de jeu et donne ses entrées (`update_inputs` : stick gauche → joystick x/y,
+> valeurs des sondes, touches tenues). Il lit ensuite la sortie de chaque ordinateur (lignes et événements
+> « machine » : la puissance demandée pour chaque propulseur nommé). Le moteur compile sans exceptions
+> C++ (comme godot-cpp par défaut). `hel_engine_run*` reste le bouton TEST (même moteur, durée bornée).
+> Le branchement réel dans l'extension « lumiere » est l'étape E (pas de deuxième extension).
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
@@ -21,7 +29,8 @@ dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
 | Module WASM pour navigateur (Emscripten) | ✅ généré, chargé par la GUI (`js/bridge/helBridge.js`) |
 | ABI C `hel_engine_version / run / run_ex / run_ex2 / free` | ✅ testée (native + WASM via ccall) |
 | Façade `HelEngineAdapter` (`godot_adapter.cpp`) | ⚠️ code réel, non compilé ici (godot-cpp absent hors ligne) |
-| Analyse statique (`analyze`) | ❌ non portée (reste dans `js/lang/hel.js`, côté GUI) |
+| Analyse statique (`analyze`) | ✅ portée en C++ à l'étape B (`src/analyzer.cpp`, `hel_engine_check`) |
+| Exécution continue + chef d'orchestre (`hel_orch_*`) | ✅ étape C, 98 vérifications (`tests/test_pas_a_pas.cpp`) |
 | GDExtension compilée | ❌ à écrire avec godot-cpp (étapes ci-dessous) |
 
 ## 1. Choisir la voie d'intégration
@@ -38,7 +47,8 @@ Plus simple pour un jeu solo, pas distribuable séparément.
 
 1. **Installer Godot 4.2+** et **godot-cpp** (clone + `scons`).
 2. Créer `gdnative/` dans votre projet avec un `SConstruct` qui compile :
-   - `engine-cpp/src/*.cpp` (ast, lexer, sensors, expr, parser, interpreter, capi)
+   - `engine-cpp/src/*.cpp` (ast, lexer, sensors, expr, commands, parser, analyzer, executor,
+     orchestrator, interpreter, capi)
    - `godot/godot_adapter.cpp`
    - votre classe `HelEngineExtension : public GDExtension`
 3. Classe d'exposition minimale (brouillon réellement compilable avec godot-cpp) :
