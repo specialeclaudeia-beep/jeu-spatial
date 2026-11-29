@@ -121,6 +121,7 @@ struct Executor::Impl {
 
     Impl(const Program& p, const ExecConfig& c) : prog(p), cfg(c) {
         st.testMode = cfg.testMode;
+        st.keepEvents = cfg.keepEvents;
         st.localIp = !cfg.localIp.empty() ? cfg.localIp : "166.016.900";
         if (cfg.testMode) st.sensors = createSensorState();      // TEST : toutes les sondes simulées
         st.sensors.values["x"] = round2(clamp1000(cfg.joystickX));
@@ -192,8 +193,10 @@ struct Executor::Impl {
     }
 
     void pushBlock(const std::vector<const Stmt*>& nodes) {
-        Frame f; f.kind = FK::Block; f.nodes = &nodes; f.i = 0;
-        frames.push_back(std::move(f));
+        /* Étape G : le cadre est fabriqué directement dans la pile (avant : fabriqué à part puis
+           déplacé, ce qui coûtait cher à chaque tour de boucle, mesuré). */
+        Frame& f = frames.emplace_back();
+        f.kind = FK::Block; f.nodes = &nodes; f.i = 0;
     }
 
     void finishOk() {
@@ -240,7 +243,7 @@ struct Executor::Impl {
         if (!waitStarts.empty()) waitStarts.pop_back();
         const int line = w.stmt->line;
         frames.pop_back();
-        if (emitEvent) st.evt(EngineEvent{ "wait", line, "", effective });
+        if (emitEvent && st.wantsEvents()) st.evt(EngineEvent{ "wait", line, "", effective });
     }
 
     void finishCall(const std::optional<Value>& returnValue) {
@@ -315,7 +318,7 @@ struct Executor::Impl {
         --budget;
         ++st.steps;
         const Stmt* node = sib[idx];
-        if (cfg.traceLines) st.evt(EngineEvent{ "line", node->line, node->text, 0 });
+        if (cfg.traceLines && st.wantsEvents()) st.evt(EngineEvent{ "line", node->line, node->text, 0 });
         frames[fi].i = idx + 1;
 
         if (!node->orphanThen.empty())
@@ -431,7 +434,7 @@ struct Executor::Impl {
         switch (node->kind) {
         case Kind::Always:
             ++L.count;
-            st.evt(EngineEvent{ "cycle", node->line, "cycle", 0, { { "cycle", std::to_string(L.count) } } });
+            if (st.wantsEvents()) st.evt(EngineEvent{ "cycle", node->line, "cycle", 0, { { "cycle", std::to_string(L.count) } } });
             if (paused) { L.startTick = tick; L.phase = LOOP_AFTER; return Step::Go; }   // boucle en pause : ce tour est sauté
             break;
         case Kind::Repeat: {

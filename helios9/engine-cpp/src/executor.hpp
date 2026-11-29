@@ -42,6 +42,7 @@ struct ExecConfig {
     uint64_t seed = 42;
     int budget = DEFAULT_BUDGET;   // instructions au plus par tick
     bool traceLines = false;       // un événement « line » pour chaque instruction (TEST : oui)
+    bool keepEvents = true;        // étape G : faux = les événements ne sont pas fabriqués (le jeu ne lit que les lignes)
     std::unordered_map<std::string, double> nominalPower;   // nominales données par le jeu (« * » = toutes)
     double defaultNominalPower = 2000.0;                    // TEST seulement
     /* Table des appareils (étape D) : avec exactDevices, seuls « devices » (et les noms de

@@ -9,6 +9,8 @@ Godot n'importe pas ce dossier (fichier `.gdignore`). Depuis l'étape E, le mote
 est compilé dans l'extension C++ « lumiere » du jeu, et le jeu fait tourner les programmes (touche F6).
 Depuis l'étape F, l'éditeur est un écran Godot à part, comme l'atelier (bouton HELIOS-9 de l'accueil, ou
 F7 en vol), avec la disposition et les couleurs de l'éditeur web d'Arena.
+L'étape G a mesuré le moteur (1, 10, 50, 100 ordinateurs) et rendu le pire cas 5 fois moins cher : le
+programme A à G est fini.
 
 ## Les règles (Gwenaël, 29/11)
 - **Le moteur C++ (`engine-cpp/`) est la seule source de vérité** du langage. `js/lang/hel.js` est
@@ -166,11 +168,33 @@ Les quelques différences voulues avec l'ancienne vérification JS sont listées
 - Tests : `scenes/tests_helios9.tscn` (36 tests : l'écran, la coloration, l'ordinateur de bord, l'accueil et
   F7 dans le vrai jeu). Captures : `outils/captures_helios9_etapeF.gd`.
 
+## Ce que l'étape G a changé (29/11) : les mesures
+- **Mesuré** avec 1, 10, 50 et 100 ordinateurs et cinq programmes (`scripts/helios9/mesures/` : normal,
+  l'exemple « tangage », attente, réseau, saturé = un calcul sans fin qui prend tout son budget). Dans le cloud,
+  avec 100 ordinateurs, un tick prend 0,02 ms (attente), 0,12 ms (normal), 0,23 ms (tangage), 1,25 ms (réseau)
+  et 5,3 ms (saturé, le pire cas) ; un tick dure 16,7 ms. Avant l'étape G, le pire cas prenait 25,6 ms.
+- **Ce qui a été changé** : le jeu coupe les « événements » du moteur (attentes, tours de boucle…) qu'il ne lit
+  jamais : ils ne sont plus fabriqués (c'était les deux tiers du pire cas). Les calculs simples (nombres,
+  variables, comparaisons, `+ − × ÷ %`) vont plus vite. L'écran HELIOS-9 garde les événements pour son TEST
+  mais ne fait convertir que le bilan (« done »), le seul qu'il lit : 0,07 ms par image au lieu de 0,16.
+- **Mêmes résultats** : 299 programmes d'essai lancés de 4 façons (1 196 sorties) donnent exactement la même
+  chose qu'avec le moteur d'avant. Rien de nouveau n'est simulé ni inventé.
+- **Dans le jeu** (l'ordinateur de bord sur le vrai vaisseau, temps d'une image) : 0,05 ms au temps normal avec
+  « tangage », 2,7 ms au temps x100 (100 ticks par image) ; un programme saturé : 0,06 ms et 6,1 ms.
+- **Mesurer sur le PC** : ouvrir `scenes/mesure_helios9.tscn` dans Godot puis F6, ou
+  `Godot_v4.7.2-stable_win64_console.exe --path "…\jeu spacial" -- --mesure-helios9 --quitter`. Le tableau
+  s'affiche et va dans `%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\mesures-pc.md` (environ 30 s).
+- **Dans le cloud** : `engine-cpp/build/hel mesure` (options `--ordinateurs 1,10,50,100`, `--ticks 300`,
+  `--repetitions 3`, `--evenements`, `--seulement sature`, `--markdown fichier.md`) ; `make -C engine-cpp mesure`.
+- Version du moteur C++ : `hel-engine 0.15.0-cpp` (écrite une seule fois, dans `engine-cpp/src/version.hpp`).
+- Tests : `tests/test_mesures.cpp` (60) dans le moteur ; 8 de plus dans `scenes/tests_helios9.tscn` (44).
+  Captures : `outils/captures_helios9_etapeG.gd`.
+
 ## Lancer les tests
 Dans ce dossier :
 
     npm test              # tests JS (217, dont la comparaison C++ / JS de la vérification)
-    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (A) + 611 (B) + 98 (C) + 234 (D) + 42 (E)
+    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (A) + 611 (B) + 98 (C) + 234 (D) + 42 (E) + 60 (G)
     npm run test:tout     # les deux
 
 Vérifier un programme sans l'exécuter : `engine-cpp/build/hel check mon.program`.
@@ -178,6 +202,7 @@ Faire tourner plusieurs programmes ensemble : `engine-cpp/build/hel orchestre a.
 Les faire se parler pour de vrai : `engine-cpp/build/hel orchestre a.program b.program --ip 166.016.001,166.016.002 --appareils engine`.
 Vérifier avec la liste d'appareils du jeu : `engine-cpp/build/hel check mon.program --appareils "engine 2;haut gauche"`.
 Voir toutes les commandes avec leur aide : `engine-cpp/build/hel commandes`.
+Mesurer le temps d'un tick avec 1, 10, 50 et 100 ordinateurs : `engine-cpp/build/hel mesure`.
 
 Le moteur C++ seul : `cd engine-cpp && make test`. Le modèle web : `npm start`, puis
 http://localhost:8080 (il faut un serveur, pas un double-clic sur `index.html`).
@@ -218,7 +243,7 @@ Ajoutés à l'étape C (le moteur tourne en continu ; ce que Claude a choisi qua
 16. **Dans le jeu, une sonde ou une puissance nominale absente** donne une erreur (rien n'est inventé),
     et `confirm` attend une vraie réponse : il n'y a pas de confirmation automatique (le réseau entre
     ordinateurs vient à l'étape D).
-17. **Le budget** : 1000 instructions au plus par tick et par ordinateur (à revoir avec les mesures).
+17. **Le budget** : 1000 instructions au plus par tick et par ordinateur (mesuré à l'étape G : voir le point 51).
 18. **Le premier tick est le tick 0** (comme avant dans le journal). Le TEST dure 600 ticks (10 s de jeu)
     ou s'arrête à 5000 lignes d'écran.
 
@@ -299,9 +324,23 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 49. **Terminal** : 1500 lignes au plus ; le journal de l'ordinateur de bord garde ses 400 à 500 dernières lignes.
 50. **Polices** : celles qu'Arena demande sous Windows (Segoe UI, Cascadia Mono), sinon les plus proches. Les
     commentaires ne sont pas en italique (la coloration de Godot change la couleur, pas la police).
+51. **Le budget reste 1000** instructions par tick et par ordinateur : avec 100 ordinateurs saturés, le tick
+    tient en 5,3 ms dans le cloud (9,3 ms pour les 1 % de ticks les plus lents). À revoir seulement si la
+    mesure sur le PC dit le contraire.
+52. **Les événements sont coupés dans le jeu** (`set_events_kept(false)`) : le jeu ne lit que les lignes écrites
+    et l'état des appareils. S'il doit un jour montrer les attentes ou les tours de boucle, il faudra les
+    rallumer (environ 3 fois plus cher au pire cas). L'écran HELIOS-9 (TEST) les garde.
+53. **Le journal au temps x100** : l'ordinateur de bord range toutes les lignes « machine » (7 par tick avec
+    « tangage ») pour le terminal de l'écran HELIOS-9 ; c'est l'essentiel de ses 2,7 ms par image à x100. Si
+    c'est trop sur le PC, on pourra n'en garder que les dernières de chaque image (pas fait : rien ne l'exige).
+54. **`send "…" to network`** : la vérification ne donne que deux avertissements (« to » et « network » lus
+    comme des variables), puis le programme s'arrête en erreur à l'exécution (« Élément inattendu « to » »).
+    À trancher : le refuser dès la vérification, ou faire de « network » un nom de « tout le réseau » ?
+    (Aujourd'hui, `send "…"` sans « to » envoie déjà à tout le réseau.) Rien n'a été changé.
+55. **La mesure sur le PC** (i3-1005G1) n'est pas faite : la scène `scenes/mesure_helios9.tscn` est prête.
 
 ## La suite (programme A à G)
 B (fait) : la vérification en C++ et une seule table des commandes ; C (fait) : l'exécution continue
 (60 ticks/s) et un chef d'orchestre ; D (fait) : les appareils du jeu, le réseau, UPLOAD ; E (fait) : branchement dans le jeu ;
-F (fait) : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
+F (fait) : l'écran HELIOS-9 dans Godot ; G (fait) : les mesures. Le programme est fini. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
 `docs/ARCHITECTURE.md`, `PARITY-AUDIT-2026-11-28.md`, `README.md`) sont gardés, avec une note en tête.

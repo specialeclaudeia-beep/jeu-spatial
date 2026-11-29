@@ -533,7 +533,7 @@ static void checkConfirm(const Stmt& s, CheckCtx& c) { pushFrame(c, s, FrameKind
 
 static void execCheck(const Stmt& s, RuntimeState& st) {
     st.pendingCheck = std::make_pair(s.left, s.right);
-    st.evt(EngineEvent{ "check", s.line, "", 0, { { "left", s.left }, { "right", s.right } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "check", s.line, "", 0, { { "left", s.left }, { "right", s.right } } });
 }
 
 static void execAssign(const Stmt& s, RuntimeState& st) {
@@ -542,13 +542,13 @@ static void execAssign(const Stmt& s, RuntimeState& st) {
     st.vars[s.name] = value;
     if (isMachineName(st, s.name)) st.machines[s.name] = valueToText(value);   // moteur lisible comme variable (spec S12)
     ++st.effectCount;
-    st.evt(EngineEvent{ "set", s.line, "", 0, { { "name", s.name }, { "value", valueToText(value) } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "set", s.line, "", 0, { { "name", s.name }, { "value", valueToText(value) } } });
 }
 
 static void execSup(const Stmt& s, RuntimeState& st) {
     st.vars[s.name] = std::nullopt;   // la variable existe toujours
     st.emit("dim", "[variable] " + s.name + " — valeur supprimée (la variable existe toujours)");
-    st.evt(EngineEvent{ "sup", s.line, "", 0, { { "name", s.name } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "sup", s.line, "", 0, { { "name", s.name } } });
 }
 
 static void execAsk(const Stmt& s, RuntimeState& st) {
@@ -575,7 +575,7 @@ static void execAsk(const Stmt& s, RuntimeState& st) {
     /* En TEST, une sonde est simulée : l'écran le dit (étape D). Le joystick (x, y) vient toujours de l'hôte. */
     const bool simulated = st.testMode && s.name != "x" && s.name != "y";
     st.emit("dim", "[sonde] " + s.name + " ← " + formatSensor(s.name, value) + (simulated ? " (simulée)" : ""));
-    st.evt(EngineEvent{ "ask", s.line, "", 0, { { "name", s.name }, { "value", valueToText(Value{ value }) } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "ask", s.line, "", 0, { { "name", s.name }, { "value", valueToText(Value{ value }) } } });
 }
 
 static void setMachine(const Stmt& s, RuntimeState& st, bool on) {
@@ -583,7 +583,7 @@ static void setMachine(const Stmt& s, RuntimeState& st, bool on) {
     st.machines[s.machine] = on ? "on" : "off";
     st.emit("machine", upperText(s.machine) + (on ? " → START" : " → STOP"));
     ++st.effectCount; ++st.obsCount;
-    st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", on ? "start" : "stop" } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", on ? "start" : "stop" } } });
 }
 static void execStart(const Stmt& s, RuntimeState& st) { setMachine(s, st, true); }
 static void execStop(const Stmt& s, RuntimeState& st) { setMachine(s, st, false); }
@@ -605,7 +605,7 @@ static void execPut(const Stmt& s, RuntimeState& st) {
     if (st.err) return;
     st.emit("machine", "PUT " + s.machine + " ← " + valueToText(value));
     ++st.effectCount; ++st.obsCount;
-    st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "put" }, { "value", valueToText(value) } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "put" }, { "value", valueToText(value) } } });
 }
 
 static void execPower(const Stmt& s, RuntimeState& st) {
@@ -627,7 +627,7 @@ static void execPower(const Stmt& s, RuntimeState& st) {
     st.powers[s.machine] = eff;
     st.emit("machine", upperText(s.machine) + " → POWER " + numberToText(eff));
     ++st.effectCount; ++st.obsCount;
-    st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "power" }, { "value", numberToText(eff) } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "power" }, { "value", numberToText(eff) } } });
     /* portée prime : x′ = valeur calculée (lisible ensuite, comme après une commande) */
     std::unordered_map<std::string, Value> prime;
     if (st.primeScope.has_value()) prime = *st.primeScope;
@@ -652,7 +652,7 @@ static void execSend(const Stmt& s, RuntimeState& st) {
     st.emit("tx", st.localIp + " → " + targetLabel + " : « " + text + " » (" + type + ")");
     ++st.outputs; ++st.effectCount; ++st.obsCount;
     /* « frequency (n) » : le moteur pas à pas attend n ticks après cet envoi (executor.cpp). */
-    st.evt(EngineEvent{ "send", s.line, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "send", s.line, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
     st.outbox.push_back(OutMessage{ type, target, text, s.line, 0 });   // le réseau le remet après le tick (étape D)
 }
 
@@ -681,7 +681,7 @@ static void execReceive(const Stmt& s, RuntimeState& st) {
     st.lastReceived = matches.back();
     std::string suffix = matches.size() > 1 ? " (+" + std::to_string(matches.size() - 1) + " omis)" : "";
     st.emit("tx", "[réseau] ← " + st.lastReceived->type + " de " + st.lastReceived->from + " : « " + st.lastReceived->text + " »" + suffix);
-    st.evt(EngineEvent{ "recv", s.line, st.lastReceived->text, 0,
+    if (st.wantsEvents()) st.evt(EngineEvent{ "recv", s.line, st.lastReceived->text, 0,
         { { "message", st.lastReceived->text }, { "from", st.lastReceived->from }, { "messageType", st.lastReceived->type } } });
 }
 
@@ -725,7 +725,7 @@ static void execApprob(const Stmt& s, RuntimeState& st) {
     st.emit("tx", st.localIp + " → " + targetLabel + " : « approb " + action + " » (message)");
     ++st.outputs; ++st.effectCount; ++st.obsCount;
     /* La demande est transmise comme un message (§12) : le destinataire filtre sur « message » */
-    st.evt(EngineEvent{ "send", s.line, "approb " + action, 0,
+    if (st.wantsEvents()) st.evt(EngineEvent{ "send", s.line, "approb " + action, 0,
         { { "message", "approb " + action }, { "to", s.target }, { "messageType", "message" }, { "approb", std::to_string(record.id) } } });
     st.outbox.push_back(OutMessage{ "message", s.target, "approb " + action, s.line, record.id });
 }
@@ -736,7 +736,7 @@ static void execLog(const Stmt& s, RuntimeState& st) {
     const std::string text = valueToText(v);
     st.log.push_back({ st.ticks, text });
     ++st.effectCount; ++st.obsCount;
-    st.evt(EngineEvent{ "log", s.line, text, 0, { { "text", text } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "log", s.line, text, 0, { { "text", text } } });
 }
 
 static void execShowLog(const Stmt&, RuntimeState& st) {
@@ -753,7 +753,7 @@ static void execClearLog(const Stmt&, RuntimeState& st) {
 
 static void execClearScreen(const Stmt& s, RuntimeState& st) {
     if (st.onClearScreen) st.onClearScreen();
-    st.evt(EngineEvent{ "clear-screen", s.line, "", 0, {} });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "clear-screen", s.line, "", 0, {} });
     st.emit("dim", "(écran effacé)");
     ++st.obsCount;
 }
@@ -765,7 +765,7 @@ static void execShow(const Stmt& s, RuntimeState& st) {
     const std::string text = formatShow(s.exprSrc, raw);
     st.emit("out", "[sortie] " + text);
     ++st.effectCount; ++st.obsCount;
-    st.evt(EngineEvent{ "show", s.line, text, 0, { { "expr", s.exprSrc }, { "value", valueToText(raw) }, { "text", text } } });
+    if (st.wantsEvents()) st.evt(EngineEvent{ "show", s.line, text, 0, { { "expr", s.exprSrc }, { "value", valueToText(raw) }, { "text", text } } });
 }
 
 /* ════════════════════ LA TABLE ════════════════════

@@ -280,8 +280,80 @@ static Value getVar(const std::string& name, RuntimeState& st) {
 
 static Value toNumber(const Value& v, const RuntimeState& st) { return isTime(v) ? Value{ (double)st.elapsedTicks } : Value{ num(v) }; }
 
+static Value evalNode(const CompiledExpr& e, int idx, RuntimeState& st);
+
+/* ── Étape G (29/11/2026) : chemins rapides, mêmes résultats ──
+   Mesuré : la plus grosse part du temps d'un calcul partait à fabriquer et défaire des valeurs
+   (texte ou nombre) qui ne servaient qu'à être relues comme nombres. Pour + − × ÷ %, les deux
+   côtés sont lus directement comme nombres (evalNumber), dans le même ordre (gauche puis droite),
+   avec la même première erreur et les mêmes arrondis. Tout le reste passe par le chemin d'avant.
+   Un test (tests/test_mesures.cpp) et la comparaison de plus de 1 100 sorties avec le moteur
+   d'avant le vérifient. */
+
+/** = num(toNumber(evalNode(e, idx, st), st)), sans fabriquer de valeur quand c'est possible. */
+static double evalNumber(const CompiledExpr& e, int idx, RuntimeState& st);
+
+static double evalArith(const CompiledExpr& e, const ENode& n, RuntimeState& st) {
+    const double a = evalNumber(e, n.kids[0], st);
+    if (st.err) return 0.0;
+    const double b = evalNumber(e, n.kids[1], st);
+    if (st.err) return 0.0;
+    switch (n.op) {
+    case ENode::Mul: return round2(a * b);
+    case ENode::Div: if (b == 0.0) { st.fail("Division par zéro"); return 0.0; } return round2(a / b);
+    case ENode::Mod: if (b == 0.0) { st.fail("Division par zéro"); return 0.0; } return round2(std::fmod(a, b));
+    case ENode::Add: return round2(a + b);
+    default:         return round2(a - b);   // Sub
+    }
+}
+
+static bool isArith(const ENode& n) {
+    return (n.op == ENode::Mul || n.op == ENode::Div || n.op == ENode::Mod || n.op == ENode::Add || n.op == ENode::Sub)
+        && n.kids.size() == 2;
+}
+
+static double evalNumber(const CompiledExpr& e, int idx, RuntimeState& st) {
+    const ENode& n = e.nodes[(size_t)idx];
+    switch (n.op) {
+    case ENode::Num:     return n.num;                       // num(nombre) = le nombre
+    case ENode::Time:    return (double)st.elapsedTicks;     // toNumber(TIME) = les ticks écoulés
+    case ENode::Elapsed: return (double)st.elapsedTicks;
+    case ENode::Var: {
+        auto it = st.vars.find(n.text);
+        if (it != st.vars.end() && it->second.has_value() && isNumber(*it->second)) return asNumber(*it->second);
+        break;   // variable absente, supprimée ou texte : le chemin d'avant (mêmes messages)
+    }
+    default:
+        if (isArith(n)) return evalArith(e, n, st);
+        break;
+    }
+    const Value v = evalNode(e, idx, st);
+    if (st.err) return 0.0;
+    return num(toNumber(v, st));
+}
+
 static Value evalNode(const CompiledExpr& e, int idx, RuntimeState& st) {
     const ENode& n = e.nodes[(size_t)idx];
+    switch (n.op) {   // étape G : les cas les plus fréquents, sans tableau de valeurs
+    case ENode::Num: return Value{ n.num };
+    case ENode::Var: return getVar(n.text, st);
+    case ENode::Cmp:
+        if (n.kids.size() == 2) {
+            Value a = evalNode(e, n.kids[0], st);
+            if (st.err) return Value{ 0.0 };
+            const Value b = evalNode(e, n.kids[1], st);
+            if (st.err) return Value{ 0.0 };
+            if (isTime(a)) a = Value{ (double)(n.num != 0.0 ? st.elapsedTicks / 60 : st.elapsedTicks) };
+            return Value{ (double)compareOp(n.text, a, b) };
+        }
+        break;
+    default:
+        if (isArith(n)) {
+            const double r = evalArith(e, n, st);
+            return Value{ st.err ? 0.0 : r };
+        }
+        break;
+    }
     const Value ZERO{ 0.0 };
     /* enfants d'abord, de gauche à droite ; la première erreur arrête tout */
     Value k[3];

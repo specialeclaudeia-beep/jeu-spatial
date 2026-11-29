@@ -69,7 +69,13 @@ public:
 	// {"lines": [{"type", "text", "tick"}], "events": [{"type", "line", "detail", "ticks", "tick", "data"}]}.
 	// with_events = false : seulement les lignes (plus léger, pour le jeu). hidden_types : lignes de ces types
 	// jetées sans être converties (le jeu n'affiche pas les « machine » de chaque tick).
-	Dictionary take_output(int id, bool with_events, const PackedStringArray &hidden_types);
+	// Étape G : event_types non vide = seuls les événements de ces types sont convertis (l'éditeur ne lit que « done » :
+	// un programme qui calcule sans arrêt en fabrique des milliers par image).
+	Dictionary take_output(int id, bool with_events, const PackedStringArray &hidden_types, const PackedStringArray &event_types);
+	// Étape G (29/11/2026) : garder les événements ? (vrai au départ). Le jeu ne lit que les lignes de ses ordinateurs :
+	// il les coupe, et le moteur ne les fabrique plus du tout (mesuré : c'était la moitié du temps d'un programme).
+	void set_events_kept(bool keep);
+	bool events_kept() const;
 	// L'état de ses appareils, à appliquer dans le jeu : [{"name", "state": "on"|"off", "power": N|null, "nominal": N|null}]
 	Array devices(int id) const;
 	// Les appareils que son programme commande (le jeu les sort de la répartition automatique).

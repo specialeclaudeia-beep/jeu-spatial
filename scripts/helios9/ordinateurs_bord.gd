@@ -63,6 +63,9 @@ func _init(vaisseau, vol := true) -> void:
 		return
 	en_vol = vol
 	moteur = ClassDB.instantiate("Helios9")
+	# étape G : le jeu ne lit que les lignes écrites et l'état des appareils ; les événements (attentes, tours de
+	# boucle…) ne sont donc pas fabriqués du tout (c'était la moitié du temps du moteur avec 100 ordinateurs).
+	moteur.set_events_kept(false)
 	_lire_appareils(vaisseau)
 	machine = moteur.add_machine({"name": NOM_MACHINE, "ip": IP_MACHINE, "devices": noms_appareils(), "nominal": nominales})
 	if not en_vol:
