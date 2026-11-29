@@ -26,7 +26,7 @@ static char* dupCString(const std::string& s) {
 
 extern "C" {
 
-const char* hel_engine_version(void) { return "hel-engine 0.9.0-cpp"; }
+const char* hel_engine_version(void) { return "hel-engine 0.10.0-cpp"; }   // 0.10 : noms composés (29/11/2026)
 
 /* élargissement fmix32 — graine 32 bits → état 64 bits déterministe */
 static uint64_t seed64(uint32_t s) {

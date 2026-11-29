@@ -1,5 +1,13 @@
 # HELIOS-9 — Architecture du moteur HEL-Lang (C++) et du pont GUI
 
+> **Mise à jour du 29/11/2026 (étape A, dans le dépôt du jeu) — à lire d'abord.**
+> Le projet HELIOS-9 est rangé dans `helios9/` du dépôt du jeu. Règle de Gwenaël : **le moteur C++ (`engine-cpp/`) est la
+> seule source de vérité** du langage HEL-Lang. `js/lang/hel.js` n'est plus « l'oracle » : c'est
+> l'ancien moteur JS du modèle web, gardé d'accord avec le C++ tant qu'il existe. Le site web reste un
+> modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
+> date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
+
+
 > Complément de `PARITY-AUDIT-2026-11-28.md`. Audit de parité : `docs/PARITY-AUDIT-2026-11-28.md`.
 
 ## 1. Vue d'ensemble
@@ -15,7 +23,7 @@
    engine-cpp compilé                 js/lang/hel.js                      js/lang/hel.js
    via Emscripten                     (simulate historique)                (analyze, toujours)
             │                                  │                                 │
-            └──────────────► moteur hel-engine 0.9.0-cpp ◄──── oracle sémantique ─┘
+            └──────────────► moteur hel-engine (C++) ◄── fait foi depuis le 29/11 ─┘
                              (C++17, sans dépendance)
 ```
 
@@ -115,8 +123,8 @@ et commité ; le scratch est **purgé** après build. Le module est ES6
 
 | Suite | Commande | Résultat |
 |---|---|---|
-| Oracle JS (inchangé, compat GUI + parse/simulate + power) | `npm test` | **80/80** (59 + 12 power + 9 ponts) |
-| C++ natif (port des cas comportementaux) | `cd engine-cpp && make test` | **126/126** |
+| JS (modèle web, suit le C++) + parse/simulate + power | `npm test` | **80/80** (59 + 12 power + 9 ponts) ; **106/106** après l'étape A (noms composés, STOP) |
+| C++ natif (port des cas comportementaux) | `cd engine-cpp && make test` | **126/126** + **101/101** (`test_noms`, étape A) |
 | 13 fixtures seed (parse + simulate) | `./build/hel run <fixture>` | `ok=true` partout |
 | Pont WASM (node, import réel) | `npm test` (bridge.test.mjs) | `backend: 'wasm'`, événements plats OK ; axes joystick transportés via `hel_engine_run_ex2` |
 
@@ -143,7 +151,7 @@ statique, SConstruct, classe exposée, mapping événements→jeu, pièges : `ap
 
 Commande demandée (manette) : `x% power <cible>(<sortie'>)` (ex. `x% power engine(x')`).
 
-**Sémantique (figée dans l'oracle hel.js, portée 1:1 en C++) :**
+**Sémantique (le moteur C++ fait foi ; hel.js suit) :**
 - capteurs `x` / `y` −1000…1000, **sans dérive**, lisibles en `ask x` / condition ;
 - `eff = nominale(cible) × |axe| / 1000` — toujours positive (pas de puissance signée) ;
 - la cible reçoit `eff` : événement `machine` action `power` (valeur aplatie côté pont) ;

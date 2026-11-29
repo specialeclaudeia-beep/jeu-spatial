@@ -1,5 +1,13 @@
 # HELIOS-9 — Intégrer le moteur HEL-Lang dans Godot
 
+> **Mise à jour du 29/11/2026 (étape A, dans le dépôt du jeu) — à lire d'abord.**
+> Le projet HELIOS-9 est rangé dans `helios9/` du dépôt du jeu. Règle de Gwenaël : **le moteur C++ (`engine-cpp/`) est la
+> seule source de vérité** du langage HEL-Lang. `js/lang/hel.js` n'est plus « l'oracle » : c'est
+> l'ancien moteur JS du modèle web, gardé d'accord avec le C++ tant qu'il existe. Le site web reste un
+> modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
+> date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
+
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
@@ -8,7 +16,7 @@ dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
 
 | Élément | État |
 |---|---|
-| Moteur HEL-Lang en C++17 (parseur + interpréteur) | ✅ compilé, 111 vérifications natives vertes (`make test`) |
+| Moteur HEL-Lang en C++17 (parseur + interpréteur) | ✅ compilé, 126 + 101 vérifications natives vertes (`make test`, 29/11) |
 | CLI (`hel run fichier.program`) | ✅ |
 | Module WASM pour navigateur (Emscripten) | ✅ généré, chargé par la GUI (`js/bridge/helBridge.js`) |
 | ABI C `hel_engine_version / run / run_ex / run_ex2 / free` | ✅ testée (native + WASM via ccall) |
@@ -84,7 +92,7 @@ Plus simple pour un jeu solo, pas distribuable séparément.
 
 `approb` réel : la demande part comme un `message` préfixé `approb ` ; le jeu
 doit répondre comme un message `DONE` (ou rien → `confirm(n)` avec `n < 20`
-échoue volontairement). Sémantique complète : `js/lang/hel.js` (oracle) et
+échoue volontairement). Sémantique complète : le moteur C++ (qui fait foi depuis le 29/11 ; `js/lang/hel.js` le suit) et
 `engine-cpp/src/interpreter.cpp` (port 1:1).
 
 ## 4. Checklist de validation dans Godot
@@ -115,7 +123,7 @@ doit répondre comme un message `DONE` (ou rien → `confirm(n)` avec `n < 20`
 
 ```bash
 cd engine-cpp && make        # CLI + tests natifs (sans Godot)
-make test                    # 111 vérifications
+make test                    # 126 + 101 vérifications
 make wasm                    # module navigateur (Emscripten requis hors dépôt)
 ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program
 ```

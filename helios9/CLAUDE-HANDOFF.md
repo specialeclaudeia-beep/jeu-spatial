@@ -1,5 +1,13 @@
 # CLAUDE-HANDOFF — HELIOS-9 / HEL-Lang
 
+> **Mise à jour du 29/11/2026 (étape A, dans le dépôt du jeu) — à lire d'abord.**
+> Le projet HELIOS-9 est rangé dans `helios9/` du dépôt du jeu. Règle de Gwenaël : **le moteur C++ (`engine-cpp/`) est la
+> seule source de vérité** du langage HEL-Lang. `js/lang/hel.js` n'est plus « l'oracle » : c'est
+> l'ancien moteur JS du modèle web, gardé d'accord avec le C++ tant qu'il existe. Le site web reste un
+> modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
+> date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
+
+
 **Date :** 2026-11-29  
 **Projet :** HELIOS-9 — Atelier de programmation embarquée pour le RV Cassiopeia (vaisseau spatial, projet de jeu).  
 **Format :** application web statique autonome + moteur C++ porté du moteur JavaScript.  
@@ -14,7 +22,7 @@
 ### Terminé et livré
 
 - Application web autonome (sans framework, sans CDN, sans dépendance runtime).
-- HEL-Lang v1 : parseur, validateur statique, simulateur (`js/lang/hel.js`) — l'**oracle comportemental**.
+- HEL-Lang v1 : parseur, validateur statique, simulateur (`js/lang/hel.js`) — ancien moteur JS ; **depuis le 29/11, la référence est le moteur C++**.
 - Moteur C++17 dans `engine-cpp/`, portage 1:1 du comportement JS.
 - Pont `js/bridge/helBridge.js` : WASM par défaut, repli automatique sur `hel.js`, événements aplatis compatibles Atelier 3D.
 - WASM précompilé commis dans `js/bridge/wasm/`.
@@ -26,8 +34,8 @@
 | Vérification | Commande | Résultat |
 |---|---|---|
 | Analyse syntaxique JS | `npm run check` | OK |
-| Oracle + pont + power | `npm test` | **80/80** |
-| Moteur C++ natif | `cd engine-cpp && make test` | **126/126** |
+| JS (modèle web) + pont + power | `npm test` | **80/80** (106/106 après l'étape A du 29/11) |
+| Moteur C++ natif | `cd engine-cpp && make test` | **126/126** (+ 101/101 de `test_noms` après l'étape A) |
 | CLI C++ | `cd engine-cpp && ./build/hel run … --joystick …` | OK |
 | Build WASM phase 2 | `make wasm` (closure Emscripten disponible) | Réussi, puis scratch purgé |
 
@@ -60,7 +68,7 @@ js/lang/hel.js fournit aussi analyze() — présente dans les 2 backends, absent
 
 Principes :
 
-- **hel.js est la source de vérité comportementale**. Si JS et C++ divergent → bug d'un des deux ; corriger en reproduisant le JS, puis ajouter les deux tests.
+- ~~hel.js est la source de vérité comportementale~~ → **depuis le 29/11 : le moteur C++ est la source de vérité** (règle de Gwenaël). Si JS et C++ divergent, c'est le JS qu'on corrige pour suivre le C++ (tant que le JS existe), puis on ajoute les deux tests. Aucun repli silencieux vers le JS : le pont l'annonce dans le terminal.
 - **La GUI ne parle jamais au moteur directement** : toujours via `helBridge.js`.
 - **Aucun framework frontend et aucun CDN** : licence/robustesse/offline priment.
 - **ABI additive uniquement** : `hel_engine_run_ex` est figée ; la phase 2 passe par `hel_engine_run_ex2`.
@@ -70,7 +78,7 @@ Fichiers clés :
 
 | Fichier | Rôle |
 |---|---|
-| `js/lang/hel.js` | Parseur + validateur + simulateur JS ; oracle de parité |
+| `js/lang/hel.js` | Parseur + validateur + simulateur JS (ancien moteur du modèle web ; suit le C++) |
 | `js/lang/spec.js` | Métadonnées HEL-Lang : sondes, machines, aide latérale |
 | `js/bridge/helBridge.js` | Pont GUI ↔ moteurs ; sérialisation inbox/nominales/joystick ; rejeu pacement + STOP ; repli JS |
 | `js/bridge/wasm/hel_engine.{js,wasm}` | WASM précompilé commis |
@@ -111,7 +119,7 @@ npm test            # 80 vérifications (moteur JS + ponts + power)
 ```bash
 cd engine-cpp
 make                # CLI + tests
-make test           # doit rester à 126/126
+make test           # test_main 126/126 puis test_noms 101/101 (étape A)
 ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program
 ```
 
@@ -244,7 +252,7 @@ Le pointeur retourné appartient au moteur et doit être libéré avec `hel_engi
 
 1. Ne pas ajouter de fonctionnalité GUI avant de stabiliser la sémantique moteur par des tests.
 2. Tout ajout de sémantique doit passer dans **les deux moteurs** et **les deux suites de tests** :
-   - JS oracle : `npm test` ;
+   - JS (modèle web, suit le C++) : `npm test` ;
    - C++ : `cd engine-cpp && make test`.
 3. Conserver l'ABI : aucun ajout qui casse `hel_engine_run_ex`.
 4. Aucune dépendance réseau runtime côté page web.
@@ -277,5 +285,5 @@ Ordre recommandé :
 - `engine-cpp/godot/hel_engine.h` — contrat ABI
 - `js/bridge/helBridge.js` — comment la GUI passe du code au moteur
 *{
-  hel.js reste l'oracle. Tant que npm test et make test ne sont pas verts, ne pas livrer.
+  Le moteur C++ fait foi (29/11). Tant que npm test et make test ne sont pas verts, ne pas livrer.
 }*

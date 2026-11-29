@@ -26,11 +26,18 @@ cli: $(OBJ) build/hel.o
 build/hel.o: cli/hel.cpp build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o
+# Deux programmes de tests : test_main (les 126 vérifications d'Arena) et
+# test_noms_et_puissance (étape A du 29/11 : noms composés, puissance proportionnelle, ABI C).
+test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build/capi.o
 	$(CXX) $(CXXFLAGS) $(filter-out build/capi.o,$(OBJ)) build/test_hel.o -o build/test_hel
+	$(CXX) $(CXXFLAGS) $(OBJ) build/test_noms.o -o build/test_noms
 	./build/test_hel
+	./build/test_noms
 
 build/test_hel.o: tests/test_main.cpp build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/test_noms.o: tests/test_noms_et_puissance.cpp build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # WASM pour le pont navigateur — nécessite la décharge Emscripten (voir README, section « Emscripten »)

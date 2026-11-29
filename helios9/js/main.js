@@ -15,6 +15,7 @@ import { uploadActiveFile } from './sim/uploader.js';
 import { abortCurrentOperation } from './sim/session.js';
 import { saveActiveFile, newFileFlow } from './ui/fileActions.js';
 import { confirmDialog } from './ui/dialogs.js';
+import { status as engineStatus, JS_FALLBACK_NOTICE, STALE_WASM_NOTICE } from './bridge/helBridge.js';
 
 /* 1) État global + données d'exemple */
 store.initStore();
@@ -60,6 +61,14 @@ document.getElementById('btn-reset-demo').addEventListener('click', async () => 
   });
   if (ok) store.resetDemo();
 });
+
+/* 5 bis) Moteur utilisé : dit au démarrage dans le terminal (le C++ fait foi ; aucun repli silencieux) */
+engineStatus().then((s) => {
+  if (s.backend === 'wasm' && !s.staleWasm) store.printLine('dim', `Moteur : ${s.version} (C++ compilé en WASM).`);
+  else if (s.backend === 'wasm') store.printLine('warn', STALE_WASM_NOTICE(s.version || '?'));
+  else if (s.backend === 'js') store.printLine('warn', JS_FALLBACK_NOTICE);
+  else store.printLine('err', 'Aucun moteur HEL-Lang n’a pu être chargé : TEST est impossible.');
+}).catch(() => {});
 
 /* 6) Raccourcis globaux (quand le focus n'est pas dans l'éditeur) */
 document.addEventListener('keydown', (event) => {

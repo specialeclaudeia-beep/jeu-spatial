@@ -1,5 +1,13 @@
 # HELIOS-9 — Atelier de programmation embarquée
 
+> **Mise à jour du 29/11/2026 (étape A, dans le dépôt du jeu) — à lire d'abord.**
+> Le projet HELIOS-9 est rangé dans `helios9/` du dépôt du jeu. Règle de Gwenaël : **le moteur C++ (`engine-cpp/`) est la
+> seule source de vérité** du langage HEL-Lang. `js/lang/hel.js` n'est plus « l'oracle » : c'est
+> l'ancien moteur JS du modèle web, gardé d'accord avec le C++ tant qu'il existe. Le site web reste un
+> modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
+> date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
+
+
 **Éditeur de code pour les ordinateurs du RV Cassiopeia** — un véritable IDE fonctionnel,
 pensé pour s'intégrer plus tard au jeu spatial (Godot) comme écran de programmation des calculateurs de vaisseau.
 
@@ -179,7 +187,7 @@ starship-ide/
 │   ├── vendor/three.module.min.js  # Three.js 0.160.0 (embarqué, zéro CDN)
 │   ├── lang/
 │   │   ├── spec.js             # métadonnées HEL-Lang (sondes, machines, aide)
-│   │   ├── hel.js              # parseur + validateur statique + simulateur (TEST / oracle sémantique)
+│   │   ├── hel.js              # parseur + validateur statique + simulateur (ancien moteur JS ; le C++ fait foi)
 │   │   └── highlighter.js      # coloration syntaxique (HTML par ligne)
 │   ├── sim/
 │   │   ├── session.js          # opération courante (TEST/UPLOAD) + annulation (STOP)
@@ -193,7 +201,7 @@ starship-ide/
 ├── test/
 │   ├── engine.test.mjs         # moteur JS historique
 │   ├── parity.test.mjs         # parité fixtures JS/C++
-│   ├── power.test.mjs          # sémantique x%/y% power (oracle JS)
+│   ├── power.test.mjs          # sémantique x%/y% power (côté JS)
 │   └── bridge.test.mjs         # pont GUI → WASM (Import réel)
 └── README.md
 ```

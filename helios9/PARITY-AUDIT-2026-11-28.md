@@ -1,4 +1,12 @@
 # Audit de parité — pages Notion (collées verbatim le 2026-11-28) ↔ starship-ide
+
+> **Mise à jour du 29/11/2026 (étape A, dans le dépôt du jeu) — à lire d'abord.**
+> Le projet HELIOS-9 est rangé dans `helios9/` du dépôt du jeu. Règle de Gwenaël : **le moteur C++ (`engine-cpp/`) est la
+> seule source de vérité** du langage HEL-Lang. `js/lang/hel.js` n'est plus « l'oracle » : c'est
+> l'ancien moteur JS du modèle web, gardé d'accord avec le C++ tant qu'il existe. Le site web reste un
+> modèle (disposition, couleurs) et n'est plus développé ; plus de travail WASM (le module commis
+> date du 28/11 et ne connaît pas les noms composés — le pont le dit). Résumé : `helios9/LISEZMOI.md`.
+
 Références : `notion-langage-elec.md`, `notion-interface-vaisseau.md`. Tests : `npm test` → **59/59 verts** (44 pré-existants + 15 dans `test/parity.test.mjs`).
 
 ## 1. Fait vérifié — fonctionne tel que décrit dans la page

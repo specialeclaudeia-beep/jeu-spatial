@@ -12,6 +12,11 @@
    clear screen, wait (ticks) & wait(cond) & time => (n),
    interruptions de wait (if … then unwait), unwait "n".
 
+   29/11/2026 : le moteur C++ (engine-cpp/) est la SEULE source de
+   vérité du langage (règle de Gwenaël). Ce fichier est l'ancien
+   moteur JS du modèle web : il suit le C++ (même règle des noms
+   composés, isDeviceName) et ne sert plus de référence.
+
    Formats imposés par la spec :
      · erreur       → « Error at line N: … »
      · commande inutile → « Command useless at line N. »
@@ -25,6 +30,16 @@ const SENSOR_MAP  = new Map(SENSORS.map((s) => [s.name, s]));
 const MACHINE_SET = new Set(MACHINES);
 const BLOCK_OPENERS = new Set(['always', 'repeat', 'while', 'if', 'elseIf', 'else', 'createCommand']);
 const MESSAGE_TYPES = new Set(['message', 'alert', 'approb']);
+
+/* Noms d'appareils composés (« engine 2 », « thruster left », « roue arrière gauche »).
+   Même règle que isDeviceName() du moteur C++ (engine-cpp/src/parser.cpp), qui fait foi :
+   des mots de lettres (lettres latines accentuées comprises), chiffres et « _ », séparés
+   par des espaces ; le premier mot commence par une lettre ou « _ ». Le nom est gardé tel
+   qu'il est écrit : il doit correspondre exactement au nom donné par le jeu (Notion § 13). */
+const NAME_FIRST = 'A-Za-z_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF';
+const NAME_CHAR  = `${NAME_FIRST}0-9`;
+export const DEVICE_NAME_RE = new RegExp(`^[${NAME_FIRST}][${NAME_CHAR}]*(?: +[${NAME_CHAR}]+)*$`);
+export function isDeviceName(name) { return typeof name === 'string' && DEVICE_NAME_RE.test(name); }
 
 const WAIT_MAX_TICKS = 5000;   // borne de sécurité de la simulation
 const SIM_CYCLES = 3;          // cycles simulés pour les boucles infinies
@@ -189,19 +204,22 @@ function classify(node) {
 
   if (/^stop\s+repeat$/.test(body))                     return set('break', { stopRepeat: true, then: thenWord });
 
-  m = /^ask\s+([A-Za-z_]\w*)$/.exec(body);                if (m) return set('ask', { name: m[1], then: thenWord });
+  /* ask / start / stop <nom> : le nom est tout ce qui suit le mot de commande (noms composés admis) */
+  m = /^ask\s+(.+)$/.exec(body);                         if (m && isDeviceName(m[1].trim())) return set('ask', { name: m[1].trim(), then: thenWord });
   if (/^ask\b/.test(body))                               return set('ask-bad', { then: thenWord });
-  m = /^start\s+([A-Za-z_]\w*)$/.exec(body);              if (m) return set('start', { machine: m[1], then: thenWord });
-  m = /^stop\s+([A-Za-z_]\w*)$/.exec(body);               if (m) return set('stop', { machine: m[1], then: thenWord });
+  m = /^start\s+(.+)$/.exec(body);                       if (m && isDeviceName(m[1].trim())) return set('start', { machine: m[1].trim(), then: thenWord });
+  m = /^stop\s+(.+)$/.exec(body);                        if (m && isDeviceName(m[1].trim())) return set('stop', { machine: m[1].trim(), then: thenWord });
   if (/^(start|stop)\b/.test(body))                      return set('machine-bad', { then: thenWord });
 
-  m = /^put\s+([A-Za-z_]\w*)\(\s*([^)]*)\s*\)\s+to\s+\(([^)]*)\)\s*$/.exec(body);
+  /* put <propriété>(<appareil>) to (<valeur>) — espace admise avant la parenthèse */
+  m = /^put\s+([A-Za-z_]\w*)\s*\(\s*([^)]*)\s*\)\s+to\s+\(([^)]*)\)\s*$/.exec(body);
   if (m) return set('put', { prop: m[1], machine: m[2].trim(), exprSrc: m[3].trim(), then: thenWord });
   m = /^put\s+(.+?)\s+to\s+\(([^)]*)\)\s*$/.exec(body);
   if (m) return set('put', { prop: null, machine: m[1].trim(), exprSrc: m[2].trim(), then: thenWord });
   if (/^put\b/.test(body))                               return set('put-bad', { then: thenWord });
-  m = /^([xXyY])%\s+power\s+([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*)(')?\s*\)\s*$/.exec(body);
-  if (m) return set('power', { axis: m[1].toLowerCase(), machine: m[2], name: m[3], outPrime: Boolean(m[4]), then: thenWord });
+  /* x% / y% power <appareil> (<sortie'>) — l'appareil est le texte entre « power » et la parenthèse (Notion § 13) */
+  m = /^([xXyY])%\s+power\s+(.+?)\s*\(\s*([A-Za-z_]\w*)(')?\s*\)\s*$/i.exec(body);
+  if (m && isDeviceName(m[2].trim())) return set('power', { axis: m[1].toLowerCase(), machine: m[2].trim(), name: m[3], outPrime: Boolean(m[4]), then: thenWord });
   if (/^[xXyY]\s*%\s*power\b/.test(body))                  return set('power-bad', { then: thenWord });
 
   m = /^sup\s+([A-Za-z_]\w*)$/.exec(body);                if (m) return set('sup', { name: m[1], then: thenWord });
@@ -774,7 +792,12 @@ const analyzeCache = new Map();
  * @returns {{errors:Array, warnings:Array, root:object, ordered:Array}}
  */
 export function analyze(source, ctx = {}) {
-  const cacheKey = `${ctx.computer?.id ?? 'global'} ${source}`;
+  /* Appareils connus : la liste de base (spec.js) + ceux que l'hôte (le jeu) déclare avec leur
+     puissance nominale (ctx.nominalPower, noms composés admis : « engine 2 »). */
+  const hostDevices = (ctx.nominalPower && typeof ctx.nominalPower === 'object')
+    ? Object.keys(ctx.nominalPower).filter((k) => k !== '*' && isDeviceName(k)) : [];
+  const knownMachines = hostDevices.length ? new Set([...MACHINES, ...hostDevices]) : MACHINE_SET;
+  const cacheKey = `${ctx.computer?.id ?? 'global'}\u0001${hostDevices.join('\u0002')}\u0001${source}`;
   const cached = analyzeCache.get(cacheKey);
   if (cached) {
     analyzeCache.delete(cacheKey);
@@ -907,8 +930,8 @@ export function analyze(source, ctx = {}) {
         break;
       case 'start':
       case 'stop':
-        if (!MACHINE_SET.has(n.machine)) {
-          errors.push({ line: n.line, msg: `Machine « ${n.machine} » inconnue — connues : ${MACHINES.join(', ')}` });
+        if (!knownMachines.has(n.machine)) {
+          errors.push({ line: n.line, msg: `Machine « ${n.machine} » inconnue — connues : ${[...knownMachines].join(', ')}` });
         } else if (Array.isArray(ctx.computer?.components)
                    && !ctx.computer.components.some((c) => c.machineKey === n.machine)) {
           warnings.push({ line: n.line, msg: `« ${n.machine} » n'est pas installé sur ${ctx.computer.name} (commande inerte en simulation)` });

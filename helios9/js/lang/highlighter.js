@@ -6,6 +6,7 @@
    ═══════════════════════════════════════════════════════════ */
 
 import { escapeHtml } from '../ui/dom.js';
+import { DEVICE_NAME_RE } from './hel.js';
 
 const KEYWORDS = new Set([
   'always', 'repeat', 'while', 'break', 'continue', 'pause', 'resume',
@@ -30,7 +31,34 @@ function classifyIdent(word) {
   return null; // identifiant utilisateur : couleur de base
 }
 
+/* Noms d'appareils composés (« engine 2 », « thruster left ») : coloriés d'un seul bloc,
+   comme un appareil, à la place où une commande attend un nom (start, stop, ask, power, put).
+   Même règle de nom que le moteur (isDeviceName). Un nom d'un seul mot garde la coloration
+   d'avant (connu → couleur d'appareil, sinon couleur de base). */
+const NAME_SRC = DEVICE_NAME_RE.source.replace(/^\^/, '').replace(/\$$/, '');
+const DEVICE_SLOTS = [
+  { re: new RegExp(`^(\\s*(?:then\\s+)?(?:start|stop)\\s+)(${NAME_SRC})(?=\\s*(?:#|$))`), cls: 'tok-machine' },
+  { re: new RegExp(`^(\\s*(?:then\\s+)?ask\\s+)(${NAME_SRC})(?=\\s*(?:#|$))`), cls: 'tok-var' },
+  { re: new RegExp(`^(\\s*(?:then\\s+)?[xXyY]%\\s+power\\s+)(${NAME_SRC})(?=\\s*\\()`, 'i'), cls: 'tok-machine' },
+  { re: new RegExp(`^(\\s*(?:then\\s+)?put\\s+[A-Za-z_]\\w*\\s*\\(\\s*)(${NAME_SRC})(?=\\s*\\))`), cls: 'tok-machine' },
+  { re: new RegExp(`^(\\s*(?:then\\s+)?put\\s+)(${NAME_SRC})(?=\\s+to\\s*\\()`), cls: 'tok-machine' },
+];
+
 function highlightLine(line) {
+  for (const { re, cls } of DEVICE_SLOTS) {
+    const m = re.exec(line);
+    if (m && m[2].includes(' ')) {
+      const start = m[1].length;
+      const end = start + m[2].length;
+      return highlightTokens(line.slice(0, start))
+        + `<span class="${cls}">${escapeHtml(m[2])}</span>`
+        + highlightTokens(line.slice(end));
+    }
+  }
+  return highlightTokens(line);
+}
+
+function highlightTokens(line) {
   let html = '';
   let lastIndex = 0;
   let match;

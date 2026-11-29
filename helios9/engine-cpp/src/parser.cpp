@@ -1,6 +1,7 @@
 #include "parser.hpp"
 #include "lexer.hpp"
 #include <regex>
+#include <cctype>
 #include <algorithm>
 #include <unordered_set>
 #include <tuple>
@@ -125,6 +126,55 @@ static std::tuple<std::string, std::string, int> splitSendTail(const std::string
     return { trimText(s), target, hasFreq ? frequency : 0 };
 }
 
+
+/* ── Noms d'appareils composés (« engine 2 », « thruster left », « roue arrière gauche ») ──
+   Lu à la main plutôt qu'avec std::regex : std::regex travaille octet par octet et ne
+   reconnaît pas les lettres accentuées écrites en UTF-8. */
+static size_t letterLength(const std::string& s, size_t i) {
+    const unsigned char c = (unsigned char)s[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_') return 1;
+    if (c < 0x80) return 0;
+    // décodage UTF-8 (2 ou 3 octets) ; seules les lettres latines sont acceptées
+    unsigned cp = 0; size_t len = 0;
+    if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
+    else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
+    else return 0;
+    if (i + len > s.size()) return 0;
+    for (size_t k = 1; k < len; ++k) {
+        const unsigned char cc = (unsigned char)s[i + k];
+        if ((cc & 0xC0) != 0x80) return 0;
+        cp = (cp << 6) | (cc & 0x3F);
+    }
+    const bool latin = (cp >= 0x00C0 && cp <= 0x024F && cp != 0x00D7 && cp != 0x00F7)
+                    || (cp >= 0x1E00 && cp <= 0x1EFF);
+    return latin ? len : 0;
+}
+
+bool isDeviceName(const std::string& name) {
+    if (name.empty() || name.front() == ' ' || name.back() == ' ') return false;
+    size_t i = 0;
+    bool firstWord = true;
+    while (i < name.size()) {
+        // un mot
+        size_t start = i;
+        while (i < name.size()) {
+            size_t l = letterLength(name, i);
+            if (l == 0 && std::isdigit((unsigned char)name[i])) {
+                if (firstWord && i == start) return false;   // le nom ne commence pas par un chiffre
+                l = 1;
+            }
+            if (l == 0) break;
+            i += l;
+        }
+        if (i == start) return false;
+        firstWord = false;
+        if (i == name.size()) return true;
+        if (name[i] != ' ') return false;                   // seul l'espace sépare les mots
+        while (i < name.size() && name[i] == ' ') ++i;
+    }
+    return true;
+}
+
 /* ── Classification d'une ligne (port table classifieuse) ── */
 
 static std::unique_ptr<Stmt> makeStmt(Kind kind) { auto s = std::make_unique<Stmt>(); s->kind = kind; return s; }
@@ -169,17 +219,21 @@ static std::unique_ptr<Stmt> classify(const SourceLine& ln) {
     }
     if (std::regex_match(body, std::regex(R"(^stop\s+repeat$)", std::regex::icase))) return setThen(Kind::Break, thenWord);
 
-    if (std::regex_match(body, m, std::regex(R"(^ask\s+([A-Za-z_]\w*)$)"))) { s = setThen(Kind::Ask, thenWord); s->name = m[1].str(); return s; }
+    /* ask / start / stop <nom> : le nom est tout ce qui suit le mot de commande (noms composés admis) */
+    if (std::regex_match(body, m, std::regex(R"(^ask\s+(.+)$)")) && isDeviceName(trimText(m[1].str()))) { s = setThen(Kind::Ask, thenWord); s->name = trimText(m[1].str()); return s; }
     if (std::regex_search(body, std::regex(R"(^ask\b)"))) return setThen(Kind::AskBad, thenWord);
-    if (std::regex_match(body, m, std::regex(R"(^start\s+([A-Za-z_]\w*)$)"))) { s = setThen(Kind::Start, thenWord); s->machine = m[1].str(); return s; }
-    if (std::regex_match(body, m, std::regex(R"(^stop\s+([A-Za-z_]\w*)$)"))) { s = setThen(Kind::Stop, thenWord); s->machine = m[1].str(); return s; }
+    if (std::regex_match(body, m, std::regex(R"(^start\s+(.+)$)")) && isDeviceName(trimText(m[1].str()))) { s = setThen(Kind::Start, thenWord); s->machine = trimText(m[1].str()); return s; }
+    if (std::regex_match(body, m, std::regex(R"(^stop\s+(.+)$)")) && isDeviceName(trimText(m[1].str()))) { s = setThen(Kind::Stop, thenWord); s->machine = trimText(m[1].str()); return s; }
     if (std::regex_search(body, std::regex(R"(^(start|stop)\b)"))) return setThen(Kind::MachineBad, thenWord);
 
-    if (std::regex_match(body, m, std::regex(R"(^put\s+([A-Za-z_]\w*)\(\s*([^)]*)\s*\)\s+to\s+\(([^)]*)\)\s*$)"))) { s = setThen(Kind::Put, thenWord); s->name = m[1].str(); s->machine = trimText(m[2].str()); s->exprSrc = trimText(m[3].str()); return s; }
-    if (std::regex_match(body, m, std::regex(R"(^([xXyY])%\s+power\s+([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*)(')?\s*\)\s*$)", std::regex::icase))) {
+    /* put <propriété>(<appareil>) to (<valeur>) — espace admise avant la parenthèse : put power (engine 2) to (50) */
+    if (std::regex_match(body, m, std::regex(R"(^put\s+([A-Za-z_]\w*)\s*\(\s*([^)]*)\s*\)\s+to\s+\(([^)]*)\)\s*$)"))) { s = setThen(Kind::Put, thenWord); s->name = m[1].str(); s->machine = trimText(m[2].str()); s->exprSrc = trimText(m[3].str()); return s; }
+    /* x% / y% power <appareil> (<sortie'>) — l'appareil est le texte entre « power » et la parenthèse (Notion § 13) */
+    if (std::regex_match(body, m, std::regex(R"(^([xXyY])%\s+power\s+(.+?)\s*\(\s*([A-Za-z_]\w*)(')?\s*\)\s*$)", std::regex::icase))
+        && isDeviceName(trimText(m[2].str()))) {
         s = setThen(Kind::Power, thenWord);
         s->axis = lowerText(m[1].str());
-        s->machine = m[2].str();
+        s->machine = trimText(m[2].str());
         s->name = m[3].str();
         s->outPrime = m[4].matched;
         return s;
