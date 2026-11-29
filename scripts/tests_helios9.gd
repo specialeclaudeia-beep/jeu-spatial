@@ -1,10 +1,12 @@
 extends Node
-## Tests de HELIOS-9, étape F (29/11/2026) : l'ÉCRAN DE PROGRAMMATION dans Godot (scripts/helios9/ecran_helios9.gd),
+## Tests de HELIOS-9, étapes F et G (29/11/2026) : l'ÉCRAN DE PROGRAMMATION dans Godot (scripts/helios9/ecran_helios9.gd),
 ## sa coloration (scripts/helios9/coloration_hel.gd), son apparence reprise d'Arena (scripts/helios9/style_helios9.gd)
 ## et ce que l'ordinateur de bord (scripts/helios9/ordinateurs_bord.gd) a gagné pour lui : un fichier à la fois
 ## (UPLOAD, RUN, STOP), le journal de tout ce que les programmes écrivent, et le correctif du STOP d'un programme
 ## déjà fini. Le langage lui-même est testé dans le moteur C++ (helios9/engine-cpp, « make test ») et le
 ## branchement du jeu (F6) dans scripts/tests_physique.gd.
+## Étape G : les MESURES (scripts/helios9/mesure_helios9.gd, scène scenes/mesure_helios9.tscn), les événements coupés
+## dans le jeu (set_events_kept) et le TEST de l'écran qui ne lit que son bilan (take_output filtré sur « done »).
 ## Ligne de commande :
 ##   Godot_console.exe --headless --path . res://scenes/tests_helios9.tscn
 ## Tout ce que les tests écrivent va dans user://tests_helios9_ecran/ (pas avec les programmes du joueur).
@@ -16,6 +18,7 @@ const EcranHelios9 = preload("res://scripts/helios9/ecran_helios9.gd")
 const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
 const Partie = preload("res://scripts/partie.gd")
+const MesureHelios9 = preload("res://scripts/helios9/mesure_helios9.gd")
 const DOSSIER := "user://tests_helios9_ecran"
 
 var reussis := 0
@@ -32,6 +35,7 @@ func _ready() -> void:
 	var etat_avant = Engine.get_meta(EcranHelios9.CLE_ETAT) if Engine.has_meta(EcranHelios9.CLE_ETAT) else null
 	_tests_ordinateur_de_bord()
 	_tests_coloration()
+	_tests_mesures()
 	await _tests_ecran_au_hangar()
 	await _tests_ecran_test()
 	await _tests_ecran_fichiers()
@@ -292,7 +296,7 @@ func _tests_ecran_au_hangar() -> void:
 	# le premier passage met le programme d'exemple dans le dossier, et il s'ouvre dans un onglet
 	var exemple := FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program"))
 	_resultat(e.fichiers() == PackedStringArray(["tangage.program"]) and e.actif == "tangage.program" and e.ouverts.size() == 1
-		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.14.0-cpp",
+		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.15.0-cpp",
 		"Écran : ouvert au hangar",
 		"fichiers %s, onglet « %s », texte de l'exemple : %s, moteur %s." % [e.fichiers(), e.actif, e.editeur.text == exemple, e.version_moteur])
 
@@ -600,7 +604,111 @@ func _tests_ecran_en_vol() -> void:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════
-# 7. L'ACCUEIL (bouton HELIOS-9) ET LE JEU (F7)
+# 7. ÉTAPE G : LES MESURES, LES ÉVÉNEMENTS COUPÉS DANS LE JEU, LE BILAN DU TEST
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_mesures() -> void:
+	# l'ordinateur de bord du jeu ne fait pas fabriquer d'événements : seulement les lignes et l'état des appareils
+	_vider(DOSSIER)
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+	var r: Dictionary = h.installer("ecrit.program", "always repeat\n    show \"bip\"\n")
+	var id: int = (r["computers"] as PackedInt32Array)[0] if bool(r["ok"]) else 0
+	h.avancer(0.5, v)
+	var bips := 0
+	for l in h.journal:
+		bips += 1 if String(l["text"]) == "[sortie] bip" else 0
+	h.moteur.tick(3)
+	var sortie: Dictionary = h.moteur.take_output(id, true)
+	_resultat(not bool(h.moteur.events_kept()) and bips == 30 and (sortie["events"] as Array).is_empty()
+		and (sortie["lines"] as Array).size() == 3,
+		"Étape G : le jeu coupe les événements",
+		"événements gardés : %s ; 30 ticks → %d lignes « bip » dans le journal ; 3 ticks de plus → %d lignes, %d événement(s)." % [
+		h.moteur.events_kept(), bips, (sortie["lines"] as Array).size(), (sortie["events"] as Array).size()])
+	h.arreter()
+
+	# un moteur neuf les garde (l'écran HELIOS-9 et les outils en ont besoin) ; on peut les couper et les rendre
+	var m: Object = ClassDB.instantiate("Helios9")
+	var garde_defaut: bool = m.events_kept()
+	m.set_events_kept(false)
+	var coupe: bool = not m.events_kept()
+	m.set_events_kept(true)
+	_resultat(garde_defaut and coupe and m.events_kept(), "Étape G : set_events_kept",
+		"par défaut %s, coupé %s, rendu %s." % [garde_defaut, coupe, m.events_kept()])
+
+	# le TEST de l'écran ne lit que le bilan « done » ; sans filtre, il y a tous les événements (tours de boucle…)
+	var bilans := []
+	for filtre in [PackedStringArray(["done"]), PackedStringArray()]:
+		var t: Object = ClassDB.instantiate("Helios9")
+		var tid: int = t.create("always repeat\n    ask y\n", {"name": OrdinateursBord.NOM_MACHINE, "test": true, "test_ticks": 30,
+			"devices": PackedStringArray(["central"]), "nominal": {"central": 200000.0}, "exact_devices": true})
+		t.start(tid)
+		t.tick(40)
+		var o: Dictionary = t.take_output(tid, true, PackedStringArray(), filtre)
+		var types := PackedStringArray()
+		for e in o["events"]:
+			types.append(String(e["type"]))
+		bilans.append([types, String(t.status_name(tid))])
+	var seul: PackedStringArray = bilans[0][0]
+	var tous: PackedStringArray = bilans[1][0]
+	_resultat(seul == PackedStringArray(["done"]) and tous.size() > 20 and tous.has("done") and tous.has("cycle")
+		and bilans[0][1] == bilans[1][1],
+		"Étape G : le TEST lit seulement son bilan",
+		"filtré : %s ; sans filtre : %d événements (dont « done » : %s) ; même état « %s »." % [seul, tous.size(), tous.has("done"), bilans[0][1]])
+
+	# les programmes des mesures sont tous valables sur la machine des mesures
+	var refus := PackedStringArray()
+	for p in MesureHelios9.PROGRAMMES:
+		var c: Dictionary = ClassDB.class_call_static("Helios9", "check", MesureHelios9.source(p[1]), MesureHelios9.noms_appareils(),
+			true, "ordinateur 1")
+		if not bool(c["ok"]) or MesureHelios9.source(p[1]).is_empty():
+			refus.append(p[1])
+	_resultat(refus.is_empty() and MesureHelios9.PROGRAMMES.size() == 5, "Mesures : les programmes",
+		"%d programmes vérifiés, refusés : %s." % [MesureHelios9.PROGRAMMES.size(), refus])
+
+	# les trois séries, en tout petit (les vraies mesures sont dans la scène)
+	var b := MesureHelios9.mesurer_moteur(3, MesureHelios9.source("sature.program"), 5)
+	var b2 := MesureHelios9.mesurer_moteur(2, MesureHelios9.source("reseau.program"), 4)
+	_resultat(bool(b["ok"]) and int(b["ordinateurs"]) == 3 and b["statut"] == "en marche" and float(b["total_moy"]) >= float(b["moteur_moy"])
+		and float(b["moteur_moy"]) > 0.0 and bool(b2["ok"]) and b2["statut"] == "en marche",
+		"Mesures : le moteur seul (série B)",
+		"3 ordinateurs saturés, 5 ticks : %.3f ms par tick (moteur %.3f ms), %s ; réseau à 2 : %s." % [b["total_moy"], b["moteur_moy"],
+		b["statut"], b2["statut"]])
+	var a1 := MesureHelios9.mesurer_jeu("tangage.program", MesureHelios9.source("tangage.program"), 10, 1)
+	var a100 := MesureHelios9.mesurer_jeu("tangage.program", MesureHelios9.source("tangage.program"), 2, 100)
+	_resultat(int(a1["ticks"]) == 10 and int(a1["pilotes"]) == 4 and not bool(a1["evenements_gardes"]) and int(a1["appareils"]) >= 29
+		and int(a100["ticks"]) == 200 and a100["statut"] == "en marche" and not DirAccess.dir_exists_absolute(MesureHelios9.DOSSIER_JEU),
+		"Mesures : le jeu (série A)",
+		"x1 : %d ticks en 10 images, %d propulseurs commandés sur %d ; x100 : %d ticks en 2 images ; dossier des mesures effacé." % [
+		a1["ticks"], a1["pilotes"], a1["appareils"], a100["ticks"]])
+	var c1 := MesureHelios9.mesurer_test(MesureHelios9.source("tangage.program"), true)
+	var c2 := MesureHelios9.mesurer_test(MesureHelios9.source("tangage.program"), false)
+	_resultat(bool(c1["bilan"]) and int(c1["evenements"]) == 1 and bool(c2["bilan"]) and int(c2["evenements"]) > 100
+		and int(c1["images"]) == 100 and c1["statut"] == c2["statut"],
+		"Mesures : le bouton TEST (série C)",
+		"%d images de 6 ticks ; bilan seul : %d événement ; sans filtre : %d ; état « %s »." % [c1["images"], c1["evenements"],
+		c2["evenements"], c1["statut"]])
+
+	# la scène et son compte rendu
+	var scene: PackedScene = load(Partie.SCENE_MESURE_HELIOS9)
+	var n: Node = scene.instantiate() if scene != null else null
+	var md := ""
+	if n != null:
+		n.resultats.assign([a1, b, c1])
+		a1["nom"] = "tangage"
+		b["nom"] = "saturé"
+		c1["nom"] = "bilan seulement"
+		md = n.texte_markdown(1.0)
+		n.free()
+	_resultat(md.contains("## A. Le jeu") and md.contains("| tangage | x1 | 1 |") and md.contains("| saturé | 3 |")
+		and md.contains("| bilan seulement | 100 | 1 |") and md.contains("Processeur"),
+		"Mesures : la scène et son compte rendu",
+		"%s : %d lignes de Markdown (machine, séries A, B, C)." % [Partie.SCENE_MESURE_HELIOS9, md.count("\n")])
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 8. L'ACCUEIL (bouton HELIOS-9) ET LE JEU (F7)
 # ═══════════════════════════════════════════════════════════════════════════════════════════
 
 func _tests_accueil_et_jeu() -> void:

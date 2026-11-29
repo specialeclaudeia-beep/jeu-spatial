@@ -12,6 +12,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -179,7 +180,10 @@ bool Helios9::destroy(int id) { return orch_->destroy(id); }
 bool Helios9::set_online(int id, bool online) { return orch_->setOnline(id, online); }
 bool Helios9::is_online(int id) const { return orch_->online(id); }
 
-Dictionary Helios9::take_output(int id, bool with_events, const PackedStringArray &hidden_types) {
+void Helios9::set_events_kept(bool keep) { orch_->setEventsKept(keep); }
+bool Helios9::events_kept() const { return orch_->eventsKept(); }
+
+Dictionary Helios9::take_output(int id, bool with_events, const PackedStringArray &hidden_types, const PackedStringArray &event_types) {
 	hel::Output o = orch_->takeOutput(id);
 	Dictionary d;
 	if (hidden_types.is_empty()) {
@@ -200,7 +204,11 @@ Dictionary Helios9::take_output(int id, bool with_events, const PackedStringArra
 	}
 	Array evts;
 	if (with_events) {
+		const std::vector<std::string> types = noms(event_types);
 		for (const auto &e : o.events) {
+			if (!types.empty() && std::find(types.begin(), types.end(), e.type) == types.end()) {
+				continue;   // pas demandé : jeté sans être converti
+			}
 			Dictionary de;
 			de["type"] = vers_godot(e.type);
 			de["line"] = e.line;
@@ -334,7 +342,9 @@ void Helios9::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("destroy", "id"), &Helios9::destroy);
 	ClassDB::bind_method(D_METHOD("set_online", "id", "online"), &Helios9::set_online);
 	ClassDB::bind_method(D_METHOD("is_online", "id"), &Helios9::is_online);
-	ClassDB::bind_method(D_METHOD("take_output", "id", "with_events", "hidden_types"), &Helios9::take_output, DEFVAL(true), DEFVAL(PackedStringArray()));
+	ClassDB::bind_method(D_METHOD("take_output", "id", "with_events", "hidden_types", "event_types"), &Helios9::take_output, DEFVAL(true), DEFVAL(PackedStringArray()), DEFVAL(PackedStringArray()));
+	ClassDB::bind_method(D_METHOD("set_events_kept", "keep"), &Helios9::set_events_kept);
+	ClassDB::bind_method(D_METHOD("events_kept"), &Helios9::events_kept);
 	ClassDB::bind_method(D_METHOD("device_states", "id", "names"), &Helios9::device_states);
 	ClassDB::bind_method(D_METHOD("devices", "id"), &Helios9::devices);
 	ClassDB::bind_method(D_METHOD("program_devices", "id"), &Helios9::program_devices);

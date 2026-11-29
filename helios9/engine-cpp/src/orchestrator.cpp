@@ -83,6 +83,7 @@ bool Orchestrator::start(int id) {
     cfg.seed = c->spec.seed;
     cfg.budget = c->spec.budget;
     cfg.traceLines = c->spec.traceLines;
+    cfg.keepEvents = keepEvents_;
     cfg.nominalPower = c->spec.nominalPower;
     cfg.defaultNominalPower = c->spec.defaultNominalPower;
     cfg.devices = c->spec.devices;
@@ -139,6 +140,19 @@ void Orchestrator::tick() {
     }
     routeNetwork();   // étape D : les messages de ce tick partent (lus au tick suivant)
 }
+
+void Orchestrator::setEventsKept(bool keep) {
+    keepEvents_ = keep;
+    for (auto& [id, c] : computers_) {
+        (void)id;
+        if (!c->exec) continue;
+        RuntimeState& st = c->exec->state();
+        st.keepEvents = keep;
+        if (!keep) st.events.clear();
+    }
+}
+
+bool Orchestrator::eventsKept() const { return keepEvents_; }
 
 bool Orchestrator::pause(int id) {
     Computer* c = find(id);

@@ -1731,7 +1731,8 @@ func _avancer_test(dt: float) -> void:
 
 
 func _lire_test() -> void:
-	var o: Dictionary = moteur_test.take_output(test_id, true, PackedStringArray())
+	# étape G : seul l'événement « done » (le bilan du TEST) est lu ; les autres ne sont pas convertis pour Godot
+	var o: Dictionary = moteur_test.take_output(test_id, true, PackedStringArray(), PackedStringArray(["done"]))
 	ecrire_programme(o["lines"])
 	for e in o["events"]:
 		if String(e["type"]) == "done":

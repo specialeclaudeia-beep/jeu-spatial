@@ -46,11 +46,11 @@ export { analyze };
 /** Ligne affichée dans le terminal quand le moteur C++ (WASM) n'a pas pu être chargé. */
 export const JS_FALLBACK_NOTICE = 'Moteur C++ (WASM) indisponible — exécution par hel.js, l\u2019ancien moteur JS, qui n\u2019est PAS la référence (le C++ fait foi).';
 
-/** Version du moteur C++ des sources (engine-cpp/src/capi.cpp, hel_engine_version). Un test vérifie
+/** Version du moteur C++ des sources (engine-cpp/src/version.hpp, HEL_ENGINE_VERSION). Un test vérifie
     qu'elle est identique. Le module WASM commis date du 28/11 (0.9.0) et n'est plus reconstruit
     (décision du 29/11 : l'éditeur sera un écran Godot, plus de travail WASM). S'il est plus ancien
     que les sources, le pont le dit dans le terminal : il ne connaît pas les noms composés. */
-export const ENGINE_SOURCE_VERSION = 'hel-engine 0.14.0-cpp';
+export const ENGINE_SOURCE_VERSION = 'hel-engine 0.15.0-cpp';
 export const STALE_WASM_NOTICE = (wasmVersion) =>
   `Module WASM plus ancien que le moteur C++ (${wasmVersion} au lieu de ${ENGINE_SOURCE_VERSION}) : il ne connaît ni les noms composés (« engine 2 »), ni la vérification des programmes de l'étape B, ni le moteur pas à pas de l'étape C (boucles sans fin, vraies attentes). Le moteur C++ du dossier engine-cpp fait foi.`;
 

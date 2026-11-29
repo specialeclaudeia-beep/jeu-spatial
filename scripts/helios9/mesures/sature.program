@@ -1,0 +1,7 @@
+# Mesure HELIOS-9 (étape G) : le pire cas.
+# Un calcul sans fin qui n'attend jamais : l'ordinateur prend tout son budget (1000 instructions par tick),
+# puis reprend au tick suivant. Le jeu ne se bloque pas, mais c'est ce qui coûte le plus.
+n = 0
+while 1 = 1
+    n = n + 1
+    x = n * 3 - 2

@@ -1,0 +1,7 @@
+# Mesure HELIOS-9 (étape G) : un programme qui attend la plupart du temps.
+# Toutes les 30 ticks (une demi-seconde de jeu) : il compte un tour et l'écrit.
+n = 0
+always repeat
+    wait (30)
+    n = n + 1
+    show "tour " + n

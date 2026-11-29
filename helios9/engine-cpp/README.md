@@ -49,6 +49,20 @@
 > `hel_orch_program_devices` = les appareils que le programme commande (dans l'ordre du texte, sans
 > doublon ; en mode réel, seulement ceux de la table) : le jeu les sort de sa répartition automatique des
 > poussées. Tests : `tests/test_branchement.cpp` (42). Version `hel-engine 0.14.0-cpp`.
+>
+> **Étape G (29/11/2026) : mesures, et le pire cas rendu 5 fois moins cher.** `hel mesure` mesure le temps d'un
+> tick avec 1, 10, 50 et 100 ordinateurs (programmes de `scripts/helios9/mesures/` à la racine du dépôt ; options
+> `--ordinateurs`, `--ticks`, `--repetitions`, `--evenements`, `--seulement`, `--markdown` ; `make mesure`). Le
+> pire cas (100 ordinateurs qui calculent sans jamais attendre) passait de 25,6 ms à environ 5 ms par tick :
+> - **les événements qu'on peut couper** : `ExecConfig::keepEvents`, `Orchestrator::setEventsKept(false)` (classe
+>   Godot : `set_events_kept`) ; ils ne sont alors même pas fabriqués (le jeu ne lit que les lignes et l'état des
+>   appareils). Par défaut ils sont gardés (TEST, éditeur, outils) ; `hel orchestre --sans-evenements`.
+> - **des calculs plus rapides** (`src/expr.cpp`) : nombres, variables, comparaisons et `+ − × ÷ %` lus sans
+>   détour ; `numberToText` avec `snprintf` (même texte que `ostream`) ; les données d'un événement dans un petit
+>   tableau (`EventData`) au lieu d'une table.
+> - **mêmes résultats** : 299 programmes × 4 façons de les lancer (1 196 sorties) comparés au moteur d'avant :
+>   0 différence. Tests : `tests/test_mesures.cpp` (60). La version est écrite UNE fois, dans `src/version.hpp`.
+>   Le budget reste 1000 instructions par tick. Version `hel-engine 0.15.0-cpp`.
 
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité

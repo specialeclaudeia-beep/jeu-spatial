@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include <optional>
 #include <functional>
+#include <initializer_list>
 #include "value.hpp"
 #include "ast.hpp"
 #include "exprtree.hpp"
@@ -56,16 +57,64 @@ struct ActiveWait {
     std::vector<const Stmt*> fired;   // interruptions déjà déclenchées (déclenchement unique par wait)
 };
 
+/** Les champs d'un événement (name, value, machine, action, ok…) : quelques paires nom → texte,
+    dans l'ordre où elles ont été écrites.
+    Étape G (29/11/2026) : une petite liste au lieu d'une table de hachage (std::unordered_map).
+    Un événement n'a que 1 à 4 champs, et fabriquer une table de hachage pour chacun était un des plus
+    gros coûts du moteur (mesuré). On garde les mêmes façons de lire : find, count, at, [ ], for. */
+class EventData {
+public:
+    using value_type = std::pair<std::string, std::string>;
+    using iterator = std::vector<value_type>::iterator;
+    using const_iterator = std::vector<value_type>::const_iterator;
+
+    EventData() = default;
+    EventData(std::initializer_list<value_type> init) {
+        items_.reserve(init.size());
+        for (const auto& kv : init) if (find(kv.first) == end()) items_.push_back(kv);   // comme une table : le premier gagne
+    }
+
+    std::string& operator[](const std::string& key) {
+        for (auto& kv : items_) if (kv.first == key) return kv.second;
+        items_.emplace_back(key, std::string());
+        return items_.back().second;
+    }
+    iterator find(const std::string& key) {
+        for (auto it = items_.begin(); it != items_.end(); ++it) if (it->first == key) return it;
+        return items_.end();
+    }
+    const_iterator find(const std::string& key) const {
+        for (auto it = items_.begin(); it != items_.end(); ++it) if (it->first == key) return it;
+        return items_.end();
+    }
+    size_t count(const std::string& key) const { return find(key) != end() ? 1 : 0; }
+    /** Le champ, ou un texte vide s'il n'existe pas (pas d'exception : le moteur compile sans). */
+    const std::string& at(const std::string& key) const {
+        static const std::string none;
+        const auto it = find(key);
+        return it != end() ? it->second : none;
+    }
+    iterator begin() { return items_.begin(); }
+    iterator end() { return items_.end(); }
+    const_iterator begin() const { return items_.begin(); }
+    const_iterator end() const { return items_.end(); }
+    size_t size() const { return items_.size(); }
+    bool empty() const { return items_.empty(); }
+
+private:
+    std::vector<value_type> items_;
+};
+
 struct EngineEvent {
     std::string type;    // line, send, recv, cycle, set, ask, machine, confirm, log, show, error, warn, done, program-start, wait, check, call, sup, clear-screen
     int line = 0;
     std::string detail;  // message principal (error/warn/show/log/send…)
     long long ticks = 0; // wait : nombre de ticks attendus
-    std::unordered_map<std::string, std::string> data;   // champs structurés pour l'adaptateur (ex : name, value, machine, action, ok)
+    EventData data;      // champs structurés pour l'adaptateur (ex : name, value, machine, action, ok)
     long long tick = 0;  // tick de l'ordinateur où l'événement a eu lieu (rempli par RuntimeState::evt)
 
     EngineEvent(std::string t = {}, int l = 0, std::string d = {}, long long tk = 0,
-                std::unordered_map<std::string, std::string> dt = {})
+                EventData dt = {})
         : type(std::move(t)), line(l), detail(std::move(d)), ticks(tk), data(std::move(dt)) {}
 };
 
@@ -116,7 +165,12 @@ struct RuntimeState {
     std::optional<ActiveWait> activeWait;
     std::unordered_map<std::string, const Stmt*> commands;   // déclarations create command
     std::function<void()> onClearScreen;
-    std::vector<EngineEvent> events;      // collectés pendant la simulation (toujours)
+    std::vector<EngineEvent> events;      // collectés pendant l'exécution (si keepEvents)
+    /* Étape G : garder les événements ? Vrai par défaut (TEST, éditeur, ABI C). Le jeu ne lit que les
+       lignes de ses ordinateurs : il les coupe (Orchestrator::setEventsKept), ce qui évite de les
+       fabriquer pour rien. Les lignes (show, erreurs…) et tout le reste ne changent pas. */
+    bool keepEvents = true;
+    bool wantsEvents() const { return keepEvents || static_cast<bool>(evtFn); }
     std::vector<std::pair<std::string, std::string>> lines;  // type, texte — équivalent terminal
     std::vector<long long> lineTicks;                         // tick de chaque ligne (même ordre que lines)
     uint64_t seed = 42;
@@ -130,9 +184,10 @@ struct RuntimeState {
         if (emitFn) emitFn(type, text);
     }
     void evt(EngineEvent e) {
+        if (!wantsEvents()) return;
         e.tick = ticks;
         if (evtFn) evtFn(e);
-        events.push_back(std::move(e));
+        if (keepEvents) events.push_back(std::move(e));
     }
 };
 

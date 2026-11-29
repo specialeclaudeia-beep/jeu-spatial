@@ -10,7 +10,7 @@ LD_BINARYEN  ?=
 SRC := src/ast.cpp src/lexer.cpp src/sensors.cpp src/expr.cpp src/commands.cpp src/parser.cpp src/analyzer.cpp src/executor.cpp src/orchestrator.cpp src/network.cpp src/installer.cpp src/interpreter.cpp src/capi.cpp
 OBJ := $(SRC:src/%.cpp=build/%.o)
 
-.PHONY: all test cli wasm clean sans-exceptions
+.PHONY: all test cli wasm clean sans-exceptions mesure
 
 all: cli test
 
@@ -32,20 +32,23 @@ build/hel.o: cli/hel.cpp build
 # test_pas_a_pas (étape C du 29/11 : moteur pas à pas, chef d'orchestre, mode réel, TEST borné) et
 # test_reseau (étape D du 29/11 : table des appareils du jeu, réseau entre ordinateurs, confirm, UPLOAD) et
 # test_branchement (étape E du 29/11 : ce dont le jeu a besoin, appareils commandés par un programme).
+# test_mesures (étape G du 29/11 : le moteur plus rapide donne exactement les mêmes résultats ; pire cas borné).
 # « sans-exceptions » : tout le moteur doit compiler sans exceptions C++, comme godot-cpp par défaut.
-test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build/test_verif.o build/test_pas.o build/test_reseau.o build/test_branchement.o build/capi.o sans-exceptions
+test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build/test_verif.o build/test_pas.o build/test_reseau.o build/test_branchement.o build/test_mesures.o build/capi.o sans-exceptions
 	$(CXX) $(CXXFLAGS) $(filter-out build/capi.o,$(OBJ)) build/test_hel.o -o build/test_hel
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_noms.o -o build/test_noms
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_verif.o -o build/test_verif
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_pas.o -o build/test_pas
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_reseau.o -o build/test_reseau
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_branchement.o -o build/test_branchement
+	$(CXX) $(CXXFLAGS) $(OBJ) build/test_mesures.o -o build/test_mesures
 	./build/test_hel
 	./build/test_noms
 	./build/test_verif
 	./build/test_pas
 	./build/test_reseau
 	./build/test_branchement
+	./build/test_mesures
 
 NOEXCEPT_OBJ := $(SRC:src/%.cpp=build/noexcept/%.o)
 sans-exceptions: $(NOEXCEPT_OBJ)
@@ -72,6 +75,13 @@ build/test_reseau.o: tests/test_reseau.cpp $(wildcard src/*.hpp) | build
 
 build/test_branchement.o: tests/test_branchement.cpp $(wildcard src/*.hpp) | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/test_mesures.o: tests/test_mesures.cpp $(wildcard src/*.hpp) | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# Étape G : les mesures du moteur (1, 10, 50, 100 ordinateurs ; programmes de scripts/helios9/mesures/).
+mesure: cli
+	./build/hel mesure
 
 # WASM pour le pont navigateur — nécessite la décharge Emscripten (voir README, section « Emscripten »)
 # dir de sortie du pont web (défaut : js/bridge/wasm du repo racine starship-ide)

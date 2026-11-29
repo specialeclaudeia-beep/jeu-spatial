@@ -11,6 +11,7 @@
 #include <sstream>
 #include <cstdlib>
 #include <cerrno>
+#include <cstdio>
 
 namespace hel {
 
@@ -78,12 +79,20 @@ inline std::string trimText(const std::string& s) {
     return s.substr(b, e - b + 1);
 }
 
+/** Un nombre écrit comme à l'écran : arrondi à 2 décimales, entier sans « .0 ».
+    Étape G (29/11/2026) : écrit avec snprintf au lieu d'un ostringstream (c'était un des plus gros
+    coûts du moteur). Le résultat est EXACTEMENT le même : « os << double » est défini par la norme
+    C++ comme la conversion %g de printf avec 6 chiffres, et « os << long long » comme %lld. */
 inline std::string numberToText(double v) {
     double n = round2(v);
-    std::ostringstream oss;
-    if (std::floor(n) == n && std::fabs(n) < 1e15) oss << (long long)n;
-    else oss << n;
-    return oss.str();
+    char buf[40];
+    int len;
+    if (std::floor(n) == n && std::fabs(n) < 1e15) len = std::snprintf(buf, sizeof buf, "%lld", (long long)n);
+    else len = std::snprintf(buf, sizeof buf, "%g", n);
+    if (len < 0) len = 0;
+    if (len >= (int)sizeof buf) len = (int)sizeof buf - 1;
+    for (int i = 0; i < len; ++i) if (buf[i] == ',') buf[i] = '.';   // au cas où la langue du système écrirait « 0,5 »
+    return std::string(buf, (size_t)len);
 }
 
 inline std::string valueToText(const Value& v) {
@@ -97,31 +106,59 @@ inline std::string lowerText(const std::string& s) {
     return r;
 }
 
-/** compare() de la page. > < >= <= = == dif ; => et =< acceptés (→ >= <=). */
-inline int compareOp(const std::string& opIn, const Value& l, const Value& r) {
-    std::string op = lowerText(opIn);
-    if (op == "=>") op = ">=";
-    else if (op == "=<") op = "<=";
-    else if (op == "dif") op = "!=";
-    bool bothStrings = isString(l) && isString(r);
+/** Les comparateurs, lus une fois (étape G : sans fabriquer de texte à chaque comparaison). */
+enum CompareCode : int { CMP_NONE = 0, CMP_GT, CMP_LT, CMP_GE, CMP_LE, CMP_EQ, CMP_NE };
+
+/** > < >= <= = == dif != ; => et =< acceptés (→ >= <=) ; majuscules acceptées (comme lowerText avant). */
+inline int compareCode(const std::string& op) {
+    const size_t n = op.size();
+    if (n == 1) {
+        if (op[0] == '>') return CMP_GT;
+        if (op[0] == '<') return CMP_LT;
+        if (op[0] == '=') return CMP_EQ;
+        return CMP_NONE;
+    }
+    if (n == 2) {
+        const char a = op[0], b = op[1];
+        if ((a == '>' && b == '=') || (a == '=' && b == '>')) return CMP_GE;
+        if ((a == '<' && b == '=') || (a == '=' && b == '<')) return CMP_LE;
+        if (a == '=' && b == '=') return CMP_EQ;
+        if (a == '!' && b == '=') return CMP_NE;
+        return CMP_NONE;
+    }
+    if (n == 3 && std::tolower((unsigned char)op[0]) == 'd' && std::tolower((unsigned char)op[1]) == 'i'
+        && std::tolower((unsigned char)op[2]) == 'f') return CMP_NE;
+    return CMP_NONE;
+}
+
+/** compare() de la page, avec un comparateur déjà lu (compareCode). */
+inline int compareValues(int code, const Value& l, const Value& r) {
+    const bool bothStrings = isString(l) && isString(r);
     auto isNumStr = [](const std::string& s) {
         if (s.empty()) return false;
         for (char c : s) if (!(std::isdigit((unsigned char)c) || c == '.' || c == '-')) return false;
         return true;
     };
     if (bothStrings && !isNumStr(trimText(asString(l))) && !isNumStr(trimText(asString(r)))) {
-        if (op == "=" || op == "==") return asString(l) == asString(r) ? 1 : 0;
-        if (op == "!=") return asString(l) != asString(r) ? 1 : 0;
+        if (code == CMP_EQ) return asString(l) == asString(r) ? 1 : 0;
+        if (code == CMP_NE) return asString(l) != asString(r) ? 1 : 0;
         return 0;
     }
-    double a = num(l), b = num(r);
-    if (op == ">")  return a > b ? 1 : 0;
-    if (op == "<")  return a < b ? 1 : 0;
-    if (op == ">=") return a >= b ? 1 : 0;
-    if (op == "<=") return a <= b ? 1 : 0;
-    if (op == "=" || op == "==") return round2(a) == round2(b) ? 1 : 0;
-    if (op == "!=") return round2(a) != round2(b) ? 1 : 0;
-    return 0;
+    const double a = num(l), b = num(r);
+    switch (code) {
+    case CMP_GT: return a > b ? 1 : 0;
+    case CMP_LT: return a < b ? 1 : 0;
+    case CMP_GE: return a >= b ? 1 : 0;
+    case CMP_LE: return a <= b ? 1 : 0;
+    case CMP_EQ: return round2(a) == round2(b) ? 1 : 0;
+    case CMP_NE: return round2(a) != round2(b) ? 1 : 0;
+    default: return 0;
+    }
+}
+
+/** compare() de la page. > < >= <= = == dif ; => et =< acceptés (→ >= <=). */
+inline int compareOp(const std::string& op, const Value& l, const Value& r) {
+    return compareValues(compareCode(op), l, r);
 }
 
 /** Erreur d'exécution : message + ligne (0 = la ligne de l'instruction en cours).

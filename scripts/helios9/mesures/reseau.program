@@ -1,0 +1,5 @@
+# Mesure HELIOS-9 (étape G) : beaucoup de réseau.
+# À chaque tick : un message à TOUS les autres ordinateurs (diffusion), puis lire le plus ancien message reçu.
+always repeat
+    send "RAS"
+    receive

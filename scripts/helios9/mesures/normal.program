@@ -1,0 +1,7 @@
+# Mesure HELIOS-9 (étape G) : un programme ordinaire, le même que pour la mesure de l'étape C.
+# À chaque tick : lire le joystick, allumer le moteur, régler sa puissance, faire un petit calcul.
+always repeat
+    ask x
+    start engine
+    x% power engine (x')
+    total = x' * 2 + 10
