@@ -407,7 +407,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if saisie == null or ecrit or not (e is InputEventKey and e.is_pressed() and not e.is_echo()):
 		return
 	var k := (e as InputEventKey).keycode
-	if (k == KEY_ENTER or k == KEY_KP_ENTER) and jeu.ecran_touches == null:
+	if (k == KEY_ENTER or k == KEY_KP_ENTER) and jeu.ecran_touches == null and jeu.get("ecran_helios") == null:
 		ouvrir_saisie(true)
 		get_viewport().set_input_as_handled()
 

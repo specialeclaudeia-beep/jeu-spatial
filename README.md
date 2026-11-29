@@ -260,6 +260,7 @@ Disposition par défaut :
 | retour à l'atelier (recharge l'atelier) | F3 | — (à choisir avec F2) |
 | vanne de la cabine : vider l'air / refermer | F4 | — (à choisir avec F2) |
 | HELIOS-9 : lancer / arrêter les programmes de l'ordinateur de bord | F6 | — (à choisir avec F2) |
+| HELIOS-9 : écran de programmation (le vol est figé ; Échap ou F7 pour revenir) | F7 | — (à choisir avec F2) |
 | tests de physique | F1 (Échap pour revenir) | Rond pour revenir |
 | configurer les commandes | F2 | Options |
 
@@ -557,8 +558,18 @@ l'« ordinateur de bord », dont les appareils sont ses 29 propulseurs (noms de 
   chiffres tenus sont leurs touches. 60 ticks par seconde de jeu ; temps accéléré limité à x100.
 - Un propulseur nommé dans un programme n'est plus touché par le calcul automatique des poussées (ni par
   le pilote automatique) jusqu'à F6 : aucune compensation. L'état s'affiche dans un petit cadre à droite de l'écran.
-- L'éditeur dans le jeu viendra à l'étape F. Les choix provisoires de l'étape E sont les points 32 à 43 de
-  `helios9/LISEZMOI.md`.
+- Les choix provisoires de l'étape E sont les points 32 à 43 de `helios9/LISEZMOI.md`.
+
+**L'écran HELIOS-9 (étape F)** : l'éditeur des programmes, un écran à part comme l'atelier, avec la
+disposition et les couleurs de l'éditeur web d'Arena (explorateur, onglets, éditeur coloré avec numéros de
+ligne, terminal, TEST · UPLOAD · RUN · STOP).
+- **À l'accueil**, bouton « HELIOS-9 · PROGRAMMES » : le vaisseau est au hangar (ordinateur hors ligne) ; on
+  écrit et on essaie avec TEST (10 s au plus, le stick gauche de la manette est le joystick).
+- **En vol, F7** : l'écran se pose par-dessus le vol, qui est figé ; UPLOAD installe sur le vrai ordinateur de
+  bord, le programme démarre au retour au vol (Échap ou F7). RUN relance, STOP arrête.
+- Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
+  Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
+- Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.
 
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
@@ -596,6 +607,8 @@ l'« ordinateur de bord », dont les appareils sont ses 29 propulseurs (noms de 
 - `scripts/lumiere/` : le système de lumière, copie exacte de `labo-lumiere/scripts/lumiere/` (un test le vérifie : on le change dans le labo, puis on recopie).
 - `scripts/lumiere_jeu.gd` : branche le système dans le jeu (Soleil, planète, lampes, visière, posemètre de l'œil).
 - `scripts/helios9/ordinateurs_bord.gd` : HELIOS-9 dans le jeu (l'ordinateur de bord, ses appareils, F6) ;
+  `scripts/helios9/ecran_helios9.gd` (+ `style_helios9.gd`, `coloration_hel.gd`, `scenes/helios9.tscn`) : l'écran de
+  programmation (accueil, F7) ; `scripts/tests_helios9.gd` : ses tests (`res://scenes/tests_helios9.tscn`) ;
   `scripts/helios9/programmes/` : les programmes d'exemple. Le langage lui-même est en C++ (`helios9/engine-cpp/`,
   classe Godot `Helios9` dans `labo-lumiere/cpp/src/helios9.cpp`).
 - `scripts/tests_physique.gd` : les tests automatiques (F1).

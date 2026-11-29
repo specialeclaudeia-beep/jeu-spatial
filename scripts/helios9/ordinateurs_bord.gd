@@ -13,7 +13,10 @@ extends RefCounted
 ##     automatique) ; il y revient quand le programme est arrêté (STOP).
 ## Pas encore d'ordinateur posé dans l'atelier (électronique en pause) : le vaisseau a UN ordinateur, l'« ordinateur
 ## de bord », qui voit tous ses propulseurs. Les programmes sont des fichiers .program dans DOSSIER ; l'écran
-## HELIOS-9 (étape F) les éditera.
+## HELIOS-9 (étape F, scripts/helios9/ecran_helios9.gd) les écrit, les essaie (TEST) et les installe un par un
+## (UPLOAD, RUN, STOP) ; F6 installe et lance encore tout le dossier d'un coup.
+## Étape F : tout ce que les programmes écrivent est aussi gardé dans « journal » (lignes « machine » et grises
+## comprises) pour le terminal de l'écran HELIOS-9 ; le petit cadre du jeu, lui, cache toujours ces lignes.
 
 const TICKS_PAR_SECONDE := 60
 const NOM_MACHINE := "ordinateur de bord"
@@ -24,7 +27,8 @@ const EXEMPLES := "res://scripts/helios9/programmes"
 ## (le programme ne pourrait plus suivre le vaisseau). x100 = 2 ticks par petit pas de physique.
 const TEMPS_MAX := 100
 const LIGNES_ECRAN := 8              # lignes gardées pour l'affichage
-var types_caches := PackedStringArray(["machine", "dim"])   # trop nombreuses pour l'affichage du jeu (l'écran HELIOS-9 les montrera)
+const JOURNAL_MAX := 400             # lignes gardées pour le terminal de l'écran HELIOS-9
+var types_caches := PackedStringArray(["machine", "dim"])   # trop nombreuses pour le petit cadre du jeu (l'écran HELIOS-9 les montre)
 
 var moteur: Object = null           # Helios9 (C++), null si la partie C++ manque
 var machine := 0
@@ -32,8 +36,11 @@ var dossier := DOSSIER
 var appareils := {}                 # nom HEL → id du propulseur dans la physique
 var nominales := {}                 # nom HEL → poussée max (N)
 var noms_refuses: Array[String] = []   # propulseurs dont le nom de l'atelier ne peut pas s'écrire en HEL-Lang
-var programmes: Array[Dictionary] = []  # {"fichier", "ordinateur", "version"}
-var ecran: Array[String] = []        # dernières lignes écrites par les programmes
+var programmes: Array[Dictionary] = []  # {"fichier", "ordinateur", "version", "rendu"} (rendu : STOP fait, ses propulseurs sont libres)
+var ecran: Array[String] = []        # dernières lignes écrites par les programmes (petit cadre du jeu)
+var journal: Array[Dictionary] = []  # tout ce qu'ils ont écrit : {"type", "text", "tick", "fichier"} (écran HELIOS-9)
+var journal_total := 0               # lignes jamais écrites dans le journal (pour lire seulement les nouvelles)
+var en_vol := true                   # false : écran HELIOS-9 ouvert depuis l'accueil, le vaisseau est au hangar
 var joystick := Vector2.ZERO         # dernière valeur donnée (−1000…1000)
 var touches: PackedStringArray = PackedStringArray()
 var pilotes := {}                    # id du propulseur → nom HEL (commandés par un programme en ce moment)
@@ -49,15 +56,25 @@ static func disponible() -> bool:
 	return ClassDB.class_exists("Helios9")
 
 
-func _init(vaisseau) -> void:
+## vol = false : le vaisseau est au hangar (écran HELIOS-9 ouvert depuis l'accueil). L'ordinateur de bord n'est alors
+## pas en ligne : le moteur refuse UPLOAD lui-même (« … est hors ligne »), TEST reste possible.
+func _init(vaisseau, vol := true) -> void:
 	if not disponible():
 		return
+	en_vol = vol
 	moteur = ClassDB.instantiate("Helios9")
 	_lire_appareils(vaisseau)
+	machine = moteur.add_machine({"name": NOM_MACHINE, "ip": IP_MACHINE, "devices": noms_appareils(), "nominal": nominales})
+	if not en_vol:
+		moteur.set_machine_online(machine, false)
+
+
+## Les noms des appareils de l'ordinateur de bord (ordre de la table).
+func noms_appareils() -> PackedStringArray:
 	var noms := PackedStringArray()
 	for n in appareils:
 		noms.append(String(n))
-	machine = moteur.add_machine({"name": NOM_MACHINE, "ip": IP_MACHINE, "devices": noms, "nominal": nominales})
+	return noms
 
 
 ## La table des appareils : chaque propulseur (moteurs et petits propulseurs) sous le nom donné dans l'atelier.
@@ -107,7 +124,7 @@ func lancer() -> String:
 		var texte := FileAccess.get_file_as_string(dossier.path_join(f))
 		var r: Dictionary = moteur.upload(f, texte, false, machine)
 		for l in r["lines"]:
-			_ecrire(String(l["type"]), String(l["text"]))
+			_ecrire(String(l["type"]), String(l["text"]), int(l["tick"]), f)
 		if bool(r["ok"]) and (r["computers"] as PackedInt32Array).size() > 0:
 			var id: int = (r["computers"] as PackedInt32Array)[0]
 			_noter_programme(f, id, int(r["version"]))
@@ -122,14 +139,100 @@ func lancer() -> String:
 
 
 ## STOP : tous les programmes s'arrêtent, leurs propulseurs reviennent au calcul automatique des poussées.
+## (Correctif de l'étape F : un programme déjà FINI, comme « start central », ne peut plus être arrêté par le moteur,
+## qui n'arrête que ce qui tourne ; ses propulseurs étaient donc gardés pour toujours. Le STOP les rend maintenant
+## dans tous les cas.)
 func arreter() -> String:
 	if moteur == null:
 		return ""
 	for p in programmes:
 		moteur.stop(int(p["ordinateur"]))
+		p["rendu"] = true
 		_lire_sortie(int(p["ordinateur"]))
 	_mettre_a_jour_pilotes()
 	return "HELIOS-9 : programmes arrêtés, les propulseurs reviennent au calcul automatique"
+
+
+# ═══ Un fichier à la fois (écran HELIOS-9, étape F) ═══
+
+## UPLOAD d'UN fichier sur l'ordinateur de bord (le moteur vérifie, donne la version +1 et le lance).
+## Renvoie le compte rendu du moteur : {"ok", "version", "lines", "computers", …}.
+func installer(fichier: String, texte: String) -> Dictionary:
+	if moteur == null:
+		return {"ok": false, "version": 0, "lines": [{"type": "err", "text": "HELIOS-9 indisponible : la partie C++ (extension « lumiere ») n'est pas chargée", "tick": 0}]}
+	var r: Dictionary = moteur.upload(fichier, texte, false, machine)
+	for l in r["lines"]:
+		_ecrire(String(l["type"]), String(l["text"]), int(l["tick"]), fichier)
+	if bool(r["ok"]) and (r["computers"] as PackedInt32Array).size() > 0:
+		_noter_programme(fichier, (r["computers"] as PackedInt32Array)[0], int(r["version"]))
+		_lire_sortie((r["computers"] as PackedInt32Array)[0])
+	_mettre_a_jour_pilotes()
+	return r
+
+
+## RUN : relance depuis le début la version INSTALLÉE de ce fichier (pas de nouvelle version).
+## Renvoie un texte pour le terminal ; ok = false si rien n'est installé ou si le moteur refuse.
+func relancer(fichier: String) -> Dictionary:
+	var p := programme(fichier)
+	if moteur == null or p.is_empty():
+		return {"ok": false, "text": "RUN — %s n'est pas installé sur l'%s : UPLOAD d'abord." % [fichier, NOM_MACHINE]}
+	if not en_vol:
+		return {"ok": false, "text": "RUN refusé — l'%s est hors ligne (le vaisseau est au hangar)." % NOM_MACHINE}
+	var id := int(p["ordinateur"])
+	var s: String = moteur.status_name(id)
+	if s == "en marche" or s == "en pause":
+		return {"ok": false, "text": "RUN — %s v%d tourne déjà (%s). STOP d'abord pour le relancer depuis le début." % [fichier, int(p["version"]), s]}
+	var ok: bool = moteur.start(id)
+	p["rendu"] = false
+	_lire_sortie(id)
+	_mettre_a_jour_pilotes()
+	if not ok:
+		return {"ok": false, "text": "RUN refusé — %s v%d ne peut pas démarrer (voir les erreurs ci-dessus)." % [fichier, int(p["version"])]}
+	return {"ok": true, "text": "RUN — %s v%d relancé depuis le début sur l'%s." % [fichier, int(p["version"]), NOM_MACHINE]}
+
+
+## STOP d'un seul fichier : le programme s'arrête et ses propulseurs reviennent au calcul automatique.
+func arreter_fichier(fichier: String) -> String:
+	var p := programme(fichier)
+	if moteur == null or p.is_empty():
+		return "STOP — %s ne tourne pas sur l'%s." % [fichier, NOM_MACHINE]
+	var id := int(p["ordinateur"])
+	var avant: String = moteur.status_name(id)
+	moteur.stop(id)
+	var deja := bool(p.get("rendu", false))
+	p["rendu"] = true
+	_lire_sortie(id)
+	_mettre_a_jour_pilotes()
+	if deja:
+		return "STOP — %s v%d était déjà arrêté." % [fichier, int(p["version"])]
+	return "STOP — %s v%d arrêté (%s avant) : ses propulseurs reviennent au calcul automatique." % [fichier, int(p["version"]), avant]
+
+
+## Le programme installé de ce fichier ({"fichier", "ordinateur", "version", "rendu"}), ou {} s'il n'est pas installé.
+func programme(fichier: String) -> Dictionary:
+	for p in programmes:
+		if String(p["fichier"]) == fichier:
+			return p
+	return {}
+
+
+## État du programme installé de ce fichier, comme le moteur le dit (« en marche », « fini »…), « arrêté » après un
+## STOP, ou "" s'il n'est pas installé.
+func statut(fichier: String) -> String:
+	var p := programme(fichier)
+	if moteur == null or p.is_empty():
+		return ""
+	if bool(p.get("rendu", false)):
+		return "arrêté"
+	return moteur.status_name(int(p["ordinateur"]))
+
+
+## Les lignes du journal écrites après la n-ième (n = journal_total d'un appel précédent).
+func journal_depuis(n: int) -> Array[Dictionary]:
+	var nouvelles := journal_total - n
+	if nouvelles <= 0:
+		return []
+	return journal.slice(maxi(0, journal.size() - nouvelles))
 
 
 ## F6 : lance si rien ne tourne, arrête sinon.
@@ -142,6 +245,8 @@ func actif() -> bool:
 	if moteur == null:
 		return false
 	for p in programmes:
+		if bool(p.get("rendu", false)):
+			continue
 		var s: String = moteur.status_name(int(p["ordinateur"]))
 		if s != "arrêté" and s != "" and s != "refusé":
 			return true
@@ -197,7 +302,7 @@ func _mettre_a_jour_pilotes() -> void:
 	for p in programmes:
 		var ordi: int = int(p["ordinateur"])
 		var s: String = moteur.status_name(ordi)
-		if s == "arrêté" or s == "" or s == "refusé":
+		if s == "arrêté" or s == "" or s == "refusé" or bool(p.get("rendu", false)):
 			continue
 		# les appareils du programme ne changent pas tant que sa version ne change pas
 		var cache: Array = _noms_programme.get(ordi, [])
@@ -226,12 +331,27 @@ func _mettre_a_jour_pilotes() -> void:
 
 
 func _lire_sortie(ordi: int) -> void:
-	var o: Dictionary = moteur.take_output(ordi, false, types_caches)
-	for l in o["lines"]:
-		_ecrire(String(l["type"]), String(l["text"]))
+	var o: Dictionary = moteur.take_output(ordi, false, PackedStringArray())
+	var lignes: Array = o["lines"]
+	if lignes.is_empty():
+		return
+	var fichier := ""
+	for p in programmes:
+		if int(p["ordinateur"]) == ordi:
+			fichier = String(p["fichier"])
+	# beaucoup de lignes d'un coup (temps accéléré) : seules les dernières peuvent rester dans le journal
+	var premiere := maxi(0, lignes.size() - JOURNAL_MAX)
+	journal_total += premiere
+	for i in range(premiere, lignes.size()):
+		var l: Dictionary = lignes[i]
+		_ecrire(String(l["type"]), String(l["text"]), int(l["tick"]), fichier)
 
 
-func _ecrire(type: String, texte: String) -> void:
+func _ecrire(type: String, texte: String, tick := 0, fichier := "") -> void:
+	journal.append({"type": type, "text": texte, "tick": tick, "fichier": fichier})
+	journal_total += 1
+	if journal.size() > JOURNAL_MAX + 100:
+		journal = journal.slice(journal.size() - JOURNAL_MAX)
 	if types_caches.has(type):
 		return
 	ecran.append(texte)
@@ -244,8 +364,9 @@ func _noter_programme(fichier: String, ordi: int, version: int) -> void:
 		if int(p["ordinateur"]) == ordi:
 			p["fichier"] = fichier
 			p["version"] = version
+			p["rendu"] = false
 			return
-	programmes.append({"fichier": fichier, "ordinateur": ordi, "version": version})
+	programmes.append({"fichier": fichier, "ordinateur": ordi, "version": version, "rendu": false})
 
 
 func _preparer_dossier() -> void:

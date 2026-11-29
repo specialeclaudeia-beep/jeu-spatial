@@ -43,6 +43,14 @@
 >   de la répartition automatique). Tests : `scripts/tests_physique.gd` (`_tests_helios9`, 14 tests).
 > - L'adaptateur `godot/godot_adapter.cpp` (`HelEngineAdapter`) reste un exemple : il n'est PAS compilé dans le jeu.
 
+> **Étape F (29/11/2026) — FAIT : l'éditeur est un écran Godot** (`scenes/helios9.tscn`, `scripts/helios9/ecran_helios9.gd`).
+> - Vérification en direct : `check(source, appareils, exact=true, "ordinateur de bord")` 0,35 s après la dernière touche.
+> - Coloration : les mots viennent de `commands_json()` (`words`, premier mot de `syntax`, `keywords`, `sensors`).
+> - TEST : une 2e instance `Helios9` (jamais le vrai ordinateur), `create(source, {test: true, test_ticks: 600,
+>   devices, nominal, exact_devices: true})`, `tick` en temps réel, `take_output(id, true, [])` (événement `done`).
+> - UPLOAD / RUN / STOP : `upload(fichier, source, false, machine)`, `start(id)`, `stop(id)` sur l'ordinateur de bord
+>   du jeu (`ordinateurs_bord.gd` : `installer`, `relancer`, `arreter_fichier`). Aucun changement dans le C++.
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
