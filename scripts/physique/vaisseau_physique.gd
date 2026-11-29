@@ -646,6 +646,13 @@ func hauteur_contact() -> float:
 var _tous: Array = []            # tous les propulseurs (moteurs puis propulseurs d'orientation)
 var _colonnes: Array = []        # effet de chacun à pleine puissance : [Fx, Fy, Fz, Cx, Cy, Cz], mis à l'échelle
 var _niveaux: PackedFloat64Array = PackedFloat64Array()   # niveaux calculés (0..1)
+var _paires: Array = []          # Vector2i : propulseurs symétriques gauche / droite (indices dans _tous)
+var _groupes: Array = []         # gros moteurs : [i, j] pour une paire symétrique, [i] pour un moteur seul
+## Niveaux de tous les propulseurs pour la poussée maximale équilibrée (gaz à 1, aucune rotation) : le point de
+## départ du calcul est ce « profil » × gaz. Il est déjà équilibré : poussée et couple sont proportionnels aux
+## niveaux. Sans programme HELIOS-9 : les moteurs utiles à 1 (et ce qu'il faut de petits propulseurs) ;
+## avec les propulseurs du tangage pris : les gros moteurs du bas un peu moins poussés que ceux du haut.
+var _profil: PackedFloat64Array = PackedFloat64Array()
 var poussee_avant_max := 0.0     # N, plus grande poussée possible dans la direction commandée, sans tourner
 var _poussee_avant_vraie := 0.0  # N, la même avec les vrais moteurs (sert au calcul des poussées)
 ## Petite rotation que le calcul des poussées n'a pas pu annuler au dernier ordre (en part de la
@@ -656,10 +663,13 @@ var _poussee_borne := 0.0        # N, somme de tous les moteurs dans cette direc
 var _recalcul_poussee := false
 var _appels_depuis_calcul := 0
 var couple_max := Vector3.ZERO   # N·m, rotation maximale demandée pour un ordre de 1 sur chaque axe
+var _echelle_rotation := Vector3.ONE   # N·m, rotation qui vaut « 1 » dans le calcul des poussées (voir _preparer_repartition)
 var _echelle_force := 1.0
 const POIDS_ROTATION := 2.0      # la rotation compte plus que la poussée quand les deux ne sont pas possibles
 const SOBRIETE := 0.001          # à résultat égal : moteurs proches des gaz, petits propulseurs coupés
 const TOURS_CALCUL := 10         # nombre de passes du calcul (léger : environ 2 000 opérations)
+const TOURS_RECHERCHE := 30      # passes pour chercher la poussée maximale équilibrée (rare : pièces qui bougent, F6)
+const TOURS_PROFIL := 60         # passes pour le profil équilibré final (une fois par recherche)
 
 
 func _preparer_repartition() -> void:
@@ -674,16 +684,33 @@ func _preparer_repartition() -> void:
 	# dans les deux sens. Chaque paire tourne sans pousser de côté : cette rotation est toujours possible.
 	var plus := Vector3.ZERO
 	var moins := Vector3.ZERO
+	var plus_tous := Vector3.ZERO    # les mêmes, en comptant aussi ceux qu'un programme HELIOS-9 commande
+	var moins_tous := Vector3.ZERO
 	for t in rcs:
 		var k: int = t["axe"]
-		if k < 0 or t.get("programme", false):
+		if k < 0:
 			continue
 		var c: float = (t["position"] as Vector3 - centre_gravite).cross(t["direction"])[k] * float(t["poussee_max"])
+		var pris: bool = t.get("programme", false)
 		if int(t["signe"]) > 0:
-			plus[k] += maxf(0.0, c)
+			plus_tous[k] += maxf(0.0, c)
+			if not pris:
+				plus[k] += maxf(0.0, c)
 		else:
-			moins[k] += maxf(0.0, -c)
+			moins_tous[k] += maxf(0.0, -c)
+			if not pris:
+				moins[k] += maxf(0.0, -c)
 	couple_max = Vector3(minf(plus.x, moins.x), minf(plus.y, moins.y), minf(plus.z, moins.z))
+	# Échelle des rotations dans le calcul. Correctif du 29/11/2026 : quand un programme HELIOS-9 prend TOUS les
+	# propulseurs d'un axe (tangage.program prend les 4 du tangage), couple_max de cet axe tombe à 0. L'échelle
+	# était alors 1 N·m : la moindre rotation sur cet axe comptait 50 000 fois plus que sur les autres, et le calcul
+	# baissait un seul gros moteur pour l'annuler, en faisant tourner le vaisseau sur un autre axe (lacet) que
+	# personne ne pouvait plus arrêter. On garde donc l'échelle habituelle du vaisseau (ses propulseurs prévus pour
+	# cet axe) : tous les axes comptent pareil, et les gros moteurs se partagent la correction sans faire tourner
+	# ailleurs.
+	var couple_tous := Vector3(minf(plus_tous.x, moins_tous.x), minf(plus_tous.y, moins_tous.y), minf(plus_tous.z, moins_tous.z))
+	for k in 3:
+		_echelle_rotation[k] = couple_max[k] if couple_max[k] > 0.0 else maxf(couple_tous[k], 1.0)
 	# échelle des forces : la plus petite poussée qui peut pousser de côté. Ainsi une erreur de force
 	# de quelques kN compte autant qu'une erreur de rotation : pas de déplacement parasite.
 	var f_cote := INF
@@ -694,6 +721,37 @@ func _preparer_repartition() -> void:
 	if f_cote == INF:
 		f_cote = maxf(_poussee_borne, 1.0)   # (un vaisseau sans aucun propulseur : échelle de 1 N)
 	_echelle_force = f_cote
+	# paires de propulseurs symétriques (gauche / droite, même hauteur, même direction au signe de x près) : le
+	# calcul les fait aussi varier ensemble (voir _repartir)
+	_paires.clear()
+	for i in _tous.size():
+		var a = _tous[i]
+		var pa: Vector3 = a["position"]
+		if a.get("programme", false) or pa.x <= 1e-3:
+			continue
+		for j in _tous.size():
+			var b = _tous[j]
+			if j == i or b.get("programme", false):
+				continue
+			var pb: Vector3 = b["position"]
+			var da: Vector3 = a["direction"]
+			var db: Vector3 = b["direction"]
+			if pb.distance_to(Vector3(-pa.x, pa.y, pa.z)) < 0.02 and db.distance_to(Vector3(-da.x, da.y, da.z)) < 0.01 \
+					and absf(float(a["poussee_max"]) - float(b["poussee_max"])) < 1e-3 * maxf(float(a["poussee_max"]), 1.0):
+				_paires.append(Vector2i(i, j))
+				break
+	# les gros moteurs, groupés par paire symétrique (ou seuls) : le calcul peut aussi en monter un groupe et en
+	# baisser un autre d'autant (voir _repartir)
+	_groupes.clear()
+	var dans_paire := {}
+	for p in _paires:
+		if p.x < moteurs.size() and p.y < moteurs.size():
+			_groupes.append([p.x, p.y])
+			dans_paire[p.x] = true
+			dans_paire[p.y] = true
+	for i in moteurs.size():
+		if not dans_paire.has(i) and not _tous[i].get("programme", false) and float(_tous[i]["poussee_max"]) > 0.0:
+			_groupes.append([i])
 	_colonnes.clear()
 	_niveaux.resize(_tous.size())
 	for i in _tous.size():
@@ -704,9 +762,22 @@ func _preparer_repartition() -> void:
 		# (un vaisseau de l'atelier peut n'avoir aucun propulseur pour tourner sur un axe : 1 N·m d'échelle)
 		_colonnes.append(PackedFloat64Array([
 			f.x / f_cote, f.y / f_cote, f.z / f_cote,
-			POIDS_ROTATION * c2.x / maxf(couple_max.x, 1.0), POIDS_ROTATION * c2.y / maxf(couple_max.y, 1.0),
-			POIDS_ROTATION * c2.z / maxf(couple_max.z, 1.0)]))
+			POIDS_ROTATION * c2.x / _echelle_rotation.x, POIDS_ROTATION * c2.y / _echelle_rotation.y,
+			POIDS_ROTATION * c2.z / _echelle_rotation.z]))
 		_niveaux[i] = 0.0
+	_profil = _profil_de_base()
+
+
+## Profil de départ simple : moteurs qui poussent dans la direction commandée à 1, les autres et les petits
+## propulseurs coupés.
+func _profil_de_base() -> PackedFloat64Array:
+	var p := PackedFloat64Array()
+	p.resize(_tous.size())
+	var dir_p := direction_poussee()
+	for i in _tous.size():
+		var t = _tous[i]
+		p[i] = 1.0 if i < moteurs.size() and not t.get("programme", false) and (t["direction"] as Vector3).dot(dir_p) > 0.5 else 0.0
+	return p
 
 
 ## force_cote : force voulue en plus (newtons, repère du vaisseau), par exemple pour pousser de côté.
@@ -738,22 +809,23 @@ func commander(gaz: float, tangage: float, lacet: float, roulis: float, force_co
 
 ## Cherche les niveaux (0..1) de tous les propulseurs pour obtenir une poussée « force » (N) dans la
 ## direction commandée et la rotation demandée. Renvoie l'écart restant (même échelle que les colonnes).
-func _repartir(force: float, gaz: float, tangage: float, lacet: float, roulis: float, force_cote := Vector3.ZERO) -> PackedFloat64Array:
+func _repartir(force: float, gaz: float, tangage: float, lacet: float, roulis: float, force_cote := Vector3.ZERO,
+		tours := TOURS_CALCUL, profil := PackedFloat64Array()) -> PackedFloat64Array:
+	if profil.is_empty():
+		profil = _profil
 	var dir_p := direction_poussee() * (force / _echelle_force) + force_cote / _echelle_force
 	# objectif, dans la même échelle que les colonnes
 	var but := PackedFloat64Array([dir_p.x, dir_p.y, dir_p.z,
 		POIDS_ROTATION * clampf(tangage, -1.0, 1.0),
 		POIDS_ROTATION * clampf(lacet, -1.0, 1.0),
 		POIDS_ROTATION * clampf(roulis, -1.0, 1.0)])
-	# point de départ (et solution préférée) : moteurs qui poussent dans la bonne direction au niveau
-	# des gaz, les autres et les petits propulseurs coupés
+	# point de départ (et solution préférée) : le profil équilibré × gaz (au départ : moteurs qui poussent dans la
+	# bonne direction au niveau des gaz, les autres et les petits propulseurs coupés)
 	var n := _tous.size()
 	var prefere := PackedFloat64Array()
 	prefere.resize(n)
-	var dir_u := direction_poussee()
 	for i in n:
-		var utile: bool = i < moteurs.size() and (_tous[i]["direction"] as Vector3).dot(dir_u) > 0.5 and not _tous[i].get("programme", false)
-		prefere[i] = gaz if utile else 0.0
+		prefere[i] = 0.0 if _tous[i].get("programme", false) else clampf(gaz * profil[i], 0.0, 1.0)
 		_niveaux[i] = prefere[i]
 	# écart actuel = effet des niveaux actuels − objectif
 	var ecart := PackedFloat64Array([-but[0], -but[1], -but[2], -but[3], -but[4], -but[5]])
@@ -762,7 +834,7 @@ func _repartir(force: float, gaz: float, tangage: float, lacet: float, roulis: f
 		for k in 6:
 			ecart[k] += col[k] * _niveaux[i]
 	# on ajuste chaque propulseur à tour de rôle (« descente par coordonnées »), dans les limites 0..1
-	for passe in TOURS_CALCUL:
+	for passe in tours:
 		for i in n:
 			var col: PackedFloat64Array = _colonnes[i]
 			var h := SOBRIETE
@@ -776,6 +848,69 @@ func _repartir(force: float, gaz: float, tangage: float, lacet: float, roulis: f
 				for k in 6:
 					ecart[k] += col[k] * d
 				_niveaux[i] = nouveau
+		# Correctif du 29/11/2026 : les deux propulseurs d'une paire symétrique bougent aussi ENSEMBLE. Un seul gros
+		# moteur qui baisse fait tourner le vaisseau en lacet ; les deux ensemble, non. Sans ce pas, quand un
+		# programme HELIOS-9 a pris les propulseurs du tangage, le calcul ne trouvait pas en 10 passes comment
+		# équilibrer les gros moteurs (baisser un peu les deux du bas) et gardait une rotation parasite.
+		for p in _paires:
+			var a: int = p.x
+			var b: int = p.y
+			var ca: PackedFloat64Array = _colonnes[a]
+			var cb: PackedFloat64Array = _colonnes[b]
+			var h2 := 2.0 * SOBRIETE
+			var g2 := SOBRIETE * (_niveaux[a] - prefere[a] + _niveaux[b] - prefere[b])
+			for k in 6:
+				var c := ca[k] + cb[k]
+				h2 += c * c
+				g2 += c * ecart[k]
+			var d2 := -g2 / h2
+			d2 = clampf(d2, -minf(_niveaux[a], _niveaux[b]), 1.0 - maxf(_niveaux[a], _niveaux[b]))
+			if d2 != 0.0:
+				for k in 6:
+					ecart[k] += (ca[k] + cb[k]) * d2
+				_niveaux[a] += d2
+				_niveaux[b] += d2
+		# Et un groupe de gros moteurs monte pendant qu'un autre baisse d'autant : la poussée reste la même, seule la
+		# rotation change (par exemple : ceux du haut un peu plus, ceux du bas un peu moins). Pas à pas, propulseur par
+		# propulseur, il faudrait des centaines de passes pour trouver ce réglage.
+		for u in _groupes.size():
+			for w in range(u + 1, _groupes.size()):
+				var gu: Array = _groupes[u]
+				var gw: Array = _groupes[w]
+				if gu.size() != gw.size():
+					continue   # (une paire contre un moteur seul : la poussée ne resterait pas la même)
+				var dcol := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+				var h3 := 0.0
+				var g3 := 0.0
+				var monte := 1.0
+				var baisse := 1.0
+				for i in gu:
+					var c: PackedFloat64Array = _colonnes[i]
+					for k in 6:
+						dcol[k] += c[k]
+					h3 += SOBRIETE
+					g3 += SOBRIETE * (_niveaux[i] - prefere[i])
+					monte = minf(monte, 1.0 - _niveaux[i])
+					baisse = minf(baisse, _niveaux[i])
+				for i in gw:
+					var c: PackedFloat64Array = _colonnes[i]
+					for k in 6:
+						dcol[k] -= c[k]
+					h3 += SOBRIETE
+					g3 -= SOBRIETE * (_niveaux[i] - prefere[i])
+					monte = minf(monte, _niveaux[i])
+					baisse = minf(baisse, 1.0 - _niveaux[i])
+				for k in 6:
+					h3 += dcol[k] * dcol[k]
+					g3 += dcol[k] * ecart[k]
+				var d3 := clampf(-g3 / h3, -baisse, monte)
+				if d3 != 0.0:
+					for k in 6:
+						ecart[k] += dcol[k] * d3
+					for i in gu:
+						_niveaux[i] += d3
+					for i in gw:
+						_niveaux[i] -= d3
 	return ecart
 
 
@@ -793,21 +928,34 @@ func _calculer_poussee_max() -> void:
 func _chercher_poussee_max() -> float:
 	if _poussee_borne <= 0.0:
 		return 0.0
-	if _equilibre_possible(_poussee_borne):
-		return _poussee_borne
-	var bas := 0.0
-	var haut := _poussee_borne
-	for i in 14:
-		var milieu := (bas + haut) * 0.5
-		if _equilibre_possible(milieu):
-			bas = milieu
-		else:
-			haut = milieu
+	var depart := _profil_de_base()
+	var bas := _poussee_borne
+	# (d'abord le calcul habituel, léger : il suffit quand les petits propulseurs du tangage sont libres)
+	if not _equilibre_possible(_poussee_borne, depart, TOURS_CALCUL) and not _equilibre_possible(_poussee_borne, depart, TOURS_RECHERCHE):
+		bas = 0.0
+		var haut := _poussee_borne
+		for i in 9:   # (précision 0,2 %)
+			var milieu := (bas + haut) * 0.5
+			if _equilibre_possible(milieu, depart):
+				bas = milieu
+			else:
+				haut = milieu
+	# le profil équilibré à cette poussée maximale (gaz à 1), calculé plus finement : départ des calculs suivants
+	if bas > 0.0:
+		_repartir(bas, 1.0, 0.0, 0.0, 0.0, Vector3.ZERO, TOURS_PROFIL, depart)
+		_profil = _niveaux.duplicate()
+		# les deux propulseurs d'une paire symétrique au même niveau (la moyenne d'une solution équilibrée et de son
+		# image dans le miroir est encore équilibrée) : sinon, pendant que les moteurs montent en puissance, l'écart
+		# entre la gauche et la droite ferait tourner le vaisseau en lacet
+		for p in _paires:
+			var m := (_profil[p.x] + _profil[p.y]) * 0.5
+			_profil[p.x] = m
+			_profil[p.y] = m
 	return bas
 
 
-func _equilibre_possible(force: float) -> bool:
-	var e := _repartir(force, force / _poussee_borne, 0.0, 0.0, 0.0)
+func _equilibre_possible(force: float, depart: PackedFloat64Array, tours := TOURS_RECHERCHE) -> bool:
+	var e := _repartir(force, force / _poussee_borne, 0.0, 0.0, 0.0, Vector3.ZERO, tours, depart)
 	var erreur_force := sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) * _echelle_force
 	var erreur_rotation := sqrt(e[3] * e[3] + e[4] * e[4] + e[5] * e[5])
 	return erreur_force < 0.002 * force + 50.0 and erreur_rotation < 0.01
@@ -1241,8 +1389,8 @@ func ordres_stabilisateur(duree_s: float) -> Vector3:
 	var o := Vector3.ZERO
 	for k in 3:
 		var gain := GAIN_STABILISATEUR
-		if couple_max[k] > 0.0 and duree_s > 0.0:
-			gain = minf(gain, 0.5 * inertie[k] / (couple_max[k] * duree_s))
+		if duree_s > 0.0:
+			gain = minf(gain, 0.5 * inertie[k] / (_echelle_rotation[k] * duree_s))
 		o[k] = -omega[k] * gain
 		# Ordre long (temps très accéléré) : le stabilisateur compense aussi le petit déséquilibre des
 		# gros moteurs (sinon, en 14 minutes d'un seul ordre à x100 000, il ferait tourner le vaisseau).

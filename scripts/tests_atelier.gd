@@ -406,9 +406,11 @@ func _tests_vaisseau() -> void:
 	var e_cm: float = (v.couple_max - cm).length() / cm.length()
 	var pv_ancien := float(ancien["poussee_verticale_max"])
 	ok = e_cm < 1e-4 and absf(v.poussee_avant_max - float(ancien["poussee_avant_max"])) < 1.0 \
-		and absf(v.poussee_verticale_max / pv_ancien - 1.0) < 0.02
+		and v.poussee_verticale_max / pv_ancien > 0.98 and v.poussee_verticale_max / pv_ancien < 1.06
+	# (29/11/2026 : le calcul des poussées cherche mieux l'équilibre des gros moteurs : en vol vertical il trouve
+	#  environ 4 % de plus, toujours sans faire tourner le vaisseau ; « avant » était un peu en dessous du vrai maximum)
 	_resultat(ok, "Rotation et poussée maximales comme avant",
-		"Rotation maximale %.0f / %.0f / %.0f N·m (avant %.0f / %.0f / %.0f). Poussée vers l'avant %.0f kN (avant %.0f), en vol vertical %.1f kN (avant %.1f : le centre de gravité recalculé a bougé de 6 mm)." % [
+		"Rotation maximale %.0f / %.0f / %.0f N·m (avant %.0f / %.0f / %.0f). Poussée vers l'avant %.0f kN (avant %.0f), en vol vertical %.1f kN (avant %.1f : le centre de gravité recalculé a bougé de 6 mm ; depuis le 29/11 le calcul trouve un peu plus)." % [
 			v.couple_max.x, v.couple_max.y, v.couple_max.z, cm.x, cm.y, cm.z, v.poussee_avant_max / 1000.0,
 			float(ancien["poussee_avant_max"]) / 1000.0, v.poussee_verticale_max / 1000.0, pv_ancien / 1000.0])
 

@@ -3441,3 +3441,45 @@ func _tests_helios9() -> void:
 		"HELIOS-9 : léger (temps x100)",
 		"Une image à x100 (25 petits pas, 50 ticks) : %.2f ms dans le cloud ; une fois à F6 : %.1f ms." % [ms, ms_f6])
 	_helios_dossier({})
+	_test_helios_rotation_qui_s_arrete()
+
+
+## Bug signalé par Gwenaël le 29/11/2026 : programme du tangage lancé (F6), il décolle, tourne, et le vaisseau
+## tourne sans plus jamais s'arrêter. Les 4 propulseurs du tangage étant pris par le programme, le calcul des
+## poussées équilibrait les gros moteurs en baissant UN seul moteur, ce qui faisait tourner le vaisseau en lacet.
+## Ici, sans le moteur C++ (le programme ne fait que prendre les propulseurs, stick au centre) : gaz à fond 20 s,
+## lacet 1 s, puis le stabilisateur seul pendant 4 s. Sans programme, même essai pour comparer.
+func _test_helios_rotation_qui_s_arrete() -> void:
+	var resultats := []
+	for avec_programme in [false, true]:
+		var v = VaisseauPhysique.new()   # (moteurs avec leur vrai temps de réponse, comme en jeu)
+		if avec_programme:
+			var ids := []
+			for nom in ["nez bas", "nez haut", "queue bas", "queue haut"]:
+				ids.append(String(_propulseur(v, nom)["id"]))
+			v.piloter_par_programme(ids)
+		var pas := 1.0 / 60.0
+		var w_max := 0.0
+		var symetrique := true
+		for i in 60 * 25:
+			var t := i * pas
+			var o := Vector3.ZERO
+			if t >= 20.0 and t < 21.0:
+				o.y = 1.0
+			elif t >= 21.0:
+				o = v.ordres_stabilisateur(pas)
+			v.commander(1.0, o.x, o.y, o.z)
+			v.pas(pas)
+			w_max = maxf(w_max, v.omega.length())
+			if t < 20.0:
+				# gaz seuls : les moteurs de gauche et de droite poussent pareil (pas de lacet)
+				symetrique = symetrique and absf(float(_propulseur(v, "haut gauche")["consigne"]) - float(_propulseur(v, "haut droit")["consigne"])) < 0.01 \
+					and absf(float(_propulseur(v, "bas gauche")["consigne"]) - float(_propulseur(v, "bas droit")["consigne"])) < 0.01
+		resultats.append({"w": v.omega.length(), "w_max": w_max, "poussee": v.poussee_avant_max, "sym": symetrique})
+	var sans: Dictionary = resultats[0]
+	var avec: Dictionary = resultats[1]
+	_resultat(float(avec["w"]) < 0.005 and float(sans["w"]) < 0.005 and float(avec["w_max"]) < 1.5 * float(sans["w_max"]) and avec["sym"] and sans["sym"]
+		and float(avec["poussee"]) > 0.85 * float(sans["poussee"]),
+		"HELIOS-9 : programme du tangage lancé, la rotation s'arrête",
+		"Gaz à fond 20 s, lacet 1 s, stabilisateur 4 s. Avec le programme : rotation finale %.4f rad/s (au plus %.3f), poussée max %.0f kN, gauche = droite : %s. Sans : %.4f rad/s (au plus %.3f), %.0f kN." % [
+		float(avec["w"]), float(avec["w_max"]), float(avec["poussee"]) / 1000.0, avec["sym"], float(sans["w"]), float(sans["w_max"]), float(sans["poussee"]) / 1000.0])
