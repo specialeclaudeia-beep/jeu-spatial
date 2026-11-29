@@ -51,6 +51,13 @@
 > - UPLOAD / RUN / STOP : `upload(fichier, source, false, machine)`, `start(id)`, `stop(id)` sur l'ordinateur de bord
 >   du jeu (`ordinateurs_bord.gd` : `installer`, `relancer`, `arreter_fichier`). Aucun changement dans le C++.
 
+> **Étape G (29/11/2026) — FAIT : mesures** (`hel mesure` dans le cloud, `scenes/mesure_helios9.tscn` sur le PC).
+> - Le jeu coupe les événements : `set_events_kept(false)` juste après `ClassDB.instantiate("Helios9")`
+>   (`ordinateurs_bord.gd`) ; il ne lit que `take_output(id, false, hidden)` et `device_states(id, noms)`.
+> - L'écran HELIOS-9 garde les événements (2e instance, TEST) mais ne convertit que le bilan :
+>   `take_output(id, true, [], ["done"])` (4e argument `event_types` : les autres sont jetés sans être convertis).
+> - Version `hel-engine 0.15.0-cpp` (écrite une seule fois dans `src/version.hpp`).
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.

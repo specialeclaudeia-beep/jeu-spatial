@@ -339,6 +339,9 @@ Référence unique : le programme du système de lumière, https://claude.ai/art
   `scripts/tests_physique.gd`, et l'écran HELIOS-9 de l'étape F : `scenes/tests_helios9.tscn`).
 - Étape F : l'écran HELIOS-9 (`scripts/helios9/ecran_helios9.gd`) utilise `check`, `commands_json`, et une 2e instance
   `Helios9` pour le TEST ; rien n'a changé dans `helios9.cpp`.
+- Étape G : `take_output(id, with_events, hidden_types, event_types)` (le 4e filtre les événements avant de les
+  convertir), `set_events_kept(bool)` / `events_kept()` (le jeu les coupe : ils ne sont pas fabriqués). Mesures :
+  `scenes/mesure_helios9.tscn` (`-- --mesure-helios9`) et `helios9/engine-cpp/build/hel mesure`.
 
 ## Organisation
 | Chemin | Contenu |

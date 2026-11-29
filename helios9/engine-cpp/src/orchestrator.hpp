@@ -170,6 +170,13 @@ public:
         automatique : le programme les commande seul). */
     std::vector<std::string> programDevices(int id) const;
 
+    /** Étape G (29/11/2026) : garder les événements (vrai au départ) ? Les événements (« set », « cycle »,
+        « machine »…) servent à l'éditeur et aux tests ; le jeu ne lit que les lignes (show, erreurs…).
+        Faux : ils ne sont plus fabriqués du tout, pour tous les ordinateurs (ceux qui tournent aussi).
+        Rien d'autre ne change : mêmes lignes, mêmes appareils, même réseau. */
+    void setEventsKept(bool keep);
+    bool eventsKept() const;
+
     /** Si la sortie n'est pas lue, elle est coupée au-delà de ce nombre de lignes (mémoire). */
     static constexpr size_t MAX_PENDING_LINES = 20000;
 
@@ -183,6 +190,7 @@ private:
     int nextId_ = 1;
     int nextMachine_ = 1;
     long long ticks_ = 0;
+    bool keepEvents_ = true;
     Computer* find(int id);
     const Computer* find(int id) const;
     void routeNetwork();

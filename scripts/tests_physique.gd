@@ -3265,7 +3265,7 @@ func _tests_helios9() -> void:
 	# 1. la partie C++ est chargée (même extension « lumiere ») et c'est bien le moteur de l'étape E
 	var dispo := OrdinateursBord.disponible()
 	var version: String = ClassDB.class_call_static("Helios9", "version") if dispo else "absent"
-	_resultat(dispo and version == "hel-engine 0.14.0-cpp" and ClassDB.class_exists("ArbreLumiere"),
+	_resultat(dispo and version == "hel-engine 0.15.0-cpp" and ClassDB.class_exists("ArbreLumiere"),
 		"HELIOS-9 : moteur C++ dans l'extension « lumiere »",
 		"Classe Helios9 : %s, version %s (la lumière est toujours là : %s)." % [dispo, version, ClassDB.class_exists("ArbreLumiere")])
 	if not dispo:

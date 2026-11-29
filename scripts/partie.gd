@@ -12,6 +12,7 @@ const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
 const SCENE_JEU := "res://scenes/jeu.tscn"
 const SCENE_HELIOS9 := "res://scenes/helios9.tscn"   # l'écran de programmation HELIOS-9 (étape F)
+const SCENE_MESURE_HELIOS9 := "res://scenes/mesure_helios9.tscn"   # mesures du moteur HEL-Lang sur ce PC (étape G)
 const FICHIER := "user://partie.cfg"
 const PLAN_PAR_DEFAUT := "res://vaisseaux/chasseur_v27.plan.json"
 const DOSSIERS_PLANS := ["res://vaisseaux/", "user://vaisseaux/"]

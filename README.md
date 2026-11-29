@@ -543,7 +543,7 @@ façon Star Wars (jet de 3 000 m/s), qui suit de vraies lois là où elles exist
 - Extraits à écouter : 22 à 26 (allumage puis coupure, paliers de poussée, aile gauche puis droite, chambre qui
   chauffe, vol vertical).
 
-## HELIOS-9 (les ordinateurs du vaisseau, en cours)
+## HELIOS-9 (les ordinateurs du vaisseau)
 Le dossier `helios9/` contient HELIOS-9, fait par Gwenaël avec Arena IA : le langage HEL-Lang des
 ordinateurs du vaisseau, son moteur en C++ (qui fait foi) et un éditeur web gardé comme modèle. Voir
 `helios9/LISEZMOI.md` ; tests : `npm test` et `npm run test:cpp` dans `helios9/`.
@@ -570,6 +570,12 @@ ligne, terminal, TEST · UPLOAD · RUN · STOP).
 - Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
   Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
 - Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.
+
+**Les mesures (étape G)** : avec 100 ordinateurs, même le pire cas (un calcul sans fin sur chacun) tient en
+environ 5 ms par tick dans le cloud (un tick dure 16,7 ms). Mesurer sur ce PC : ouvrir
+`scenes/mesure_helios9.tscn` puis F6, ou `-- --mesure-helios9 --quitter` en ligne de commande ; le tableau va dans
+`%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\mesures-pc.md`. Choix provisoires : points 51 à 55 de
+`helios9/LISEZMOI.md`.
 
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
@@ -609,6 +615,8 @@ ligne, terminal, TEST · UPLOAD · RUN · STOP).
 - `scripts/helios9/ordinateurs_bord.gd` : HELIOS-9 dans le jeu (l'ordinateur de bord, ses appareils, F6) ;
   `scripts/helios9/ecran_helios9.gd` (+ `style_helios9.gd`, `coloration_hel.gd`, `scenes/helios9.tscn`) : l'écran de
   programmation (accueil, F7) ; `scripts/tests_helios9.gd` : ses tests (`res://scenes/tests_helios9.tscn`) ;
+  `scripts/helios9/mesure_helios9.gd` (+ `scenes/mesure_helios9.tscn`, programmes dans `scripts/helios9/mesures/`) :
+  les mesures du moteur sur ce PC ;
   `scripts/helios9/programmes/` : les programmes d'exemple. Le langage lui-même est en C++ (`helios9/engine-cpp/`,
   classe Godot `Helios9` dans `labo-lumiere/cpp/src/helios9.cpp`).
 - `scripts/tests_physique.gd` : les tests automatiques (F1).

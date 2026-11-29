@@ -29,6 +29,9 @@ func _ready() -> void:
 	if "--mesure" in OS.get_cmdline_user_args():
 		get_tree().change_scene_to_file.call_deferred(Partie.SCENE_JEU)
 		return
+	if "--mesure-helios9" in OS.get_cmdline_user_args():   # étape G de HELIOS-9 : mesures du moteur sur ce PC
+		get_tree().change_scene_to_file.call_deferred(Partie.SCENE_MESURE_HELIOS9)
+		return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	theme = Style.theme()
 	var rng := RandomNumberGenerator.new()

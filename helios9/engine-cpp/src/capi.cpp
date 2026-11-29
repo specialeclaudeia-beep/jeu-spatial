@@ -14,6 +14,7 @@
        défaut, hel_engine_run_ex3 pour en choisir une autre) ;
      - hel_orch_* = le CHEF D'ORCHESTRE des ordinateurs du jeu (exécution continue, plusieurs
        ordinateurs, entrées du jeu à chaque tick). Voir orchestrator.hpp. */
+#include "version.hpp"
 #include "json.hpp"
 #include "interpreter.hpp"
 #include "parser.hpp"
@@ -154,7 +155,7 @@ static std::string checkAndRun(const char* source, const SimContext& ctx, const 
 
 extern "C" {
 
-const char* hel_engine_version(void) { return "hel-engine 0.14.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre ; 0.13 : appareils du jeu, réseau, UPLOAD ; 0.14 : branché dans le jeu, extension « lumiere » (29/11/2026)
+const char* hel_engine_version(void) { return HEL_ENGINE_VERSION; }   // voir src/version.hpp (l'histoire des versions)
 
 /* élargissement fmix32 — graine 32 bits → état 64 bits déterministe */
 static uint64_t seed64(uint32_t s) {

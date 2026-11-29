@@ -159,8 +159,11 @@ test('coloration : un nom composé est colorié d’un seul bloc', () => {
 });
 
 /* ── 6. la version attendue par le pont est celle des sources C++ ── */
-test('version : le pont attend la version écrite dans engine-cpp/src/capi.cpp', () => {
-  const capi = readFileSync(new URL('../engine-cpp/src/capi.cpp', import.meta.url), 'utf8');
-  const m = /hel_engine_version\(void\)\s*\{\s*return\s*"([^"]+)"/.exec(capi);
+test('version : le pont attend la version écrite dans engine-cpp/src/version.hpp', () => {
+  // Étape G : la version est écrite à un seul endroit (version.hpp), et capi.cpp la renvoie.
+  const version = readFileSync(new URL('../engine-cpp/src/version.hpp', import.meta.url), 'utf8');
+  const m = /#define\s+HEL_ENGINE_VERSION\s+"([^"]+)"/.exec(version);
   assert.equal(m?.[1], ENGINE_SOURCE_VERSION);
+  const capi = readFileSync(new URL('../engine-cpp/src/capi.cpp', import.meta.url), 'utf8');
+  assert.match(capi, /hel_engine_version\(void\)\s*\{\s*return\s+HEL_ENGINE_VERSION;/);
 });
