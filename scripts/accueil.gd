@@ -1,8 +1,10 @@
 extends Control
-## Écran d'accueil (PROVISOIRE, réponse de Gwenaël Q1) : trois boutons.
+## Écran d'accueil (PROVISOIRE, réponse de Gwenaël Q1) : quatre boutons.
 ##   - Atelier : ouvre l'atelier avec le dernier vaisseau ;
 ##   - Jouer : lance le jeu tout de suite avec le dernier vaisseau, posé au sol devant le hangar ;
-##   - Charger un vaisseau : liste des plans de vaisseau (ceux du jeu, puis les tiens), ouvert dans l'atelier.
+##   - Charger un vaisseau : liste des plans de vaisseau (ceux du jeu, puis les tiens), ouvert dans l'atelier ;
+##   - HELIOS-9 (étape F) : l'écran de programmation des ordinateurs du vaisseau, à part comme l'atelier. Le
+##     vaisseau est au hangar : on écrit et on essaie (TEST) ; l'installation (UPLOAD) se fait en vol (F7).
 ## « Jouer » passe d'abord par le CONTRÔLE AVANT LE VOL (atelier, étape 5 : scripts/atelier/controle_vol.gd) :
 ## ce qui casserait le jeu est refusé (avec « Ouvrir l'atelier ») ; un avertissement propose « Jouer quand même ».
 ## Rien de lourd ici : ni planète, ni lumière, ni son. Le fond étoilé est dessiné en 2D.
@@ -75,6 +77,9 @@ func _creer_interface() -> void:
 	var charger := _gros_bouton("CHARGER UN VAISSEAU", "Choisir un autre plan de vaisseau")
 	charger.pressed.connect(montrer_plans)
 	centre.add_child(charger)
+	var helios := _gros_bouton("HELIOS-9 · PROGRAMMES", "Écrire et tester les programmes des ordinateurs du vaisseau (en vol : F7)")
+	helios.pressed.connect(ouvrir_helios9)
+	centre.add_child(helios)
 	texte_vaisseau = Style.label("", 14, Style.TEXTE_DOUX)
 	texte_vaisseau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	centre.add_child(texte_vaisseau)
@@ -168,6 +173,12 @@ func ouvrir_plan(i: int) -> void:
 func ouvrir_atelier() -> void:
 	fermer_fenetre_controle()
 	_changer("Ouverture de l'atelier…", func(): Partie.aller_atelier(get_tree()))
+
+
+## HELIOS-9 : l'écran de programmation, le vaisseau choisi au hangar (étape F).
+func ouvrir_helios9() -> void:
+	fermer_fenetre_controle()
+	_changer("Ouverture de HELIOS-9…", func(): Partie.aller_helios9(get_tree()))
 
 
 ## « Jouer » : le contrôle avant le vol, puis le jeu (forcer : malgré un avertissement).

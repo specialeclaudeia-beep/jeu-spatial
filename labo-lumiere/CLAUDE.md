@@ -336,7 +336,9 @@ Référence unique : le programme du système de lumière, https://claude.ai/art
   traduit en types Godot. Le jeu s'en sert dans `scripts/helios9/ordinateurs_bord.gd` ; le labo ne s'en sert pas.
   `device_states(id, noms)` et `take_output(id, false, types_cachés)` sont les appels légers de chaque tick.
 - Tests : ceux du moteur (`cd helios9/engine-cpp && make test`) et ceux du jeu (`_tests_helios9` dans
-  `scripts/tests_physique.gd`).
+  `scripts/tests_physique.gd`, et l'écran HELIOS-9 de l'étape F : `scenes/tests_helios9.tscn`).
+- Étape F : l'écran HELIOS-9 (`scripts/helios9/ecran_helios9.gd`) utilise `check`, `commands_json`, et une 2e instance
+  `Helios9` pour le TEST ; rien n'a changé dans `helios9.cpp`.
 
 ## Organisation
 | Chemin | Contenu |

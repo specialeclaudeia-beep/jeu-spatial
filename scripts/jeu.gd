@@ -11,6 +11,7 @@ const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const EcranTouches = preload("res://scripts/ecran_touches.gd")
+const EcranHelios9 = preload("res://scripts/helios9/ecran_helios9.gd")
 const LumiereJeu = preload("res://scripts/lumiere_jeu.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
@@ -105,6 +106,8 @@ var aide_visible := true
 var ordres := Vector3.ZERO           # tangage, lacet, roulis demandés (-1..1)
 var commandes                        # touches du clavier et de la manette (modifiables, sauvegardées)
 var ecran_touches: Control = null    # écran de configuration, quand il est ouvert
+var ecran_helios: Control = null     # écran de programmation HELIOS-9 (F7, étape F), quand il est ouvert
+var nom_vaisseau := ""               # le nom du plan (pour l'écran HELIOS-9)
 var image_fermeture := -1
 var tete := Vector2.ZERO             # x = tête levée / baissée, y = tête tournée à gauche / à droite (radians)
 var vue_interieure := true           # true = cockpit, false = vue extérieure (3e personne)
@@ -296,6 +299,7 @@ func _ready() -> void:
 		else:
 			push_warning("Plan « %s » illisible : chasseur de départ. %s" % [chemin_plan, "; ".join(autre.erreurs)])
 	vaisseau = VaisseauPhysique.new(plan)
+	nom_vaisseau = String(plan.donnees.get("nom", ""))
 	# lancé depuis l'atelier ou l'accueil : devant le hangar ; lancé tout seul (ou --mesure) : en orbite
 	if Partie.depart() == Partie.DEPART_HANGAR and _mesure.is_empty():
 		depart = Partie.DEPART_HANGAR
@@ -778,7 +782,7 @@ func _ecrire_aide() -> void:
 		+ "Einstein : %s toile de l'espace (courbure)   %s saut d'essai vers le trou noir Gaia BH1   %s trou de ver vers Alpha du Centaure\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
 		+ "Dans le cockpit, on peut aussi cliquer sur les boutons et les interrupteurs\n"
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
-		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord (le stick gauche est leur joystick)\n" % c.resume("helios9")
+		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord (le stick gauche est leur joystick)   %s : écran de programmation HELIOS-9\n" % [c.resume("helios9"), c.resume("helios9_ecran")]
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
@@ -811,11 +815,15 @@ func _paire(a: String, b: String) -> String:
 ## Appuis simples (boutons, touches). On interroge Godot à chaque image : ça marche pareil
 ## pour une touche, un bouton de manette ou même un stick si le joueur en choisit un.
 func _lire_boutons() -> void:
-	if ecran_touches != null or Engine.get_process_frames() == image_fermeture or (droide != null and droide.ecrit):
+	if _ecran_ouvert() or Engine.get_process_frames() == image_fermeture or (droide != null and droide.ecrit):
 		clics.clear()
 		return
 	if _appui("ecran_touches"):
 		_ouvrir_ecran_touches()
+		clics.clear()
+		return
+	if _appui("helios9_ecran") and helios != null:
+		ouvrir_ecran_helios()
 		clics.clear()
 		return
 	if _appui("temps_x1"): acc_temps = ACCELERATIONS_TEMPS[0]
@@ -914,7 +922,7 @@ func _appui(action: String) -> bool:
 
 ## Clic gauche en vue cockpit : on cherche la commande visée (bouton, interrupteur, poignée).
 func _unhandled_input(e: InputEvent) -> void:
-	if not vue_interieure or ecran_touches != null:
+	if not vue_interieure or _ecran_ouvert():
 		return
 	if e is InputEventMouseButton and e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var pos := (e as InputEventMouseButton).position
@@ -937,9 +945,39 @@ func _fermer_ecran_touches() -> void:
 	_ecrire_aide()
 
 
+## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le vol est figé, le clavier lui appartient.
+func _ecran_ouvert() -> bool:
+	return ecran_touches != null or ecran_helios != null
+
+
+## HELIOS-9 (étape F) : l'écran de programmation, posé par-dessus le vol, avec le VRAI ordinateur de bord (le
+## même que F6). Le vol est figé pendant qu'on écrit ; l'image 3D n'est plus calculée (l'écran la cache toute).
+func ouvrir_ecran_helios() -> void:
+	if ecran_helios != null or helios == null:
+		return
+	ecran_helios = EcranHelios9.new()
+	ecran_helios.bord = helios
+	ecran_helios.en_vol = true
+	ecran_helios.nom_vaisseau = nom_vaisseau
+	ecran_helios.ferme.connect(fermer_ecran_helios)
+	couche_hud.add_child(ecran_helios)
+	get_viewport().disable_3d = true
+
+
+func fermer_ecran_helios() -> void:
+	if ecran_helios == null:
+		return
+	ecran_helios.queue_free()
+	ecran_helios = null
+	get_viewport().disable_3d = false
+	image_fermeture = Engine.get_process_frames()   # pour ne pas rouvrir l'écran avec le même appui (F7)
+	helios.appliquer(vaisseau)   # propulseurs pris ou rendus tout de suite (UPLOAD, RUN, STOP faits dans l'écran)
+	_ecrire_aide()
+
+
 ## Tourner la tête dans le cockpit (stick droit). Stick lâché : la tête revient doucement droit devant.
 func _bouger_tete(delta: float) -> void:
-	if ecran_touches != null or (droide != null and droide.ecrit):
+	if _ecran_ouvert() or (droide != null and droide.ecrit):
 		return
 	if Input.is_action_just_pressed("regard_centre"):
 		tete = Vector2.ZERO
@@ -1015,7 +1053,7 @@ func _lire_ordres(delta: float) -> void:
 # SIMULATION
 # =====================================================================
 func _physics_process(delta: float) -> void:
-	if en_pause or vaisseau.ecrase or ecran_touches != null:
+	if en_pause or vaisseau.ecrase or _ecran_ouvert():
 		return
 	# Einstein A3 : plus près d'un autre système d'étoile ? On passe dans son repère.
 	if reperes.verifier(vaisseau) and autopilote_actif:
@@ -1209,10 +1247,13 @@ func _regler_resolution(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_mesurer(delta)
-	_regler_resolution(delta)
+	if ecran_helios == null:
+		_regler_resolution(delta)
 	_lire_boutons()
 	if son != null:
-		son.regler(en_pause or ecran_touches != null, acc_effectif, vue_interieure)
+		son.regler(en_pause or _ecran_ouvert(), acc_effectif, vue_interieure)
+	if ecran_helios != null:
+		return   # l'écran HELIOS-9 cache tout et le vol est figé : rien à recalculer derrière (PC modeste)
 	# (près de la lune, les axes de la physique tournent avec elle : on dessine dans ceux de la maison)
 	pilote.basis = reperes.base_affichage() * Basis(vaisseau.orientation)
 	_suivre_g(delta)

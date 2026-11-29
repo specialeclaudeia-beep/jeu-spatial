@@ -7,7 +7,8 @@ ici tel quel le 29/11 (étape A), puis corrigé.
 
 Godot n'importe pas ce dossier (fichier `.gdignore`). Depuis l'étape E, le moteur C++ (`engine-cpp/src/`)
 est compilé dans l'extension C++ « lumiere » du jeu, et le jeu fait tourner les programmes (touche F6).
-L'éditeur deviendra un écran Godot à part, comme l'atelier (étape F).
+Depuis l'étape F, l'éditeur est un écran Godot à part, comme l'atelier (bouton HELIOS-9 de l'accueil, ou
+F7 en vol), avec la disposition et les couleurs de l'éditeur web d'Arena.
 
 ## Les règles (Gwenaël, 29/11)
 - **Le moteur C++ (`engine-cpp/`) est la seule source de vérité** du langage. `js/lang/hel.js` est
@@ -127,6 +128,44 @@ Les quelques différences voulues avec l'ancienne vérification JS sont listées
 - Mesure (dans le cloud) : en marche, l'ordinateur de bord coûte environ 0,02 ms par image à x100
   (50 ticks) ; une seule fois au F6, le calcul des poussées refait sa répartition (environ 7 ms).
 
+## Ce que l'étape F a changé (29/11) : l'écran HELIOS-9 dans Godot
+- **Un écran à part, comme l'atelier** (`scenes/helios9.tscn`, `scripts/helios9/ecran_helios9.gd`), avec la
+  MÊME disposition et les MÊMES couleurs que l'éditeur web d'Arena (`css/`, `index.html`) : barre du haut
+  (HELIOS-9, TEST · UPLOAD · RUN · STOP · ADD NEW FILE, liaison, heure, FERMER), colonne de gauche
+  (l'ordinateur choisi, ses composants, les commandes HEL-Lang, les fichiers), au centre les onglets,
+  l'éditeur (numéros de ligne, coloration) et le terminal, en bas la barre d'état. Les couleurs ont le nom de
+  leur variable CSS d'Arena (`scripts/helios9/style_helios9.gd`), les icônes sont les dessins SVG d'Arena.
+- **Deux façons de l'ouvrir** :
+  - **À l'accueil, bouton « HELIOS-9 · PROGRAMMES »** : le vaisseau choisi est au hangar, son ordinateur de
+    bord est hors ligne. On écrit et on essaie (TEST) ; UPLOAD est refusé par le moteur (« hors ligne »).
+  - **En vol, touche F7** (réglable avec F2) : l'écran se pose par-dessus le vol, qui est figé pendant qu'on
+    écrit (comme l'écran des commandes F2 ; l'image 3D n'est plus calculée). UPLOAD, RUN et STOP agissent sur
+    le VRAI ordinateur de bord, le même que F6. Échap ou F7 : retour au vol.
+- **L'éditeur** : la coloration lit ses mots dans la table des commandes du moteur C++ (`commands_json`) et
+  les noms d'appareils dans le vaisseau ; « nez bas » est coloré d'un seul bloc. Pendant qu'on écrit, le
+  moteur C++ vérifie le programme (0,35 s après la dernière touche) : la ligne fausse est en rouge, son
+  numéro aussi, et le message est dans la barre d'état (et en infobulle). Ctrl+S enregistre, Ctrl+Entrée
+  lance le TEST, Ctrl+/ commente. Un clic sur une commande de la colonne de gauche insère son exemple ; un
+  clic sur un composant écrit son nom.
+- **TEST** : un moteur à part (jamais le vrai ordinateur), les appareils de l'ordinateur de bord, en temps
+  réel (60 ticks par seconde), 600 ticks au plus (la durée du TEST du moteur, 10 s). Le stick gauche de la
+  manette est son joystick. Les lignes qui se répètent d'un tick à l'autre sont regroupées
+  (« … même chose au tick suivant, ×N »). Mêmes phrases que le TEST d'Arena.
+- **UPLOAD** installe la version de l'éditeur (enregistrée d'abord) : version +1, elle démarre au retour au
+  vol. **RUN** relance depuis le début la version déjà installée. **STOP** arrête le TEST, ou le programme
+  installé du fichier ouvert (ses propulseurs reviennent au calcul automatique).
+- **Le terminal** montre tout ce que les programmes écrivent, y compris les lignes « machine » et grises que
+  le petit cadre du jeu cache (point 43) ; en rouvrant l'écran, les dernières lignes écrites en vol.
+- **L'explorateur** : créer (ADD NEW FILE), ouvrir, renommer, supprimer les `.program` du dossier des
+  programmes ; un badge `v2` dit la version installée. Les onglets ouverts reviennent quand on rouvre
+  l'écran (pendant la même partie).
+- **Correctif de l'étape E** : STOP ne rendait pas les propulseurs d'un programme déjà FINI (comme
+  « start nez bas » seul) : le moteur n'arrête que ce qui tourne. Le jeu les rend maintenant dans tous les cas
+  (c'est ce que dit le point 37).
+- Aucun changement dans le moteur C++ (toujours `hel-engine 0.14.0-cpp`).
+- Tests : `scenes/tests_helios9.tscn` (36 tests : l'écran, la coloration, l'ordinateur de bord, l'accueil et
+  F7 dans le vrai jeu). Captures : `outils/captures_helios9_etapeF.gd`.
+
 ## Lancer les tests
 Dans ce dossier :
 
@@ -214,7 +253,10 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     UPLOAD d'un programme partagé n'est pas visée ensuite (comme dans l'outil d'Arena).
 30. **Hors ligne** = « joignable ou non par le réseau » (le jeu décide : câble coupé, machine éteinte…).
     L'électricité (atelier, étape 9) est en pause : rien n'est relié à la batterie pour l'instant.
-31. **Garder les versions installées dans la sauvegarde de partie** : pas encore fait (étape F, avec l'écran).
+31. **Garder les versions installées dans la sauvegarde de partie** : toujours pas fait. Le jeu n'a pas encore de
+    sauvegarde de partie (il ne garde que le dernier vaisseau ouvert), et reprendre une version demande un ajout
+    dans le moteur C++. Aujourd'hui : à chaque partie, l'ordinateur de bord repart vide (première installation =
+    v1).
 
 Étape E (branchement dans le jeu) : choix provisoires, faits pour que l'essai marche, à confirmer ou changer.
 32. **Le joystick** = le stick gauche du jeu (les commandes de tangage et de roulis : manette ou flèches
@@ -239,10 +281,27 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 41. **Touches** = les lettres et les chiffres tenus au clavier (pas encore les boutons de la manette).
 42. **Stick au centre** : `y% power` met la puissance à 0 (le propulseur reste allumé mais ne pousse plus).
 43. **Affichage du jeu** : les lignes « machine » et grises de chaque tick ne sont pas montrées (trop
-    nombreuses) ; l'écran HELIOS-9 (étape F) les montrera.
+    nombreuses) ; l'écran HELIOS-9 (étape F) les montre.
+
+Étape F (l'écran HELIOS-9) : choix provisoires, à confirmer ou changer.
+44. **Ouvrir l'écran** : F7 en vol (le vol est FIGÉ pendant qu'on écrit, comme avec F2 : un programme installé
+    ne tourne qu'au retour au vol) ; bouton « HELIOS-9 · PROGRAMMES » à l'accueil (vaisseau au hangar,
+    ordinateur hors ligne).
+45. **Joystick du TEST** = le stick gauche de la manette seulement : le clavier sert à écrire, ses flèches
+    déplacent le curseur. Pas de touches tenues pendant un TEST, pour la même raison.
+46. **RUN** (pas dans l'interface d'Arena, prévu au programme) relance la version installée depuis le début,
+    sans nouvelle version. **STOP** dans l'écran = le fichier ouvert seulement (F6 en vol arrête tout).
+47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Un seul calculateur dans la liste
+    (l'ordinateur de bord), et tous les fichiers sont « locaux » à lui (pas de dossiers ni de fichiers
+    partagés : il n'y a qu'un ordinateur).
+48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas).
+    **Supprimer** un fichier : son programme installé continue (STOP pour l'arrêter).
+49. **Terminal** : 1500 lignes au plus ; le journal de l'ordinateur de bord garde ses 400 à 500 dernières lignes.
+50. **Polices** : celles qu'Arena demande sous Windows (Segoe UI, Cascadia Mono), sinon les plus proches. Les
+    commentaires ne sont pas en italique (la coloration de Godot change la couleur, pas la police).
 
 ## La suite (programme A à G)
 B (fait) : la vérification en C++ et une seule table des commandes ; C (fait) : l'exécution continue
 (60 ticks/s) et un chef d'orchestre ; D (fait) : les appareils du jeu, le réseau, UPLOAD ; E (fait) : branchement dans le jeu ;
-F : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
+F (fait) : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
 `docs/ARCHITECTURE.md`, `PARITY-AUDIT-2026-11-28.md`, `README.md`) sont gardés, avec une note en tête.

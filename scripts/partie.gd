@@ -11,6 +11,7 @@ extends RefCounted
 const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
 const SCENE_JEU := "res://scenes/jeu.tscn"
+const SCENE_HELIOS9 := "res://scenes/helios9.tscn"   # l'écran de programmation HELIOS-9 (étape F)
 const FICHIER := "user://partie.cfg"
 const PLAN_PAR_DEFAUT := "res://vaisseaux/chasseur_v27.plan.json"
 const DOSSIERS_PLANS := ["res://vaisseaux/", "user://vaisseaux/"]
@@ -72,6 +73,11 @@ static func aller_atelier(arbre: SceneTree) -> void:
 
 static func aller_accueil(arbre: SceneTree) -> void:
 	arbre.change_scene_to_file(SCENE_ACCUEIL)
+
+
+## L'écran HELIOS-9 depuis l'accueil : le vaisseau choisi est au hangar (son ordinateur de bord hors ligne).
+static func aller_helios9(arbre: SceneTree) -> void:
+	arbre.change_scene_to_file(SCENE_HELIOS9)
 
 
 ## Les plans de vaisseau qu'on peut ouvrir : [{chemin, nom, pieces}] (ceux du jeu, puis les tiens).

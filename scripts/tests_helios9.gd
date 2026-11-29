@@ -1,0 +1,693 @@
+extends Node
+## Tests de HELIOS-9, étape F (29/11/2026) : l'ÉCRAN DE PROGRAMMATION dans Godot (scripts/helios9/ecran_helios9.gd),
+## sa coloration (scripts/helios9/coloration_hel.gd), son apparence reprise d'Arena (scripts/helios9/style_helios9.gd)
+## et ce que l'ordinateur de bord (scripts/helios9/ordinateurs_bord.gd) a gagné pour lui : un fichier à la fois
+## (UPLOAD, RUN, STOP), le journal de tout ce que les programmes écrivent, et le correctif du STOP d'un programme
+## déjà fini. Le langage lui-même est testé dans le moteur C++ (helios9/engine-cpp, « make test ») et le
+## branchement du jeu (F6) dans scripts/tests_physique.gd.
+## Ligne de commande :
+##   Godot_console.exe --headless --path . res://scenes/tests_helios9.tscn
+## Tout ce que les tests écrivent va dans user://tests_helios9_ecran/ (pas avec les programmes du joueur).
+
+const Style = preload("res://scripts/helios9/style_helios9.gd")
+const Coloration = preload("res://scripts/helios9/coloration_hel.gd")
+const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
+const EcranHelios9 = preload("res://scripts/helios9/ecran_helios9.gd")
+const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
+const Plan = preload("res://scripts/atelier/plan.gd")
+const Partie = preload("res://scripts/partie.gd")
+const DOSSIER := "user://tests_helios9_ecran"
+
+var reussis := 0
+var rates := 0
+var _erreurs_avant := 0
+
+
+func _ready() -> void:
+	get_tree().root.size = Vector2i(1280, 720)   # la fenêtre du jeu (sans écran, Godot en ouvre une de 64 px)
+	if not OrdinateursBord.disponible():
+		_resultat(false, "Moteur HEL-Lang", "La classe Helios9 (C++, extension « lumiere ») n'est pas chargée : rien ne peut être testé.")
+		_fin()
+		return
+	var etat_avant = Engine.get_meta(EcranHelios9.CLE_ETAT) if Engine.has_meta(EcranHelios9.CLE_ETAT) else null
+	_tests_ordinateur_de_bord()
+	_tests_coloration()
+	await _tests_ecran_au_hangar()
+	await _tests_ecran_test()
+	await _tests_ecran_fichiers()
+	await _tests_ecran_en_vol()
+	await _tests_accueil_et_jeu()
+	if etat_avant != null:
+		Engine.set_meta(EcranHelios9.CLE_ETAT, etat_avant)
+	elif Engine.has_meta(EcranHelios9.CLE_ETAT):
+		Engine.remove_meta(EcranHelios9.CLE_ETAT)
+	_vider(DOSSIER)
+	_fin()
+
+
+func _fin() -> void:
+	print("=== HELIOS-9 (écran) : %d / %d réussis ===" % [reussis, reussis + rates])
+	get_tree().quit(0 if rates == 0 else 1)
+
+
+func _resultat(ok: bool, nom: String, detail: String) -> void:
+	if ok:
+		reussis += 1
+		print("[OK] %s : %s" % [nom, detail])
+	else:
+		rates += 1
+		print("[ÉCHEC] %s : %s" % [nom, detail])
+
+
+static func _vider(chemin: String) -> void:
+	if DirAccess.dir_exists_absolute(chemin):
+		for f in DirAccess.get_files_at(chemin):
+			DirAccess.remove_absolute(chemin.path_join(f))
+	else:
+		DirAccess.make_dir_recursive_absolute(chemin)
+
+
+static func _ecrire_fichier(nom: String, texte: String) -> void:
+	var w := FileAccess.open(DOSSIER.path_join(nom), FileAccess.WRITE)
+	w.store_string(texte)
+	w.close()
+
+
+func _attendre(images: int) -> void:
+	for i in images:
+		await get_tree().process_frame
+
+
+static func _bord(vol: bool) -> Array:
+	var v = VaisseauPhysique.new()
+	var h = OrdinateursBord.new(v, vol)
+	h.dossier = DOSSIER
+	return [v, h]
+
+
+## Un écran HELIOS-9 sur l'ordinateur de bord donné, dans l'arbre (comme le jeu le fait avec F7).
+func _ecran(h, vol: bool):
+	var e: Control = EcranHelios9.new()
+	e.bord = h
+	e.en_vol = vol
+	e.nom_vaisseau = "Essai"
+	add_child(e)
+	return e
+
+
+static func _texte_terminal(e) -> String:
+	return String(e.terminal.get_parsed_text())
+
+
+static func _propulseur(v, nom: String) -> Dictionary:
+	for t in v.moteurs + v.rcs:
+		if String(t["nom"]) == nom:
+			return t
+	return {}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 1. L'ORDINATEUR DE BORD : un fichier à la fois, journal, STOP d'un programme fini
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ordinateur_de_bord() -> void:
+	_vider(DOSSIER)
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+
+	# UPLOAD d'un seul fichier : version 1 puis 2, le compte rendu du moteur va dans le journal
+	var r1: Dictionary = h.installer("un.program", "always repeat\n    ask y\n")
+	var r2: Dictionary = h.installer("un.program", "always repeat\n    ask x\n")
+	var p: Dictionary = h.programme("un.program")
+	var types := {}
+	for l in h.journal:
+		types[String(l["type"])] = true
+	_resultat(bool(r1["ok"]) and int(r1["version"]) == 1 and bool(r2["ok"]) and int(r2["version"]) == 2
+		and int(p.get("version", 0)) == 2 and h.programmes.size() == 1 and h.statut("un.program") == "en marche"
+		and h.journal.size() > 0 and String(h.journal[0]["fichier"]) == "un.program",
+		"Ordinateur de bord : UPLOAD d'un fichier",
+		"v%d puis v%d (le même fichier remplacé, %d programme), statut « %s », %d lignes au journal (types %s)." % [
+		int(r1["version"]), int(r2["version"]), h.programmes.size(), h.statut("un.program"), h.journal.size(), ", ".join(PackedStringArray(types.keys()))])
+
+	# le journal garde AUSSI les lignes « machine » (le petit cadre du jeu les cache, l'écran les montre)
+	var n0: int = h.journal_total
+	h.installer("bavard.program", "always repeat\n    start nez bas\n")
+	for i in 3:
+		h.avancer(1.0 / 60.0, v)
+	var nouvelles: Array = h.journal_depuis(n0)
+	var machine := 0
+	for l in nouvelles:
+		if String(l["type"]) == "machine":
+			machine += 1
+	var cadre_sans_machine := true
+	for l in h.ecran:
+		if l.contains("NEZ BAS") and l.contains("START"):
+			cadre_sans_machine = false
+	_resultat(machine >= 1 and h.journal_depuis(h.journal_total).is_empty() and cadre_sans_machine,
+		"Ordinateur de bord : le journal de l'écran HELIOS-9",
+		"%d nouvelles lignes depuis la n° %d, dont %d « machine » (cachées du petit cadre du jeu : %s) ; rien de nouveau ensuite." % [
+		nouvelles.size(), n0, machine, cadre_sans_machine])
+
+	# le journal ne grossit pas sans fin
+	for i in OrdinateursBord.JOURNAL_MAX + 50:
+		h._ecrire("out", "ligne %d" % i)
+	var cinq: Array = h.journal_depuis(h.journal_total - 5)
+	_resultat(h.journal.size() >= OrdinateursBord.JOURNAL_MAX and h.journal.size() <= OrdinateursBord.JOURNAL_MAX + 100
+		and String(h.journal[-1]["text"]) == "ligne %d" % (OrdinateursBord.JOURNAL_MAX + 49)
+		and cinq.size() == 5 and String(cinq[0]["text"]) == "ligne %d" % (OrdinateursBord.JOURNAL_MAX + 45),
+		"Ordinateur de bord : journal borné",
+		"%d lignes gardées (entre %d et %d : les plus anciennes partent par paquets de 100), %d écrites en tout ; les 5 dernières relues." % [
+		h.journal.size(), OrdinateursBord.JOURNAL_MAX, OrdinateursBord.JOURNAL_MAX + 100, h.journal_total])
+
+	# CORRECTIF : un programme FINI (« start central » puis rien) gardait son propulseur pour toujours après STOP
+	_vider(DOSSIER)
+	vh = _bord(true)
+	v = vh[0]
+	h = vh[1]
+	h.installer("fini.program", "start nez bas\n")
+	for i in 5:
+		h.avancer(1.0 / 60.0, v)
+	h.appliquer(v)
+	var avant_statut: String = h.statut("fini.program")
+	var pris_avant := bool(_propulseur(v, "nez bas").get("programme", false))
+	var actif_avant: bool = h.actif()
+	var txt: String = h.arreter_fichier("fini.program")
+	h.appliquer(v)
+	var pris_apres := bool(_propulseur(v, "nez bas").get("programme", false))
+	_resultat(avant_statut == "fini" and pris_avant and actif_avant and not pris_apres and not h.actif()
+		and h.statut("fini.program") == "arrêté" and txt.contains("arrêté"),
+		"Correctif : STOP d'un programme déjà fini",
+		"« start nez bas » : %s, nez bas pris par le programme %s → STOP : « %s » ; nez bas rendu au calcul automatique : %s." % [
+		avant_statut, pris_avant, txt, not pris_apres])
+
+	# RUN : relance la version installée depuis le début ; refusé si rien n'est installé ou si ça tourne déjà
+	var run_ok: Dictionary = h.relancer("fini.program")
+	for i in 2:
+		h.avancer(1.0 / 60.0, v)
+	h.appliquer(v)
+	var repris := bool(_propulseur(v, "nez bas").get("programme", false))
+	var run_rien: Dictionary = h.relancer("absent.program")
+	h.installer("boucle.program", "always repeat\n    ask y\n")
+	var run_deja: Dictionary = h.relancer("boucle.program")
+	_resultat(bool(run_ok["ok"]) and int(h.programme("fini.program")["version"]) == 1 and repris
+		and not bool(run_rien["ok"]) and String(run_rien["text"]).contains("UPLOAD d'abord")
+		and not bool(run_deja["ok"]) and String(run_deja["text"]).contains("tourne déjà"),
+		"Ordinateur de bord : RUN",
+		"« %s » (toujours v%d, nez bas repris : %s) ; rien d'installé : « %s » ; déjà en marche : « %s »." % [
+		run_ok["text"], int(h.programme("fini.program")["version"]), repris, run_rien["text"], run_deja["text"]])
+
+	# au hangar (écran ouvert depuis l'accueil) : l'ordinateur est hors ligne, le MOTEUR refuse l'UPLOAD
+	_vider(DOSSIER)
+	vh = _bord(false)
+	h = vh[1]
+	var r: Dictionary = h.installer("un.program", "always repeat\n    ask y\n")
+	var refus := ""
+	for l in r["lines"]:
+		refus += String(l["text"]) + " "
+	var run_h: Dictionary = h.relancer("un.program")
+	_resultat(not bool(r["ok"]) and refus.contains("hors ligne") and h.programmes.is_empty() and not bool(run_h["ok"]),
+		"Au hangar : UPLOAD refusé par le moteur",
+		"%s" % refus.strip_edges().left(200))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 2. LA COLORATION (mots lus dans la table du moteur C++, couleurs d'Arena)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+static func _couleur_en(spans: Dictionary, col: int) -> Color:
+	var meilleur := -1
+	for k in spans:
+		if int(k) <= col and int(k) > meilleur:
+			meilleur = int(k)
+	return spans[meilleur]["color"] if meilleur >= 0 else Style.TEXT
+
+
+func _tests_coloration() -> void:
+	var vh := _bord(true)
+	var h = vh[1]
+	var table: Dictionary = JSON.parse_string(String(h.moteur.commands_json()))
+	var c := Coloration.new()
+	c.preparer(table, h.noms_appareils())
+	var n_commandes: int = (table.get("commands", []) as Array).size()
+
+	# les mots viennent de la table du moteur (aucune liste écrite à la main)
+	var tous_les_mots := true
+	for cmd in table["commands"]:
+		for m in cmd.get("words", []):
+			if not c.mots_commande.has(String(m)):
+				tous_les_mots = false
+	_resultat(n_commandes > 20 and tous_les_mots and c.debuts.has("if") and c.debuts.has("always") and c.mots_calcul.has("btwn")
+		and c.sondes.has("temp") and c.appareils.size() == h.appareils.size(),
+		"Coloration : la table du moteur C++",
+		"%d commandes, %d mots, %d débuts de commande, %d mots de calcul, %d sondes, %d appareils du vaisseau." % [
+		n_commandes, c.mots_commande.size(), c.debuts.size(), c.mots_calcul.size(), c.sondes.size(), c.appareils.size()])
+
+	# une ligne type d'Arena
+	var l1 := "always repeat frequency(120)"
+	var s1 := c.colorer(l1)
+	_resultat(_couleur_en(s1, 0) == Style.TOK_KW and _couleur_en(s1, 7) == Style.TOK_KW and _couleur_en(s1, 14) == Style.TOK_FN
+		and _couleur_en(s1, 23) == Style.TOK_OP and _couleur_en(s1, 24) == Style.TOK_NUM,
+		"Coloration : mots, fonctions, nombres",
+		"« %s » : always %s, frequency %s, ( %s, 120 %s (couleurs d'Arena : #38D66B, #7DE3A5, #8FA79B, #E8F2EC)." % [l1,
+		_couleur_en(s1, 0).to_html(false), _couleur_en(s1, 14).to_html(false), _couleur_en(s1, 23).to_html(false), _couleur_en(s1, 24).to_html(false)])
+
+	# un nom d'appareil composé d'un seul bloc ; pas dans un commentaire ni dans une chaîne ; y' variable
+	var l2 := "    y% power nez bas (y')   # nez bas"
+	var s2 := c.colorer(l2)
+	var l3 := "send \"nez bas\""
+	var s3 := c.colorer(l3)
+	var l4 := "send \"pas fermée"
+	var s4 := c.colorer(l4)
+	_resultat(_couleur_en(s2, 13) == Style.TOK_MACHINE and _couleur_en(s2, 17) == Style.TOK_MACHINE and _couleur_en(s2, 22) == Style.TOK_VAR
+		and _couleur_en(s2, 32) == Style.TOK_COM and _couleur_en(s3, 7) == Style.TOK_STR and _couleur_en(s4, 6) == Style.TOK_STR_ERR
+		and _couleur_en(s2, 4) == Style.TOK_VAR,
+		"Coloration : appareils, variables, commentaires, chaînes",
+		"« nez bas » d'un bloc %s, y' %s, commentaire %s, chaîne %s, chaîne pas fermée %s." % [
+		_couleur_en(s2, 17).to_html(false), _couleur_en(s2, 22).to_html(false), _couleur_en(s2, 32).to_html(false),
+		_couleur_en(s3, 7).to_html(false), _couleur_en(s4, 6).to_html(false)])
+
+	# coût : une ligne longue, 1000 fois (l'éditeur recolore les lignes visibles quand on tape)
+	var longue := "if temp > 650 and pressure btwn 10 and 20 then start nez bas # " + "x".repeat(60)
+	var t0 := Time.get_ticks_usec()
+	for i in 1000:
+		c.colorer(longue)
+	var us := (Time.get_ticks_usec() - t0) / 1000.0
+	# (Godot ne recolore que les lignes changées ou qui apparaissent : ~30 lignes visibles à l'ouverture d'un fichier)
+	_resultat(us < 250.0, "Coloration : rapide", "%.1f µs par ligne de %d caractères, soit %.1f ms pour recolorer 30 lignes visibles (seulement à l'ouverture ou en faisant défiler)." % [us, longue.length(), us * 30.0 / 1000.0])
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 3. L'ÉCRAN AU HANGAR (ouvert depuis l'accueil) : disposition d'Arena, éditeur, vérification en direct
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ecran_au_hangar() -> void:
+	_vider(DOSSIER)
+	if Engine.has_meta(EcranHelios9.CLE_ETAT):
+		Engine.remove_meta(EcranHelios9.CLE_ETAT)
+	var vh := _bord(false)
+	var h = vh[1]
+	var e = _ecran(h, false)
+	await _attendre(3)
+	# le premier passage met le programme d'exemple dans le dossier, et il s'ouvre dans un onglet
+	var exemple := FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program"))
+	_resultat(e.fichiers() == PackedStringArray(["tangage.program"]) and e.actif == "tangage.program" and e.ouverts.size() == 1
+		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.14.0-cpp",
+		"Écran : ouvert au hangar",
+		"fichiers %s, onglet « %s », texte de l'exemple : %s, moteur %s." % [e.fichiers(), e.actif, e.editeur.text == exemple, e.version_moteur])
+
+	# la disposition d'Arena (base.css) : barre du haut 52, colonne de gauche 304, onglets 38, terminal 208, barre d'état 26
+	var taille := get_viewport().get_visible_rect().size
+	var haut: Control = e.bouton_test.get_parent().get_parent().get_parent().get_parent()
+	var gauche: Control = e.arbre_fichiers
+	while gauche != null and not (gauche.get_parent() is HBoxContainer and gauche.get_parent().get_child(0) == gauche):
+		gauche = gauche.get_parent()
+	var etat: Control = e.sb_ordi.get_parent().get_parent()
+	_resultat(absf(haut.size.y - Style.TOPBAR_H) < 0.5 and gauche != null and absf(gauche.size.x - Style.SIDEBAR_W) < 0.5
+		and absf(e.barre_onglets.get_parent().size.y - Style.TAB_H) < 1.5 and absf(e.panneau_terminal.size.y - Style.TERMINAL_H) < 0.5
+		and absf(etat.size.y - Style.STATUSBAR_H) < 0.5 and absf(e.size.x - taille.x) < 0.5,
+		"Écran : la disposition d'Arena",
+		"fenêtre %s (écran %s) : barre du haut %.0f px (52), colonne de gauche %.0f px (304), onglets %.0f px (38), terminal %.0f px (208), barre d'état %.0f px (26)." % [
+		taille, e.size, haut.size.y, gauche.size.x if gauche != null else -1.0, e.barre_onglets.get_parent().size.y, e.panneau_terminal.size.y, etat.size.y])
+
+	# les couleurs d'Arena (base.css :root)
+	_resultat(Style.BG.to_html(false) == "111715" and Style.GREEN.to_html(false) == "38d66b" and Style.GREEN_DIM.to_html(false) == "176b3a"
+		and Style.RED.to_html(false) == "f04444" and e.editeur.get_theme_color("background_color") == Style.EDITOR_BG
+		and e.editeur.syntax_highlighter is Coloration and e.editeur.gutters_draw_line_numbers,
+		"Écran : les couleurs d'Arena",
+		"fond #%s, vert #%s, vert foncé #%s, rouge #%s ; éditeur #%s avec numéros de ligne et coloration HEL-Lang." % [
+		Style.BG.to_html(false), Style.GREEN.to_html(false), Style.GREEN_DIM.to_html(false), Style.RED.to_html(false), Style.EDITOR_BG.to_html(false)])
+
+	# au hangar : hors ligne (carte et liaison en rouge), RUN impossible, STOP éteint, TEST et UPLOAD possibles
+	var b: Dictionary = e.etat_boutons()
+	_resultat(e.statut_texte.text.contains("HORS LIGNE") and e.liaison_texte.text == "HORS LIGNE" and b["test"] and b["upload"]
+		and not b["run"] and not b["stop"] and e.bouton_run.disabled and e.bouton_stop.disabled,
+		"Écran : au hangar, hors ligne",
+		"carte « %s », liaison « %s », boutons %s." % [e.statut_texte.text, e.liaison_texte.text, b])
+
+	# la colonne de gauche : les composants = les propulseurs du vaisseau ; les commandes = la table du moteur
+	var n_cmd := 0
+	for g in e.panneau_commandes.get_children():
+		n_cmd += g.get_child(0).get_child(1).get_child(0).get_child_count()
+	var attendues := 0
+	for cmd in e.table["commands"]:
+		if not bool(cmd.get("error", false)):
+			attendues += 1
+	_resultat(e.composants.size() == h.appareils.size() and e.composants.has("nez bas") and n_cmd == attendues and attendues > 20,
+		"Écran : composants et commandes",
+		"%d composants (les propulseurs), %d commandes en %d familles, lues dans la table du moteur." % [
+		e.composants.size(), n_cmd, e.panneau_commandes.get_child_count()])
+
+	# vérification EN DIRECT : une faute → la ligne est marquée en rouge, le message est dans la barre d'état
+	e.editeur.text = "always repeat\n    ask y\n    start moteur imaginaire\n"
+	e._texte_change()
+	await _attendre(2)
+	var avant_delai: bool = e.diagnostics.is_empty()
+	e._verif_dans = 0.0001
+	await _attendre(3)
+	var d: Dictionary = e.diagnostics.get(2, {})
+	e.editeur.set_caret_line(2)
+	e._maj_barre_etat()
+	var fond_rouge: bool = e.editeur.get_line_background_color(2) == Style.RED_SOFT
+	var num_rouge: bool = e.editeur.get_line_gutter_item_color(2, e._gouttiere_numeros) == Style.RED
+	_resultat(avant_delai and String(d.get("type", "")) == "err" and String(d.get("message", "")).contains("moteur imaginaire")
+		and fond_rouge and num_rouge and e.sb_etat.text.contains("ligne 3") and e.modifie("tangage.program"),
+		"Écran : les fautes en rouge pendant qu'on écrit",
+		"ligne 3 : %s (fond rouge %s, numéro rouge %s) ; barre d'état : « %s »." % [String(d.get("message", "")).left(90), fond_rouge, num_rouge, e.sb_etat.text.left(80)])
+	e.editeur.text = exemple
+	e._texte_change()
+	e.verifier()
+	_resultat(e.diagnostics.is_empty() and e.editeur.get_line_background_color(2) == Color(0, 0, 0, 0) and not e.modifie("tangage.program"),
+		"Écran : faute corrigée",
+		"plus aucune ligne marquée (%d), le fichier redevient « enregistré » : %s." % [e.diagnostics.size(), not e.modifie("tangage.program")])
+
+	# UPLOAD au hangar : c'est le moteur qui refuse (hors ligne) ; rien n'est installé
+	e.effacer_terminal()
+	e.upload()
+	var t := _texte_terminal(e)
+	_resultat(t.contains("hors ligne") and t.contains("F7") and h.programmes.is_empty() and e.sb_installe.text == "pas installé",
+		"Écran : UPLOAD au hangar refusé",
+		t.strip_edges().replace("\n", " | ").left(240))
+
+	# insérer une commande : son exemple, avec l'indentation de la ligne du curseur
+	e.editeur.text = "always repeat\n    ask y\n    "
+	e.editeur.set_caret_line(2)
+	e.editeur.set_caret_column(4)
+	e.inserer_exemple("if temp > 650\n    stop engine")
+	var insere: String = e.editeur.text
+	e.editeur.set_caret_line(1)
+	e.commenter()
+	var commente: String = e.editeur.get_line(1)
+	e.commenter()
+	var decommente: String = e.editeur.get_line(1)
+	_resultat(insere == "always repeat\n    ask y\n    if temp > 650\n        stop engine" and commente == "    # ask y" and decommente == "    ask y",
+		"Écran : insérer une commande, commenter (Ctrl+/)",
+		"inséré avec l'indentation : %s ; « %s » → « %s »." % [insere.ends_with("        stop engine"), commente, decommente])
+
+	# fermer avec un fichier pas enregistré : on demande d'abord
+	var fermes := [0]
+	e.ferme.connect(func(): fermes[0] += 1)
+	e.fermer()
+	var demande: bool = e.fenetre != null
+	e._fermer_fenetre()
+	e.fermer(true)
+	_resultat(demande and fermes[0] == 1, "Écran : fermer sans perdre son travail",
+		"fenêtre « Fichiers pas enregistrés » : %s ; fermé ensuite (« Ne pas enregistrer ») : %s." % [demande, fermes[0] == 1])
+	e.queue_free()
+	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 4. TEST : un moteur à part, en temps réel, joystick = stick gauche, 10 s au plus
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ecran_test() -> void:
+	_vider(DOSSIER)
+	_ecrire_fichier("tangage.program", FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program")))
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+	var e = _ecran(h, true)
+	await _attendre(2)
+	e.set_process(false)   # les ticks du TEST sont avancés à la main ici
+	e.effacer_terminal()
+	e.joystick = Vector2(0, 600)
+	e.lancer_test()
+	var lance: bool = e.test_en_cours()
+	var b_pendant: Dictionary = e.etat_boutons()
+	for i in 20:
+		e._avancer_test(0.1)   # 6 ticks à la fois (le plus par image)
+	var pendant: int = e.test_ticks
+	var t_pendant := _texte_terminal(e)
+	for i in 120:
+		if not e.test_en_cours():
+			break
+		e._avancer_test(0.1)
+	var t := _texte_terminal(e)
+	var lignes: int = e.terminal.get_paragraph_count()
+	# les vrais propulseurs ne bougent pas pendant un TEST, et rien n'est installé
+	h.appliquer(v)
+	var touche := bool(_propulseur(v, "nez bas").get("programme", false))
+	_resultat(lance and b_pendant["stop"] and b_pendant["stop_arme"] and pendant == 120 and t_pendant.contains("NEZ BAS")
+		and t.contains("Analyse statique — OK") and t.contains("TEST arrêté après 600 ticks") and t.contains("✔ Test terminé")
+		and t.contains("même chose au tick suivant") and lignes < 80 and not e.test_en_cours() and h.programmes.is_empty() and not touche,
+		"TEST : le programme tourne à part, 10 s au plus",
+		"120 ticks après 20 images, puis arrêt à 600 ticks par le moteur ; %d lignes au terminal (les ticks identiques sont regroupés) ; rien d'installé, aucun vrai propulseur pris." % lignes)
+
+	# le joystick du TEST est lu à chaque tick : stick en bas → les propulseurs du nez haut
+	e.effacer_terminal()
+	e.joystick = Vector2(0, -1000)
+	e.lancer_test()
+	e._avancer_test(0.05)
+	var bas := _texte_terminal(e)
+	e.stop()
+	var arrete := _texte_terminal(e)
+	_resultat(bas.contains("NEZ HAUT") and arrete.contains("Exécution arrêtée par l'utilisateur (STOP)") and not e.test_en_cours(),
+		"TEST : joystick et STOP",
+		"stick en bas : NEZ HAUT allumé (%s) ; STOP pendant le TEST : %s." % [bas.contains("NEZ HAUT"), arrete.contains("STOP")])
+
+	# un TEST sur un programme faux : les erreurs du moteur, rien ne tourne
+	e.effacer_terminal()
+	e.editeur.text = "always repeat\n    start moteur imaginaire\n"
+	e.lancer_test()
+	var faux := _texte_terminal(e)
+	_resultat(not e.test_en_cours() and faux.contains("Error at line 2") and faux.contains("✘ Test échoué — 1 erreur(s)") and e.diagnostics.has(1),
+		"TEST : programme faux",
+		faux.strip_edges().replace("\n", " | ").left(240))
+
+	# Ctrl+Entrée lance le TEST, Ctrl+S enregistre (raccourcis d'Arena)
+	e.editeur.text = "always repeat\n    ask y\n"
+	var k := InputEventKey.new()
+	k.keycode = KEY_S
+	k.ctrl_pressed = true
+	k.pressed = true
+	Input.parse_input_event(k)
+	await _attendre(2)
+	var enregistre := FileAccess.get_file_as_string(DOSSIER.path_join("tangage.program")) == "always repeat\n    ask y\n"
+	var k2 := InputEventKey.new()
+	k2.keycode = KEY_ENTER
+	k2.ctrl_pressed = true
+	k2.pressed = true
+	Input.parse_input_event(k2)
+	await _attendre(2)
+	var teste: bool = e.test_en_cours()
+	e.stop()
+	_resultat(enregistre and teste, "Raccourcis : Ctrl+S et Ctrl+Entrée", "enregistré : %s ; TEST lancé : %s." % [enregistre, teste])
+	e.queue_free()
+	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 5. L'EXPLORATEUR : créer, renommer, supprimer, onglets
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ecran_fichiers() -> void:
+	_vider(DOSSIER)
+	_ecrire_fichier("a.program", "always repeat\n    ask y\n")
+	var vh := _bord(true)
+	var h = vh[1]
+	var e = _ecran(h, true)
+	await _attendre(2)
+	var refus := [e.creer_fichier(""), e.creer_fichier("../x"), e.creer_fichier("a"), e.creer_fichier(".cache")]
+	var tous_refuses := true
+	for r in refus:
+		if String(r) == "":
+			tous_refuses = false
+	var cree: String = e.creer_fichier("essai")
+	var ok_cree: bool = cree == "" and FileAccess.file_exists(DOSSIER.path_join("essai.program")) and e.actif == "essai.program" and e.ouverts.size() == 2
+	var ren: String = e.renommer_fichier("essai.program", "moteurs")
+	var ok_ren: bool = ren == "" and FileAccess.file_exists(DOSSIER.path_join("moteurs.program")) and not FileAccess.file_exists(DOSSIER.path_join("essai.program")) \
+		and e.actif == "moteurs.program" and e.ouverts.has("moteurs.program") and e.lignes_fichiers.has("moteurs.program")
+	e.supprimer_fichier("moteurs.program")
+	await _attendre(1)
+	var ok_suppr: bool = not FileAccess.file_exists(DOSSIER.path_join("moteurs.program")) and e.ouverts == PackedStringArray(["a.program"]) and e.actif == "a.program"
+	_resultat(tous_refuses and ok_cree and ok_ren and ok_suppr and e.fichiers() == PackedStringArray(["a.program"]),
+		"Explorateur : créer, renommer, supprimer",
+		"noms refusés : %s ; créé : %s ; renommé : %s ; supprimé (onglet fermé) : %s." % [refus, ok_cree, ok_ren, ok_suppr])
+
+	# onglets : un fichier modifié garde son texte d'un onglet à l'autre, et ses onglets reviennent à la réouverture
+	_ecrire_fichier("b.program", "always repeat\n    ask x\n")
+	e._remplir_fichiers()
+	e.editeur.text = "always repeat\n    ask temp\n"
+	e._texte_change()
+	e.ouvrir("b.program")
+	var dans_b: String = e.editeur.text
+	e.ouvrir("a.program")
+	var garde: bool = e.editeur.text == "always repeat\n    ask temp\n" and e.modifie("a.program") and dans_b == "always repeat\n    ask x\n"
+	e.enregistrer("a.program")
+	e.fermer(true)
+	e.queue_free()
+	await _attendre(2)
+	var e2 = _ecran(h, true)
+	await _attendre(2)
+	_resultat(garde and e2.ouverts == PackedStringArray(["a.program", "b.program"]) and e2.actif == "a.program"
+		and FileAccess.get_file_as_string(DOSSIER.path_join("a.program")) == "always repeat\n    ask temp\n",
+		"Onglets",
+		"texte gardé d'un onglet à l'autre : %s ; à la réouverture : %s, « %s » affiché." % [garde, e2.ouverts, e2.actif])
+	e2.queue_free()
+	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 6. EN VOL : UPLOAD, RUN, STOP sur le VRAI ordinateur de bord
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ecran_en_vol() -> void:
+	_vider(DOSSIER)
+	_ecrire_fichier("tangage.program", FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program")))
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+	var e = _ecran(h, true)
+	await _attendre(2)
+	e.effacer_terminal()
+	e.upload()
+	var t := _texte_terminal(e)
+	var p: Dictionary = h.programme("tangage.program")
+	var badge: Label = e.lignes_fichiers["tangage.program"].find_child("Texte", true, false)
+	_resultat(not p.is_empty() and int(p["version"]) == 1 and t.contains("UPLOAD") and t.contains("v1") and e.sb_installe.text.begins_with("installé v1")
+		and badge.text == "v1" and e.statut_texte.text == "CONNECTÉ" and e.liaison_texte.text == "LIAISON NOMINALE",
+		"En vol : UPLOAD sur l'ordinateur de bord",
+		"%s | barre d'état « %s », badge %s." % [t.strip_edges().replace("\n", " | ").left(200), e.sb_installe.text, badge.text])
+
+	# le vol reprend (écran fermé) : le programme tourne et prend ses propulseurs ; ce qu'il écrit arrive au terminal
+	e.set_process(false)
+	h.entrees(Vector2(0, 600), PackedStringArray())
+	for i in 10:
+		h.avancer(1.0 / 60.0, v)
+	h.appliquer(v)
+	var pris := bool(_propulseur(v, "nez bas").get("programme", false))
+	e._lire_journal()
+	var t2 := _texte_terminal(e)
+	e._maj_tout()
+	var etat_composant: String = e.composants["nez bas"].text
+	var b: Dictionary = e.etat_boutons()
+	_resultat(pris and t2.contains("NEZ BAS") and etat_composant.begins_with("PROGRAMME") and b["stop"] and not b["run"],
+		"En vol : le programme installé tourne",
+		"nez bas pris : %s ; composant « %s » ; boutons %s." % [pris, etat_composant, b])
+
+	# STOP : le programme de ce fichier s'arrête, ses propulseurs reviennent au calcul automatique ; RUN le relance
+	e.stop()
+	h.appliquer(v)
+	var rendu := not bool(_propulseur(v, "nez bas").get("programme", false))
+	var b2: Dictionary = e.etat_boutons()
+	e.run()
+	for i in 3:
+		h.avancer(1.0 / 60.0, v)
+	h.appliquer(v)
+	var repris := bool(_propulseur(v, "nez bas").get("programme", false))
+	var t3 := _texte_terminal(e)
+	_resultat(rendu and b2["run"] and not b2["stop"] and repris and t3.contains("RUN — tangage.program v1 relancé") and int(h.programme("tangage.program")["version"]) == 1,
+		"En vol : STOP puis RUN",
+		"STOP : propulseurs rendus %s, RUN possible %s ; RUN : repris %s, toujours v%d." % [rendu, b2["run"], repris, int(h.programme("tangage.program")["version"])])
+
+	# UPLOAD d'une nouvelle version : v2 remplace v1
+	e.editeur.text = "always repeat\n    ask y\n    if y > 0\n        start central\n"
+	e.upload()
+	_resultat(int(h.programme("tangage.program")["version"]) == 2 and h.programmes.size() == 1 and FileAccess.get_file_as_string(DOSSIER.path_join("tangage.program")).contains("start central"),
+		"En vol : nouvelle version",
+		"enregistré puis installé : v%d (un seul programme pour ce fichier)." % int(h.programme("tangage.program")["version"]))
+
+	# coût de l'écran ouvert : une image d'écran (heure, boutons) sans TEST
+	e.set_process(true)
+	var t0 := Time.get_ticks_usec()
+	for i in 60:
+		e._process(1.0 / 60.0)
+	var ms := (Time.get_ticks_usec() - t0) / 60000.0
+	_resultat(ms < 1.0, "Écran : léger", "%.3f ms par image quand rien ne tourne." % ms)
+	e.queue_free()
+	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# 7. L'ACCUEIL (bouton HELIOS-9) ET LE JEU (F7)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_accueil_et_jeu() -> void:
+	# le bouton de l'accueil
+	var accueil: Control = load("res://scenes/accueil.tscn").instantiate()
+	add_child(accueil)
+	await _attendre(2)
+	var bouton: Button = null
+	for b in accueil.find_children("*", "Button", true, false):
+		if String(b.text).begins_with("HELIOS-9"):
+			bouton = b
+	_resultat(bouton != null and accueil.has_method("ouvrir_helios9") and ResourceLoader.exists(Partie.SCENE_HELIOS9),
+		"Accueil : bouton HELIOS-9",
+		"bouton « %s », scène %s." % [bouton.text if bouton != null else "?", Partie.SCENE_HELIOS9])
+	accueil.queue_free()
+	await _attendre(2)
+
+	# la touche F7 du jeu (réglable dans l'écran des commandes F2)
+	var Commandes = load("res://scripts/commandes.gd")
+	var trouve := ""
+	for a in Commandes.ACTIONS:
+		if String(a[0]) == "helios9_ecran":
+			trouve = String(a[2])
+	_resultat(trouve == "p:%d" % KEY_F7, "Jeu : touche F7", "action « helios9_ecran » : %s (F7 = %d)." % [trouve, KEY_F7])
+
+	# le jeu, F7 : l'écran par-dessus le vol, avec le VRAI ordinateur de bord ; le vol est figé pendant qu'on écrit
+	_vider(DOSSIER)
+	_ecrire_fichier("tangage.program", FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program")))
+	if Engine.has_meta(EcranHelios9.CLE_ETAT):
+		Engine.remove_meta(EcranHelios9.CLE_ETAT)
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	jeu.helios.dossier = DOSSIER
+	jeu.clics["helios9_ecran"] = true
+	await _attendre(2)
+	var e = jeu.ecran_helios
+	if e == null:
+		_resultat(false, "Jeu : F7 ouvre l'écran HELIOS-9", "l'écran ne s'est pas ouvert.")
+		jeu.queue_free()
+		await _attendre(2)
+		return
+	var avant := Vector3(jeu.vaisseau.px, jeu.vaisseau.py, jeu.vaisseau.pz)
+	var gaz_avant: float = jeu.gaz
+	Input.action_press("gaz_plus")
+	await _attendre(20)
+	Input.action_release("gaz_plus")
+	var apres := Vector3(jeu.vaisseau.px, jeu.vaisseau.py, jeu.vaisseau.pz)
+	_resultat(e.bord == jeu.helios and e.en_vol and e.statut_texte.text == "CONNECTÉ" and get_viewport().disable_3d
+		and apres == avant and jeu.gaz == gaz_avant and e.actif == "tangage.program" and e.nom_vaisseau != "",
+		"Jeu : F7 ouvre l'écran HELIOS-9",
+		"le vrai ordinateur de bord, « %s », vaisseau « %s » ; image 3D coupée : %s ; vol figé (position inchangée : %s, gaz inchangés : %s)." % [
+		e.statut_texte.text, e.nom_vaisseau, get_viewport().disable_3d, apres == avant, jeu.gaz == gaz_avant])
+
+	# UPLOAD, puis Échap : le vol reprend, le programme installé commande ses propulseurs (stick gauche = joystick)
+	e.upload()
+	var k := InputEventKey.new()
+	k.keycode = KEY_ESCAPE
+	k.pressed = true
+	Input.parse_input_event(k)
+	await _attendre(3)
+	var ferme: bool = jeu.ecran_helios == null and not get_viewport().disable_3d
+	Input.action_press("tangage_haut", 0.6)
+	await _attendre(30)
+	var pris := bool(_propulseur(jeu.vaisseau, "nez bas").get("programme", false))
+	var bouge := Vector3(jeu.vaisseau.px, jeu.vaisseau.py, jeu.vaisseau.pz) != apres
+	_resultat(ferme and int(jeu.helios.programme("tangage.program").get("version", 0)) == 1 and pris and bouge,
+		"Jeu : UPLOAD puis retour au vol",
+		"écran fermé, image 3D revenue : %s ; tangage.program v%d installé ; stick en haut : nez bas pris par le programme : %s ; le vol a repris : %s." % [
+		ferme, int(jeu.helios.programme("tangage.program").get("version", 0)), pris, bouge])
+
+	# F7 à nouveau : ce que le programme a écrit en vol est dans le terminal ; STOP rend les propulseurs
+	jeu.clics["helios9_ecran"] = true
+	await _attendre(2)
+	e = jeu.ecran_helios
+	var journal: String = _texte_terminal(e) if e != null else ""
+	if e != null:
+		e.stop()
+		e.fermer()
+	await _attendre(3)
+	Input.action_release("tangage_haut")
+	await _attendre(3)
+	var rendu := not bool(_propulseur(jeu.vaisseau, "nez bas").get("programme", false))
+	_resultat(journal.contains("journal de l'ordinateur de bord") and journal.contains("NEZ BAS") and jeu.ecran_helios == null and rendu
+		and jeu.helios.statut("tangage.program") == "arrêté",
+		"Jeu : le journal du vol, puis STOP",
+		"lignes du vol dans le terminal : %s ; STOP puis fermer : nez bas rendu au calcul automatique : %s (« %s »)." % [
+		journal.contains("NEZ BAS"), rendu, jeu.helios.statut("tangage.program")])
+	jeu.queue_free()
+	await _attendre(3)

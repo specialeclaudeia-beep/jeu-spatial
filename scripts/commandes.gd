@@ -50,6 +50,7 @@ const ACTIONS := [
 	["atelier", "Retour à l'atelier (recharge l'atelier)", "p:4194334", ""],   # F3
 	["vanne_cabine", "Vanne de la cabine : vider l'air / refermer", "p:4194335", ""],   # F4 (atelier, étape 8)
 	["helios9", "HELIOS-9 : lancer / arrêter les programmes", "p:4194337", ""],   # F6 (HELIOS-9, étape E)
+	["helios9_ecran", "HELIOS-9 : écran de programmation", "p:4194338", ""],   # F7 (HELIOS-9, étape F)
 	["temps_x1", "Temps x1", "p:49", ""],                             # 1
 	["temps_x10", "Temps x10", "p:50", ""],                           # 2
 	["temps_x100", "Temps x100", "p:51", ""],                         # 3
