@@ -15,6 +15,17 @@
 > erreur (sorte `Kind::Bad` + message), jamais un saut silencieux ; `hel_engine_run*` vérifie avant
 > d'exécuter et refuse un programme qui a une erreur. Nouveaux : `hel_engine_check`,
 > `hel_engine_commands`, `hel check`, `hel commandes`. Liste lisible : `../docs/COMMANDES.md`.
+>
+> **Étape C (29/11/2026).** Le moteur tourne **pas à pas** (`src/executor.cpp`) : 60 ticks par seconde
+> de jeu, piles explicites (blocs, boucles, attentes, confirmations, appels), calculs lus une seule fois
+> au démarrage (`src/exprtree.hpp`), **aucune exception C++** (le moteur compile avec `-fno-exceptions`,
+> vérifié par `make test`), un budget de 1000 instructions par tick et par ordinateur. `always repeat`
+> tourne vraiment sans fin, `wait` attend vraiment. Le **chef d'orchestre** (`src/orchestrator.cpp`) fait
+> avancer tous les ordinateurs ensemble : create / start / update_inputs / tick / pause / resume / stop /
+> destroy, chacun son contexte. Mode réel : sondes, joystick, touches et nominales viennent du jeu (une
+> valeur absente = erreur, rien d'inventé). Le TEST (`Simulate`, `hel_engine_run*`) utilise le même moteur
+> en mode TEST, borné à 600 ticks (10 s de jeu) par défaut. Nouveaux : `hel_engine_run_ex3`, `hel_orch_*`,
+> `hel run --ticks N`, `hel orchestre`. Version `hel-engine 0.12.0-cpp`.
 
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité
@@ -23,19 +34,24 @@ sans dépendance, ~3 000 lignes.
 
 ## Contenu
 
-    src/            ast, lexer, sensors, expr, commands (LA table des commandes), parser, analyzer (vérification),
-                    interpreter, capi (ABI C), json
-    cli/hel.cpp     outil `hel run|check|parse <fichier.program> …` et `hel commandes [--json|--markdown]`
+    src/            ast, lexer, sensors, expr + exprtree (calculs précompilés), commands (LA table des commandes),
+                    parser, analyzer (vérification), executor (moteur pas à pas), orchestrator (chef d'orchestre),
+                    interpreter (le TEST, borné), capi (ABI C), json
+    cli/hel.cpp     outil `hel run|check|parse <fichier.program> …`, `hel orchestre a.program b.program …`
+                    et `hel commandes [--json|--markdown]`
     tests/          test_main.cpp (126 vérifications) + test_noms_et_puissance.cpp (101, étape A)
-                    + test_verification.cpp (611, étape B) + fixtures/ (13 programmes du seed)
+                    + test_verification.cpp (611, étape B) + test_pas_a_pas.cpp (98, étape C)
+                    + fixtures/ (13 programmes du seed)
     godot/          hel_engine.h (ABI C publique) · godot_adapter.cpp · INTEGRATION-GODOT.md
 
 ## Build & tests natifs (g++ 14 ou clang++ ≥ 15)
 
     make            # CLI + tests
-    make test       # 126 + 101 + 611 vérifications
+    make test       # 126 + 101 + 611 + 98 vérifications, et le moteur compilé sans exceptions
     make cli
-    ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program
+    ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program [--ticks 600] [--budget 1000]
+    ./build/hel orchestre a.program b.program [--test] [--ticks 600] [--joystick 500,0]
+                    [--nominal "engine 2=4000"] [--sensors "temp=650"] [--keys "c"] [--quiet] [--mesure]
     ./build/hel check <fichier.program | -> [--devices "engine 2;thruster left"] [--json]
     ./build/hel parse <fichier.program>     # dump des instructions normalisées
     ./build/hel commandes                   # la table des commandes avec l'aide
@@ -69,14 +85,18 @@ Le module WASM commité vit dans `../js/bridge/wasm/` et est chargé par
 Voir `godot/hel_engine.h` : `hel_engine_version`, `hel_engine_run`,
 `hel_engine_run_ex` (graine 32 bits, localIp, fakeInbox U+001F/\\n), `hel_engine_run_ex2`,
 `hel_engine_check` (vérification seule), `hel_engine_commands` (la table pour l'éditeur),
-`hel_engine_free`. Sortie JSON de run : `{ok, outputs, lines[], events[], log[], errors[], warnings[]}`.
+`hel_engine_run_ex3` (durée du TEST en ticks), `hel_engine_free`. Sortie JSON de run :
+`{ok, outputs, ticks, testLimit, lines[{type,text,tick}], events[{…,tick}], log[], errors[], warnings[]}`.
+Chef d'orchestre (étape C) : `hel_orch_new / free / create / start / update_inputs / deliver / tick /
+pause / resume / stop / destroy / output / status` (numéros entiers, un seul fil, voir l'en-tête).
 
 ## Ce qui n'est PAS porté (volontairement)
 
 - ~~**Analyse statique** (`analyze` du JS)~~ — portée en C++ à l'étape B (`src/analyzer.cpp`).
   La page web modèle utilise encore celle de `js/lang/hel.js` (plus développée).
-- **Cadence paceMs / cyclePauseMs** — la simulation C++ est instantanée ;
-  la GUI rejoue les lignes avec la cadence demandée (et STOP fonctionne).
+- **Cadence paceMs / cyclePauseMs** — le TEST C++ calcule ses 600 ticks d'un coup (chaque ligne porte
+  son tick) ; la GUI web rejoue les lignes avec la cadence demandée (et STOP fonctionne). Dans le jeu,
+  le chef d'orchestre avance d'un tick à chaque appel de `tick()` (étape C).
 - **Graine Math.random** — ici : xorshift64* déterministe (graine 32→64 bits, fmix).
   hel.js utilisait Math.random (non rejouable).
 - **Cache d'analyse LRU, benchmarks** — spécifiques au JS.

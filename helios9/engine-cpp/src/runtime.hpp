@@ -1,13 +1,17 @@
-/* runtime.hpp — état d'exécution mutable (équivalent createRuntimeState). */
+/* runtime.hpp — état d'exécution d'UN ordinateur (ses variables, ses appareils, son écran…).
+   Depuis l'étape C (29/11/2026) : chaque ordinateur a son propre RuntimeState, qui vit tant que
+   l'ordinateur tourne (exécution continue, tick après tick), et il n'y a plus d'exceptions C++ :
+   une erreur est rangée dans « err » puis traitée par le moteur pas à pas (executor.cpp). */
 #pragma once
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <optional>
 #include <functional>
-#include <chrono>
 #include "value.hpp"
 #include "ast.hpp"
+#include "exprtree.hpp"
 
 namespace hel {
 
@@ -40,14 +44,30 @@ struct ActiveWait {
 };
 
 struct EngineEvent {
-    std::string type;    // line, send, recv, cycle, set, ask, machine, confirm, log, show, error, warn, done, program-start, wait, check, call, sup
+    std::string type;    // line, send, recv, cycle, set, ask, machine, confirm, log, show, error, warn, done, program-start, wait, check, call, sup, clear-screen
     int line = 0;
     std::string detail;  // message principal (error/warn/show/log/send…)
-    long long ticks = 0;
+    long long ticks = 0; // wait : nombre de ticks attendus
     std::unordered_map<std::string, std::string> data;   // champs structurés pour l'adaptateur (ex : name, value, machine, action, ok)
+    long long tick = 0;  // tick de l'ordinateur où l'événement a eu lieu (rempli par RuntimeState::evt)
+
+    EngineEvent(std::string t = {}, int l = 0, std::string d = {}, long long tk = 0,
+                std::unordered_map<std::string, std::string> dt = {})
+        : type(std::move(t)), line(l), detail(std::move(d)), ticks(tk), data(std::move(dt)) {}
 };
 
 struct RuntimeState {
+    /* Mode TEST (vrai) : sondes simulées (dérive), nominale 2000 par défaut, confirmation simulée.
+       Mode réel (faux) : les valeurs viennent du jeu (update_inputs), rien n'est inventé. */
+    bool testMode = true;
+    std::unordered_set<std::string> keysDown;   // touches tenues (mode réel, « while "c" pressed »)
+
+    /* Erreur d'exécution en cours (pas d'exceptions C++) : rangée par fail(), lue par le moteur. */
+    std::optional<RuntimeError> err;
+    void fail(std::string message, int line = 0) { if (!err) err = RuntimeError{ std::move(message), line }; }
+
+    ExprCache cache;   // calculs déjà lus (précompilés au démarrage du programme)
+
     SensorState sensors;
     std::unordered_map<std::string, std::string> machines;  // engine → on/off…
     std::unordered_map<std::string, double> powers;         // puissances en cours par appareil (x%/y% power)
@@ -78,6 +98,7 @@ struct RuntimeState {
     std::function<void()> onClearScreen;
     std::vector<EngineEvent> events;      // collectés pendant la simulation (toujours)
     std::vector<std::pair<std::string, std::string>> lines;  // type, texte — équivalent terminal
+    std::vector<long long> lineTicks;                         // tick de chaque ligne (même ordre que lines)
     uint64_t seed = 42;
 
     std::function<void(const std::string&, const std::string&)> emitFn;   // pont hôte (facultatif)
@@ -85,9 +106,11 @@ struct RuntimeState {
 
     void emit(const std::string& type, const std::string& text) {
         lines.emplace_back(type, text);
+        lineTicks.push_back(ticks);
         if (emitFn) emitFn(type, text);
     }
     void evt(EngineEvent e) {
+        e.tick = ticks;
         if (evtFn) evtFn(e);
         events.push_back(std::move(e));
     }

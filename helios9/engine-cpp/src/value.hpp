@@ -9,6 +9,8 @@
 #include <cctype>
 #include <limits>
 #include <sstream>
+#include <cstdlib>
+#include <cerrno>
 
 namespace hel {
 
@@ -22,6 +24,19 @@ inline bool isString(const Value& v) { return std::holds_alternative<std::string
 inline const std::string& asString(const Value& v) { return std::get<std::string>(v); }
 inline double asNumber(const Value& v) { return std::get<double>(v); }
 
+/** Lecture d'un nombre au début d'un texte, comme std::stod mais SANS exception
+    (le moteur doit compiler sans exceptions C++ pour l'extension Godot) :
+    rien de lisible ou nombre hors limites → 0 (c'était déjà le résultat avec stod). */
+inline double parseNumberPrefix(const std::string& t) {
+    if (t.empty()) return 0;
+    const char* start = t.c_str();
+    char* end = nullptr;
+    errno = 0;
+    const double v = std::strtod(start, &end);
+    if (end == start || errno == ERANGE) return 0;
+    return v;
+}
+
 /** num() de la page : chaîne numérique acceptée ; on/true→1, off/false→0 ; sinon 0. */
 inline double num(const Value& v) {
     if (isNumber(v)) return asNumber(v);
@@ -31,7 +46,7 @@ inline double num(const Value& v) {
     if (t.empty()) return 0;
     if (t == "on" || t == "true") return 1;
     if (t == "off" || t == "false") return 0;
-    try { return std::stod(t); } catch (...) { return 0; }
+    return parseNumberPrefix(t);
 }
 
 /** truthy() de la page : faux pour 0, "", "off", "false", "0". */
@@ -109,12 +124,12 @@ inline int compareOp(const std::string& opIn, const Value& l, const Value& r) {
     return 0;
 }
 
+/** Erreur d'exécution : message + ligne (0 = la ligne de l'instruction en cours).
+    Depuis l'étape C (29/11/2026), le moteur n'utilise PLUS d'exceptions C++ : une erreur est
+    rangée dans RuntimeState::err (voir runtime.hpp), puis le moteur pas à pas la traite. */
 struct RuntimeError {
     std::string message;
     int line = 0;
 };
-struct BreakSignal {};
-struct ContinueSignal {};
-struct ReturnSignal { Value value; };
 
 } // namespace hel

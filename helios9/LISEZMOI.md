@@ -49,14 +49,37 @@ utilise. Le moteur sera branché dans l'extension C++ « lumiere » à l'étape 
 Les quelques différences voulues avec l'ancienne vérification JS sont listées et testées dans
 `test/verification-parite.test.mjs` (partie « écarts voulus »).
 
+## Ce que l'étape C a changé (29/11)
+- **Les programmes tournent vraiment, tick après tick** (60 ticks = 1 seconde de jeu). Avant, le
+  moteur faisait tout « d'un coup » : `always repeat` ne faisait que 3 tours, et une attente était
+  coupée à 5000 ticks. Maintenant `always repeat` tourne sans fin, `wait` attend vraiment, et le
+  programme reprend au tick suivant exactement là où il s'était arrêté.
+- **Un chef d'orchestre** fait avancer tous les ordinateurs du vaisseau ensemble, chacun avec ses
+  propres variables. Le jeu pourra : créer un ordinateur avec son programme, le lancer, lui donner le
+  joystick, les sondes et les touches à chaque tick, le mettre en pause, le reprendre, l'arrêter,
+  l'enlever. Un programme qui a une erreur est refusé avant de tourner.
+- **En vrai (dans le jeu), rien n'est inventé** : une sonde ou une puissance nominale que le jeu ne
+  donne pas provoque une erreur claire. Les valeurs simulées (sondes qui bougent, 2000 W par défaut,
+  confirmation automatique) n'existent **qu'en TEST**.
+- **Le bouton TEST** utilise le même moteur, en mode TEST, pendant 10 secondes de jeu (600 ticks), puis
+  dit « TEST arrêté après 600 ticks… le programme tournait encore ». Il est séparé des programmes installés.
+- Un ordinateur ne peut pas bloquer le jeu : au plus 1000 instructions par tick, la suite au tick suivant.
+- Le moteur n'utilise plus d'« exceptions » C++ (Godot les coupe par défaut) : c'est vérifié à chaque test.
+- Corrigé au passage : `abs ()` (sans valeur) faisait planter l'ancien moteur ; c'est maintenant une erreur.
+- Première mesure (dans le cloud) : 100 ordinateurs avec un programme normal prennent 0,17 ms par tick
+  (un tick dure 16,7 ms). Le pire cas (100 ordinateurs qui calculent sans jamais attendre) prend 27 ms :
+  à regarder à l'étape G (mesures), sur le PC aussi.
+- Version du moteur C++ : `hel-engine 0.12.0-cpp`.
+
 ## Lancer les tests
 Dans ce dossier :
 
     npm test              # tests JS (216, dont la comparaison C++ / JS de la vérification)
-    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (étape A) + 611 (étape B)
+    npm run test:cpp      # tests du moteur C++ : 126 (Arena) + 101 (étape A) + 611 (étape B) + 98 (étape C)
     npm run test:tout     # les deux
 
 Vérifier un programme sans l'exécuter : `engine-cpp/build/hel check mon.program`.
+Faire tourner plusieurs programmes ensemble : `engine-cpp/build/hel orchestre a.program b.program --test`.
 Voir toutes les commandes avec leur aide : `engine-cpp/build/hel commandes`.
 
 Le moteur C++ seul : `cd engine-cpp && make test`. Le modèle web : `npm start`, puis
@@ -80,8 +103,30 @@ http://localhost:8080 (il faut un serveur, pas un double-clic sur `index.html`).
 9. **Les textes d'aide** de la table ont été écrits par Claude à partir de la page Notion : Gwenaël
    peut les réécrire à son goût.
 
+Ajoutés à l'étape C (le moteur tourne en continu ; ce que Claude a choisi quand Notion ne le dit pas) :
+
+10. **Vitesse d'`always repeat`** : au plus un tour par tick (60 par seconde). Avec `frequency (n)` :
+    un tour tous les n ticks. Si un tour dure plus longtemps (un `wait` dedans), le suivant commence
+    dès la fin du tour, sans rattraper les tours manqués.
+11. **`repeat (n)` et `while`** : le tour suivant commence tout de suite (dans le même tick).
+    **`while "c" pressed`** : un tour par tick, tant que la touche est tenue.
+12. **`send … frequency (n)`** : lu comme « envoyer, puis attendre n ticks ». Notion ne le précise pas.
+13. **`wait (n)`** dure au moins 1 tick, sans limite haute. **`wait (t)` avec une variable** est lu comme
+    une condition (« attendre que t soit vrai »), pas comme une durée : seule une durée écrite en
+    chiffres, comme `wait (120)`, est une durée.
+14. **Une boucle en pause** (`pause`) : ses tours sont sautés en gardant sa cadence (au moins un tick
+    par tour) ; pour `repeat (n)`, un tour sauté compte dans les n tours.
+15. **Une erreur pendant que le programme tourne** : dans une commande personnalisée, la commande
+    s'arrête et le programme continue après l'appel ; ailleurs, le programme s'arrête.
+16. **Dans le jeu, une sonde ou une puissance nominale absente** donne une erreur (rien n'est inventé),
+    et `confirm` attend une vraie réponse : il n'y a pas de confirmation automatique (le réseau entre
+    ordinateurs vient à l'étape D).
+17. **Le budget** : 1000 instructions au plus par tick et par ordinateur (à revoir avec les mesures).
+18. **Le premier tick est le tick 0** (comme avant dans le journal). Le TEST dure 600 ticks (10 s de jeu)
+    ou s'arrête à 5000 lignes d'écran.
+
 ## La suite (programme A à G)
-B (fait) : la vérification en C++ et une seule table des commandes ; C : l'exécution continue (60 ticks/s) et
-un chef d'orchestre ; D : les appareils du jeu, le réseau, UPLOAD ; E : branchement dans le jeu ;
+B (fait) : la vérification en C++ et une seule table des commandes ; C (fait) : l'exécution continue
+(60 ticks/s) et un chef d'orchestre ; D : les appareils du jeu, le réseau, UPLOAD ; E : branchement dans le jeu ;
 F : l'écran HELIOS-9 dans Godot ; G : les mesures. Les documents d'Arena (`CLAUDE-HANDOFF.md`,
 `docs/ARCHITECTURE.md`, `PARITY-AUDIT-2026-11-28.md`, `README.md`) sont gardés, avec une note en tête.

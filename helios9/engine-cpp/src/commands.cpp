@@ -46,12 +46,16 @@ int safeInt(const std::string& digits) {
 
 static std::string upperText(const std::string& s) { std::string r; r.reserve(s.size()); for (char c : s) r += (char)std::toupper((unsigned char)c); return r; }
 
-static double nominalOf(const RuntimeState& st, const std::string& machine) {
+/** Puissance nominale d'un appareil (donnée par le jeu). En TEST seulement, un appareil sans
+    nominale prend la valeur par défaut (2000) ; en vrai, rien n'est inventé : renvoie false. */
+static bool nominalOf(const RuntimeState& st, const std::string& machine, double& out) {
     auto it = st.nominalPower.find(machine);
     if (it == st.nominalPower.end()) it = st.nominalPower.find("*");
+    if (it == st.nominalPower.end() && !st.testMode) return false;
     double v = (it != st.nominalPower.end()) ? it->second : st.defaultNominalPower;
     if (!std::isfinite(v) || v <= 0.0) v = 2000.0;
-    return v;
+    out = v;
+    return true;
 }
 
 static std::vector<std::string> splitArgsVec(const std::string& src) {
@@ -223,7 +227,11 @@ static Fill fillReceiveOnly(Stmt& s, const std::smatch& m, std::string&) {
     if (m[2].matched) s.from = m[2].str();
     return Fill::Ok;
 }
-static Fill fillWaitTicks(Stmt& s, const std::smatch& m, std::string&) { s.durTicks = std::stod(m[1].str()); return Fill::Ok; }
+static Fill fillWaitTicks(Stmt& s, const std::smatch& m, std::string&) {
+    const double v = std::strtod(m[1].str().c_str(), nullptr);   // pas de std::stod : il lance des exceptions
+    s.durTicks = std::isfinite(v) ? std::min(v, 1e15) : 1e15;
+    return Fill::Ok;
+}
 static Fill fillWaitCond(Stmt& s, const std::smatch& m, std::string& bad) {
     std::string inner, suffix;
     if (!splitWait(m[0].str(), inner, suffix, bad)) return Fill::Bad;
@@ -499,6 +507,7 @@ static void execCheck(const Stmt& s, RuntimeState& st) {
 
 static void execAssign(const Stmt& s, RuntimeState& st) {
     Value value = evaluate(s.exprSrc, st);
+    if (st.err) return;
     st.vars[s.name] = value;
     if (isMachineName(s.name)) st.machines[s.name] = valueToText(value);   // moteur lisible comme variable (spec S12)
     ++st.effectCount;
@@ -512,9 +521,21 @@ static void execSup(const Stmt& s, RuntimeState& st) {
 }
 
 static void execAsk(const Stmt& s, RuntimeState& st) {
-    if (!isSensorName(s.name))   // la vérification l'a déjà refusé ; jamais de valeur inventée
-        throw RuntimeError{ "Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList(), s.line };
-    double value = readSensor(st.sensors, s.name, st.seed);
+    if (!isSensorName(s.name)) {   // la vérification l'a déjà refusé ; jamais de valeur inventée
+        st.fail("Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList(), s.line);
+        return;
+    }
+    double value = 0.0;
+    if (st.testMode) value = readSensor(st.sensors, s.name, st.seed);   // TEST : sonde simulée (dérive)
+    else {
+        /* En vrai : la valeur donnée par le jeu (update_inputs), sans rien inventer. */
+        auto it = st.sensors.values.find(s.name);
+        if (it == st.sensors.values.end()) {
+            st.fail("Composant « " + s.name + " » indisponible : le jeu ne donne pas sa valeur", s.line);
+            return;
+        }
+        value = round2(it->second);
+    }
     auto old = st.vars.find(s.name);
     if (old != st.vars.end() && old->second.has_value()) st.vars["last_" + s.name] = *old->second;
     else st.vars["last_" + s.name] = Value{ value };   // premier ask : pas de fausse alerte
@@ -534,14 +555,19 @@ static void execStart(const Stmt& s, RuntimeState& st) { setMachine(s, st, true)
 static void execStop(const Stmt& s, RuntimeState& st) { setMachine(s, st, false); }
 
 static void execStartState(const Stmt& s, RuntimeState& st) {
-    const std::string state = valueToText(evaluate(s.exprSrc, st));
-    if (state != "on" && state != "off")
-        throw RuntimeError{ "start (état) attend on ou off, reçu « " + state + " »", s.line };
+    const Value v = evaluate(s.exprSrc, st);
+    if (st.err) return;
+    const std::string state = valueToText(v);
+    if (state != "on" && state != "off") {
+        st.fail("start (état) attend on ou off, reçu « " + state + " »", s.line);
+        return;
+    }
     setMachine(s, st, state == "on");
 }
 
 static void execPut(const Stmt& s, RuntimeState& st) {
     Value value = evaluate(s.exprSrc, st);
+    if (st.err) return;
     st.emit("machine", "PUT " + s.machine + " ← " + valueToText(value));
     ++st.effectCount; ++st.obsCount;
     st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "put" }, { "value", valueToText(value) } } });
@@ -552,7 +578,11 @@ static void execPower(const Stmt& s, RuntimeState& st) {
     double axis = 0.0;
     auto it = st.sensors.values.find(s.axis);
     if (it != st.sensors.values.end()) axis = it->second;
-    const double nominal = nominalOf(st, s.machine);
+    double nominal = 0.0;
+    if (!nominalOf(st, s.machine, nominal)) {
+        st.fail("Appareil « " + s.machine + " » : sa puissance nominale n'est pas donnée par le jeu", s.line);
+        return;
+    }
     const double eff = round2(nominal * std::fabs(axis) / 1000.0);
     st.powers[s.machine] = eff;
     st.emit("machine", upperText(s.machine) + " → POWER " + numberToText(eff));
@@ -569,7 +599,9 @@ static void execPower(const Stmt& s, RuntimeState& st) {
 static void execSend(const Stmt& s, RuntimeState& st) {
     const bool isRespond = s.kind == Kind::Respond;
     const bool isReply   = s.kind == Kind::Reply;
-    const std::string text = valueToText(evaluate(s.exprSrc, st));
+    const Value v = evaluate(s.exprSrc, st);
+    if (st.err) return;
+    const std::string text = valueToText(v);
     std::string target = isRespond ? "network" : (!s.target.empty() ? s.target : "network");
     if (isReply) {
         if (st.lastReceived.has_value() && !st.lastReceived->from.empty()) target = st.lastReceived->from;
@@ -579,7 +611,7 @@ static void execSend(const Stmt& s, RuntimeState& st) {
     const std::string targetLabel = target == "network" ? "réseau (diffusion)" : target;
     st.emit("tx", st.localIp + " → " + targetLabel + " : « " + text + " » (" + type + ")");
     ++st.outputs; ++st.effectCount; ++st.obsCount;
-    if (s.freqTicks > 0) st.emit("dim", "(fréquence " + std::to_string(s.freqTicks) + " ignorée en simulation TEST — la cadence réelle dépend du contexte)");
+    /* « frequency (n) » : le moteur pas à pas attend n ticks après cet envoi (executor.cpp). */
     st.evt(EngineEvent{ "send", s.line, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
 }
 
@@ -656,7 +688,9 @@ static void execApprob(const Stmt& s, RuntimeState& st) {
 }
 
 static void execLog(const Stmt& s, RuntimeState& st) {
-    const std::string text = valueToText(evaluate(s.exprSrc, st));
+    const Value v = evaluate(s.exprSrc, st);
+    if (st.err) return;
+    const std::string text = valueToText(v);
     st.log.push_back({ st.ticks, text });
     ++st.effectCount; ++st.obsCount;
     st.evt(EngineEvent{ "log", s.line, text, 0, { { "text", text } } });
@@ -674,14 +708,16 @@ static void execClearLog(const Stmt&, RuntimeState& st) {
     st.emit("dim", "[journal] activité effacée");
 }
 
-static void execClearScreen(const Stmt&, RuntimeState& st) {
+static void execClearScreen(const Stmt& s, RuntimeState& st) {
     if (st.onClearScreen) st.onClearScreen();
+    st.evt(EngineEvent{ "clear-screen", s.line, "", 0, {} });
     st.emit("dim", "(écran effacé)");
     ++st.obsCount;
 }
 
 static void execShow(const Stmt& s, RuntimeState& st) {
     Value raw = evaluate(s.exprSrc, st);
+    if (st.err) return;
     ++st.outputs;
     const std::string text = formatShow(s.exprSrc, raw);
     st.emit("out", "[sortie] " + text);
@@ -770,7 +806,7 @@ const std::vector<CommandDef>& commandTable() {
         "alert to 166.016.016", false, checkSend, execSend },
     CD{ "send", Kind::Send, R"(^(send|message|alert)\s+(.+)$)", true, false, fillSend, nullptr, nullptr,
         F::Reseau, "send message alert to frequency computer", "send <valeur> [to <ip>] [frequency (n)]",
-        "Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit.",
+        "Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit. Avec frequency (n), le programme attend n ticks après l'envoi (lecture provisoire, à confirmer).",
         "send \"RAS\" to 166.016.016 frequency(12)", false, checkSend, execSend },
     CD{ "send-empty", Kind::Bad, R"(^(send|message|alert)$)", true, false, fillSendEmpty, nullptr, nullptr,
         F::Reseau, "send message alert", "send <valeur>", "Un envoi a toujours besoin d'un texte ou d'une valeur.",
