@@ -13,19 +13,28 @@
 
 namespace hel {
 
+/* Sorte d'instruction. Depuis l'étape B (29/11/2026), chaque sorte est décrite UNE fois dans la
+   table des commandes (commands.cpp) : forme, vérifications, action, aide.
+   - Bad    : ligne qui commence par un mot de commande mais mal écrite ; le message d'erreur
+              exact est dans Stmt::badMessage (jamais sautée en silence).
+   - Effect : commande dont tout (forme, vérification, action) est dans sa ligne de la table ;
+              c'est la sorte à utiliser pour AJOUTER une commande simple.
+   - Unknown : ligne qu'aucune entrée de la table ne reconnaît. */
 enum class Kind {
-    Always, AlwaysBad, Repeat, RepeatBad, While, WhileBad,
+    Always, Repeat, While,
     If, ElseIf, Else, Then, CreateCommand,
-    Check, CheckBad,
-    Ask, AskBad, Start, Stop, MachineBad, Put, PutBad, Sup, SupBad,
-    Send, SendBad, Receive, ReceiveBad, ReceiveOnly, Respond, Reply,
-    Wait, WaitBad, Unwait, UnwaitBad,
+    Check,
+    Ask, Start, Stop, Put, Sup,
+    Send, Receive, ReceiveOnly, Respond, Reply,
+    Wait, Unwait,
     Break, Continue, Pause, Resume, Return,
-    Assign, Call, Power, PowerBad, Approb, ApprobBad, Confirm, ConfirmBad,
-    Log, LogBad, Show, ShowLog, ClearLog, ClearScreen,
+    Assign, Call, Power, Approb, Confirm,
+    Log, Show, ShowLog, ClearLog, ClearScreen,
+    Effect, Bad,
     Unknown
 };
 
+struct CommandDef;   // une ligne de la table des commandes (commands.hpp)
 struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
@@ -55,7 +64,7 @@ struct Stmt {
     int freq = 0;               // always repeat frequency(n) (0 = absent)
     int freqTicks = 0;          // send … frequency(n)
     int ticks = -1;             // confirm(n) ; -1 = sans argument
-    int index = 0;              // unwait "n"
+    int index = 0;              // unwait "n" ; 0 = unwait seul (annule l'attente en cours)
     double durTicks = -1;       // wait (120) ; <0 = absent
     std::string suffix;         // wait(…)+ / wait(…)-
     std::string axis;           // x% / y% power — 'x' | 'y'
@@ -64,6 +73,8 @@ struct Stmt {
     bool inlinePopped = false;  // else « ligne plate » adoptant l'instruction suivante
     bool branchAction = false;  // instruction appartenant à une branche then/else adoptée
     std::string orphanThen;     // non vide → « then » sans hôte (raison)
+    const CommandDef* cmd = nullptr;   // entrée de la table qui a reconnu la ligne (nullptr = inconnue)
+    std::string badMessage;            // Kind::Bad : message d'erreur exact (« Syntaxe : … »)
 
     std::vector<StmtPtr> children;
     std::vector<StmtPtr> thenBranch;   // instructions de la branche then (fusionnées, triées par ligne)

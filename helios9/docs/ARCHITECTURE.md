@@ -55,12 +55,14 @@ le code de l'Atelier 3D (`js/atelier/atelier.js`) fonctionne inchangé.
 | `src/lexer.*`    | `tokenizeExpr`, `unquote`, opérateurs (incl. `dif`) |
 | `src/sensors.*`  | Sondes : baselines, `readSensor` (drift), `hiddenDrift`, `formatSensor/Show` ; `x`/`y` joystick (−1000…1000, sans dérive) |
 | `src/expr.*`     | Évaluateur d'expressions : descente récursive (`and/or/not`, `btwn/min/max/abs/simp/random`, `time`, `x'`, `result`) ; `TIME` sentinelle ; regex alert/approb/`dif`-nu |
-| `src/parser.*`   | `parseLines`, `stripComment`, `splitCheckPair`, `splitWait`, `splitApprob`, `splitSendTail`, `classify` (table complète), normalisation `then/else` (then branchAction / orphanThen), numérotation des `wait` par portée |
+| `src/commands.*` | **Étape B : LA table des commandes** — une ligne par commande : forme (regex + `fill`), vérification (`check`), action (`exec`, nullptr pour les structures), aide (forme, phrase, exemple, mots colorés). `classifyLine` lit une ligne avec la table ; `commandsJson` la donne à l'éditeur |
+| `src/parser.*`   | `parseLines`, `stripComment`, `isDeviceName`, normalisation `then/else` (then branchAction / orphanThen), numérotation des `wait` par portée ; la lecture de chaque ligne est faite par `classifyLine` (table) |
+| `src/analyzer.*` | **Étape B : vérification** (port de `analyze` de hel.js, mêmes messages) : tabulations, indentation, guillemets, then orphelin, commandes en double, bloc attendu ; le reste via le `check` de chaque ligne de la table |
 | `src/interpreter.*` | `simulate` porté : `execBlock/execNode/execLoop/execWait/execConditional/execCall/execInterrupt` ; `NetworkBus` simplifié (inbox locale) ; pré-vol `orphanThen` ; `SIM_CYCLES=3`, `STEPS_LIMIT=500`, `CONFIRM_TICKS=20`, `WAIT_MAX_TICKS=5000` |
-| `src/capi.cpp` + `godot/hel_engine.h` | **ABI C publique** : `hel_engine_version`, `hel_engine_run[_ex]`, `hel_engine_run_ex2` (manette+nominal, sur-ensemble additif), `hel_engine_free` → JSON unique `{ok, outputs, lines[], events[], log[]}` |
+| `src/capi.cpp` + `godot/hel_engine.h` | **ABI C publique** : `hel_engine_version`, `hel_engine_run[_ex]`, `hel_engine_run_ex2` (manette+nominal, sur-ensemble additif), `hel_engine_check`, `hel_engine_commands`, `hel_engine_free` → JSON `{ok, outputs, lines[], events[], log[], errors[], warnings[]}` ; depuis 0.11 un programme qui a une erreur n'est pas exécuté |
 | `src/json.hpp`   | Échappement JSON (sortie construite à la main, sans dépendance) |
-| `cli/hel.cpp`    | `hel run|parse <fichier.program>` |
-| `tests/`         | `test_main.cpp` (126 vérifications) + `fixtures/` (13 programmes du seed) |
+| `cli/hel.cpp`    | `hel run|check|parse <fichier.program>`, `hel commandes [--json|--markdown]` |
+| `tests/`         | `test_main.cpp` (126) + `test_noms_et_puissance.cpp` (101, étape A) + `test_verification.cpp` (611, étape B) + `fixtures/` (13 programmes du seed) |
 
 ### Décisions structurantes
 
@@ -86,7 +88,8 @@ le code de l'Atelier 3D (`js/atelier/atelier.js`) fonctionne inchangé.
 
 ### Écarts volontaires vs hel.js (documentés, pas cachés)
 
-- `analyze` **non porté** (reste en JS côté GUI uniquement).
+- ~~`analyze` non porté~~ : porté en C++ à l'étape B (29/11/2026), mêmes messages ; les écarts voulus
+  sont listés et testés dans `test/verification-parite.test.mjs`.
 - Pas de cadence `paceMs` moteur ; rejeu côté pont.
 - `frequency(n)` sur `send` ignoré (comme hel.js en simulation).
 - Événements WASM sérialisés en JSON ; nombres `x.y`/`-x` convertis en Number côté pont.

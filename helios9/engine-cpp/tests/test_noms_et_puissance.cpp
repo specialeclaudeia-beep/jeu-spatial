@@ -120,11 +120,11 @@ int main() {
         CHECK(p.s && p.s->kind == Kind::Break);
     }
     {   /* formes invalides : jamais prises pour un nom */
-        CHECK(parse1("start 2").s->kind == Kind::MachineBad);
-        CHECK(parse1("start engine-2").s->kind == Kind::MachineBad);
-        CHECK(parse1("start (state)").s->kind == Kind::MachineBad);
-        CHECK(parse1("stop").s->kind == Kind::MachineBad);
-        CHECK(parse1("ask temp-2").s->kind == Kind::AskBad);
+        CHECK(parse1("start 2").s->kind == Kind::Bad);
+        CHECK(parse1("start engine-2").s->kind == Kind::Bad);
+        CHECK(parse1("start (state)").s->kind == Kind::Bad);
+        CHECK(parse1("stop").s->kind == Kind::Bad);
+        CHECK(parse1("ask temp-2").s->kind == Kind::Bad);
     }
     {
         auto p = parse1("ask temp");
@@ -141,9 +141,9 @@ int main() {
         CHECK(r.s && r.s->kind == Kind::Power && r.s->machine == "engine");
         auto t = parse1("x% power roue arrière gauche (puissance)");
         CHECK(t.s && t.s->kind == Kind::Power && t.s->machine == "roue arrière gauche" && t.s->name == "puissance" && !t.s->outPrime);
-        CHECK(parse1("x% power (x')").s->kind == Kind::PowerBad);
-        CHECK(parse1("x% power engine-2 (x')").s->kind == Kind::PowerBad);
-        CHECK(parse1("x% power 2 (x')").s->kind == Kind::PowerBad);
+        CHECK(parse1("x% power (x')").s->kind == Kind::Bad);
+        CHECK(parse1("x% power engine-2 (x')").s->kind == Kind::Bad);
+        CHECK(parse1("x% power 2 (x')").s->kind == Kind::Bad);
     }
     {   /* put : noms composés dans les deux formes, espace admise avant la parenthèse */
         auto a = parse1("put power(engine 2) to (50)");
@@ -268,7 +268,7 @@ int main() {
     }
     {
         const char* v = hel_engine_version();
-        CHECK(std::string(v) == "hel-engine 0.10.0-cpp");
+        CHECK(std::string(v) == "hel-engine 0.11.0-cpp");
     }
 
     std::printf("\n%d vérifications (noms composés et puissance), %d échec(s)\n", g_checks, g_failures);
