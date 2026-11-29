@@ -16,6 +16,20 @@
 > C++ (comme godot-cpp par défaut). `hel_engine_run*` reste le bouton TEST (même moteur, durée bornée).
 > Le branchement réel dans l'extension « lumiere » est l'étape E (pas de deuxième extension).
 
+> **Étape D (29/11/2026) — ce que le jeu doit donner et lire.**
+> - **La table des appareils de chaque ordinateur** : `nominalSpec` = `"haut gauche=6000;moteur central=200000;alarm"`
+>   (nom de l'atelier, nominale = poussée max en N ; un nom sans `=` = appareil sans nominale). En mode réel,
+>   rien d'autre n'existe. Pour l'éditeur (TEST avec les vrais appareils) : `hel_orch_create_ex(…, exactDevices=1)`
+>   et `hel_engine_check_ex(source, table, 1, nom)`.
+> - **L'état des appareils à appliquer** : `hel_orch_devices(orch, id)` → `{"devices":[{"name","state","power","nominal"}]}`
+>   (ou les événements « machine » de `hel_orch_output`).
+> - **Le réseau** marche tout seul pendant `hel_orch_tick` : chaque ordinateur a une adresse (`localIp`) ; le jeu dit
+>   seulement qui est joignable (`hel_orch_set_online`, ou `hel_orch_set_machine_online`).
+> - **UPLOAD** (bouton de l'éditeur, étape F) : décrire chaque machine une fois (`hel_orch_add_machine` : nom, adresse,
+>   table des appareils), puis `hel_orch_upload(orch, fichier, source, partagé, machine)` ; le rapport (lignes à
+>   afficher, version, machines mises à jour / ignorées) revient en JSON. `hel_orch_installed` donne l'ordinateur qui
+>   fait tourner un fichier sur une machine ; `hel_orch_installations` donne tout (pour la sauvegarde de partie).
+
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est
 dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
@@ -31,6 +45,7 @@ dans `godot/godot_adapter.cpp` ; `godot/hel_engine.h` est l'ABI C publique.
 | Façade `HelEngineAdapter` (`godot_adapter.cpp`) | ⚠️ code réel, non compilé ici (godot-cpp absent hors ligne) |
 | Analyse statique (`analyze`) | ✅ portée en C++ à l'étape B (`src/analyzer.cpp`, `hel_engine_check`) |
 | Exécution continue + chef d'orchestre (`hel_orch_*`) | ✅ étape C, 98 vérifications (`tests/test_pas_a_pas.cpp`) |
+| Appareils du jeu, réseau, confirm, UPLOAD | ✅ étape D, 234 vérifications (`tests/test_reseau.cpp`) |
 | GDExtension compilée | ❌ à écrire avec godot-cpp (étapes ci-dessous) |
 
 ## 1. Choisir la voie d'intégration
@@ -48,7 +63,7 @@ Plus simple pour un jeu solo, pas distribuable séparément.
 1. **Installer Godot 4.2+** et **godot-cpp** (clone + `scons`).
 2. Créer `gdnative/` dans votre projet avec un `SConstruct` qui compile :
    - `engine-cpp/src/*.cpp` (ast, lexer, sensors, expr, commands, parser, analyzer, executor,
-     orchestrator, interpreter, capi)
+     orchestrator, network, installer, interpreter, capi)
    - `godot/godot_adapter.cpp`
    - votre classe `HelEngineExtension : public GDExtension`
 3. Classe d'exposition minimale (brouillon réellement compilable avec godot-cpp) :

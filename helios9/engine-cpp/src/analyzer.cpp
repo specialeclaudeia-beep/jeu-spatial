@@ -78,7 +78,8 @@ Analysis analyze(const ParsedProgram& parsed, const AnalyzeContext& actx) {
     CheckCtx c(actx, out);
 
     /* Appareils connus : la liste de base + ceux que l'hôte déclare (noms de l'atelier). */
-    for (const auto& m : MACHINES) if (c.knownMachineSet.insert(m).second) c.knownMachines.push_back(m);
+    if (!actx.exactDevices)
+        for (const auto& m : MACHINES) if (c.knownMachineSet.insert(m).second) c.knownMachines.push_back(m);
     for (const auto& d : actx.devices)
         if (d != "*" && isDeviceName(d) && c.knownMachineSet.insert(d).second) c.knownMachines.push_back(d);
 
@@ -128,6 +129,16 @@ Analysis analyze(const ParsedProgram& parsed, const AnalyzeContext& actx) {
         if (n->kind == Kind::Bad) c.error(n->line, n->badMessage);
         else if (n->kind == Kind::Unknown) c.error(n->line, "Syntax unknown and undefined.");
         else if (n->cmd && n->cmd->check) n->cmd->check(*n, c);
+    }
+
+    /* Étape D : des lignes indentées SOUS confirm ne seraient jamais exécutées (avant, elles étaient
+       sautées en silence). La page (§ 12) dit seulement : « Après confirm, le programme expéditeur
+       continue selon les instructions qui suivent » et prévoit un else au même niveau. Un bloc sous
+       confirm n'est pas défini : c'est une erreur claire, rien n'est inventé. */
+    for (const Stmt* n : ordered) {
+        if (n->kind != Kind::Confirm || n->children.empty()) continue;
+        c.error(n->children.front()->line, "Lignes indentées sous « confirm » : la page ne définit pas ce bloc — "
+                "la suite s'écrit au même niveau que confirm (seul un else, au même niveau, est prévu si la confirmation n'arrive pas)");
     }
 
     /* Bloc attendu sous une boucle, un if, un else ou une commande personnalisée. */

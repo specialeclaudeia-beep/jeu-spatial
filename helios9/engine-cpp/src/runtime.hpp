@@ -19,6 +19,17 @@ struct Message {
     std::string type;   // message | alert | approb
     std::string from;
     std::string text;
+    long long arrived = 0;   // tick de l'ordinateur au moment où le message est arrivé (étape D)
+};
+
+/** Un message qui part sur le réseau (étape D) : le chef d'orchestre le remet aux destinataires
+    après le tick (il est lu par eux au tick suivant). */
+struct OutMessage {
+    std::string type;    // message | alert (une demande approb part comme un message, Notion § 12)
+    std::string to;      // une adresse, « computer », ou « network » (diffusion)
+    std::string text;
+    int line = 0;
+    int approbId = 0;    // > 0 : cet envoi est la demande approb n° approbId
 };
 
 struct ApprobRecord {
@@ -27,6 +38,8 @@ struct ApprobRecord {
     std::string target;
     long long tick = 0;
     bool resolved = false;
+    long long sentAt = 0;       // tick du moteur au moment de l'envoi (une réponse doit arriver après)
+    bool peerPresent = false;   // TEST : le destinataire est dans le TEST (pas de confirmation simulée)
 };
 
 struct LogEntry { long long tick = 0; std::string text; };
@@ -60,6 +73,11 @@ struct RuntimeState {
     /* Mode TEST (vrai) : sondes simulées (dérive), nominale 2000 par défaut, confirmation simulée.
        Mode réel (faux) : les valeurs viennent du jeu (update_inputs), rien n'est inventé. */
     bool testMode = true;
+    /* Table des appareils (étape D). exactDevices vrai : seuls les appareils donnés par le jeu
+       existent (mode réel, ou TEST avec la table du jeu). Faux : la liste de démonstration
+       d'Arena (engine, cooler…) sert, en TEST seulement. */
+    bool exactDevices = false;
+    std::unordered_set<std::string> deviceNames;
     std::unordered_set<std::string> keysDown;   // touches tenues (mode réel, « while "c" pressed »)
 
     /* Erreur d'exécution en cours (pas d'exceptions C++) : rangée par fail(), lue par le moteur. */
@@ -73,6 +91,7 @@ struct RuntimeState {
     std::unordered_map<std::string, double> powers;         // puissances en cours par appareil (x%/y% power)
     std::unordered_map<std::string, double> nominalPower;   // nominale par appareil — fournie par l'hôte (jamais définitive)
     double defaultNominalPower = 2000.0;                    // repli simulateur — surchargeable par l'hôte
+    std::unordered_set<std::string> defaultNominalNoticed;  // TEST : appareils déjà signalés « nominale par défaut »
     std::unordered_map<std::string, std::optional<Value>> vars;   // optional<Value> : nullopt = supprimée par sup
     std::optional<std::unordered_map<std::string, Value>> primeScope;
     std::optional<Value> lastReturn;
@@ -88,6 +107,7 @@ struct RuntimeState {
     std::vector<ApprobRecord> approbs;
     std::vector<ApprobRecord> pendingApprobs;
     std::vector<Message> inbox;
+    std::vector<OutMessage> outbox;   // envois du tick en cours, que le réseau va remettre (étape D)
     std::optional<Message> lastReceived;
     std::vector<LogEntry> log;
     std::vector<LoopRecord> loopStack;

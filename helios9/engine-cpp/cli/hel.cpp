@@ -5,12 +5,16 @@
                    (le TEST : le programme est vérifié d'abord, une erreur → rien ne tourne ;
                     puis il tourne pas à pas, en mode TEST, pendant N ticks au plus — 600 par défaut)
            hel orchestre <a.program> [<b.program> …] [--test] [--ticks N] [--joystick x,y]
-                   [--nominal "engine=4000;*=2000"] [--sensors "temp=650"] [--keys "c"] [--budget N]
-                   [--quiet] [--mesure]
+                   [--nominal "engine=4000;*=2000"] [--appareils "alarm;lights"] [--ip "166.016.001,166.016.002"]
+                   [--sensors "temp=650"] [--keys "c"] [--budget N] [--quiet] [--mesure]
                    (plusieurs ordinateurs ensemble, avec le chef d'orchestre, pendant N ticks — 600 par
                     défaut ; sans --test, c'est le mode réel : les sondes et les nominales viennent des
-                    options, rien n'est inventé ; --mesure affiche le temps de calcul par tick)
-           hel check <fichier.program | -> [--devices "a;b 2"] [--installed "a;b"] [--computer NOM] [--json]
+                    options, rien n'est inventé ; --mesure affiche le temps de calcul par tick.
+                    Étape D : les ordinateurs se parlent par le réseau ; --ip donne leurs adresses dans
+                    l'ordre des fichiers ; en mode réel, seuls les appareils de --nominal et --appareils existent)
+           hel check <fichier.program | -> [--devices "a;b 2"] [--appareils "a;b 2"] [--installed "a;b"] [--computer NOM] [--json]
+                   (--devices : appareils EN PLUS de la liste de démonstration ; --appareils : LA table du jeu,
+                    rien d'autre n'existe — comme dans le jeu, étape D)
                    (vérification seule ; « - » = lire le programme sur l'entrée standard)
            hel parse <fichier.program>
            hel commandes [--json | --markdown]   (la table des commandes, avec l'aide)
@@ -37,8 +41,8 @@ using namespace hel;
 
 static int usage() {
     std::fprintf(stderr, "usage: hel run <fichier.program> [--seed N] [--events] [--quiet] [--ticks N] [--budget N]\n"
-                         "       hel orchestre <a.program> [<b.program> ...] [--test] [--ticks N] [--joystick x,y] [--nominal \"a=w;*=w\"] [--sensors \"temp=650\"] [--keys \"c\"] [--quiet] [--mesure]\n"
-                         "       hel check <fichier.program | -> [--devices \"a;b\"] [--installed \"a;b\"] [--computer NOM] [--json]\n"
+                         "       hel orchestre <a.program> [<b.program> ...] [--test] [--ticks N] [--joystick x,y] [--nominal \"a=w;*=w\"] [--appareils \"a;b\"] [--ip \"ip1,ip2\"] [--sensors \"temp=650\"] [--keys \"c\"] [--quiet] [--mesure]\n"
+                         "       hel check <fichier.program | -> [--devices \"a;b\"] [--appareils \"a;b\"] [--installed \"a;b\"] [--computer NOM] [--json]\n"
                          "       hel parse <fichier.program>\n"
                          "       hel commandes [--json | --markdown]\n");
     return 2;
@@ -113,6 +117,7 @@ static int runOrchestra(int argc, char** argv) {
     long long ticks = 600;
     bool quiet = false, measure = false;
     Inputs inputs;
+    std::vector<std::string> ips, extraDevices;
     for (int i = 2; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--test")) base.testMode = true;
         else if (!std::strcmp(argv[i], "--quiet")) quiet = true;
@@ -123,6 +128,12 @@ static int runOrchestra(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--nominal") && i + 1 < argc) parseValues(argv[++i], base.nominalPower, true);
         else if (!std::strcmp(argv[i], "--sensors") && i + 1 < argc) parseValues(argv[++i], inputs.sensors, false);
         else if (!std::strcmp(argv[i], "--keys") && i + 1 < argc) inputs.keysDown = splitList(argv[++i]);
+        else if (!std::strcmp(argv[i], "--appareils") && i + 1 < argc) extraDevices = splitList(argv[++i]);
+        else if (!std::strcmp(argv[i], "--ip") && i + 1 < argc) {
+            std::istringstream ss(argv[++i]);
+            std::string ip;
+            while (std::getline(ss, ip, ',')) { ip = trimText(ip); if (!ip.empty()) ips.push_back(ip); }
+        }
         else if (argv[i][0] == '-' && argv[i][1] == '-') return usage();
         else files.push_back(argv[i]);
     }
@@ -141,7 +152,9 @@ static int runOrchestra(int argc, char** argv) {
         spec.name = name;
         spec.seed = base.seed + k;
         for (const auto& [dev, w] : base.nominalPower) { (void)w; if (dev != "*") spec.devices.push_back(dev); }
+        for (const auto& dev : extraDevices) if (std::find(spec.devices.begin(), spec.devices.end(), dev) == spec.devices.end()) spec.devices.push_back(dev);
         std::sort(spec.devices.begin(), spec.devices.end());
+        if (k < ips.size()) spec.localIp = ips[k];
         const int id = orch.create(source, spec);
         ids.push_back(id);
         names.push_back(name);
@@ -201,6 +214,7 @@ int main(int argc, char** argv) {
         for (int i = 3; i < argc; ++i) {
             if (!std::strcmp(argv[i], "--json")) json = true;
             else if (!std::strcmp(argv[i], "--devices") && i + 1 < argc) actx.devices = splitList(argv[++i]);
+            else if (!std::strcmp(argv[i], "--appareils") && i + 1 < argc) { actx.devices = splitList(argv[++i]); actx.exactDevices = true; }
             else if (!std::strcmp(argv[i], "--installed") && i + 1 < argc) { actx.hasInstalled = true; actx.installed = splitList(argv[++i]); }
             else if (!std::strcmp(argv[i], "--computer") && i + 1 < argc) actx.computerName = argv[++i];
             else return usage();

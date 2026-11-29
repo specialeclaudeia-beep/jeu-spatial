@@ -154,7 +154,7 @@ static std::string checkAndRun(const char* source, const SimContext& ctx, const 
 
 extern "C" {
 
-const char* hel_engine_version(void) { return "hel-engine 0.12.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre (29/11/2026)
+const char* hel_engine_version(void) { return "hel-engine 0.13.0-cpp"; }   // 0.10 : noms composés ; 0.11 : vérification en C++ + table des commandes ; 0.12 : moteur pas à pas + chef d'orchestre ; 0.13 : appareils du jeu, réseau, UPLOAD (29/11/2026)
 
 /* élargissement fmix32 — graine 32 bits → état 64 bits déterministe */
 static uint64_t seed64(uint32_t s) {
@@ -236,6 +236,16 @@ const char* hel_engine_run_ex3(const char* source,
 const char* hel_engine_check(const char* source, const char* deviceSpec) {
     AnalyzeContext actx;
     parseDeviceSpec(deviceSpec, nullptr, actx.devices);
+    return dupCString(analysisJson(analyzeSource(source ? source : "", actx)));
+}
+
+/* 0.13 (étape D) : vérifie avec LA table des appareils du jeu (exactDevices = 1 : seuls les
+   appareils de deviceSpec existent, comme en vrai) et le nom de l'ordinateur (pour les messages). */
+const char* hel_engine_check_ex(const char* source, const char* deviceSpec, int exactDevices, const char* computerName) {
+    AnalyzeContext actx;
+    parseDeviceSpec(deviceSpec, nullptr, actx.devices);
+    actx.exactDevices = exactDevices != 0;
+    actx.computerName = computerName ? computerName : "";
     return dupCString(analysisJson(analyzeSource(source ? source : "", actx)));
 }
 
@@ -373,6 +383,99 @@ const char* hel_orch_status(int orch, int id) {
     Orchestrator* o = orchestra(orch);
     if (!o) return dupCString("{\"id\":" + std::to_string(id) + ",\"exists\":false}");
     return dupCString(o->statusJson(id));
+}
+
+/* ═══ Étape D (0.13) : table des appareils, réseau, machines, UPLOAD ═══ */
+
+int hel_orch_create_ex(int orch, const char* source, const char* name, const char* localIp,
+                       int testMode, int testTicks, unsigned int seed,
+                       double defaultNominalPower, const char* nominalSpec, int exactDevices) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return 0;
+    ComputerSpec spec;
+    spec.name = name ? name : "";
+    spec.localIp = localIp ? localIp : "";
+    spec.testMode = testMode != 0;
+    spec.testTicks = testTicks > 0 ? testTicks : (testTicks == 0 ? 600 : 0);
+    spec.seed = seed ? seed64(seed) : seed64(42);
+    spec.traceLines = spec.testMode;
+    spec.exactDevices = exactDevices != 0;
+    if (std::isfinite(defaultNominalPower) && defaultNominalPower > 0.0) spec.defaultNominalPower = defaultNominalPower;
+    SimContext tmp;
+    parseDeviceSpec(nominalSpec, &tmp, spec.devices);
+    spec.nominalPower = tmp.nominalPower;
+    return o->create(source ? source : "", spec);
+}
+
+int hel_orch_set_online(int orch, int id, int online) {
+    Orchestrator* o = orchestra(orch);
+    return o && o->setOnline(id, online != 0) ? 1 : 0;
+}
+
+const char* hel_orch_devices(int orch, int id) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return dupCString("{\"id\":" + std::to_string(id) + ",\"exists\":false,\"devices\":[]}");
+    return dupCString(o->devicesJson(id));
+}
+
+int hel_orch_add_machine(int orch, const char* name, const char* ip, const char* nominalSpec) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return 0;
+    MachineSpec m;
+    m.name = name ? name : "";
+    m.ip = ip ? ip : "";
+    SimContext tmp;
+    parseDeviceSpec(nominalSpec, &tmp, m.devices);
+    m.nominalPower = tmp.nominalPower;
+    return o->addMachine(m);
+}
+
+int hel_orch_remove_machine(int orch, int machine) {
+    Orchestrator* o = orchestra(orch);
+    return o && o->removeMachine(machine) ? 1 : 0;
+}
+
+int hel_orch_set_machine_online(int orch, int machine, int online) {
+    Orchestrator* o = orchestra(orch);
+    return o && o->setMachineOnline(machine, online != 0) ? 1 : 0;
+}
+
+const char* hel_orch_upload(int orch, const char* file, const char* source, int shared, int ownerMachine) {
+    Orchestrator* o = orchestra(orch);
+    UploadReport rep;
+    if (o) {
+        UploadRequest r;
+        r.file = file ? file : "";
+        r.source = source ? source : "";
+        r.shared = shared != 0;
+        r.owner = ownerMachine;
+        rep = o->upload(r);
+    } else {
+        rep.lines.push_back({ "err", "UPLOAD refusé — chef d'orchestre inconnu.", 0 });
+    }
+    std::ostringstream os;
+    auto ids = [&](const std::vector<int>& v) { os << "["; for (size_t i = 0; i < v.size(); ++i) { if (i) os << ","; os << v[i]; } os << "]"; };
+    os << "{\"ok\":" << (rep.ok ? "true" : "false") << ",\"version\":" << rep.version << ",\"lines\":[";
+    for (size_t i = 0; i < rep.lines.size(); ++i) {
+        if (i) os << ",";
+        os << "{\"type\":" << jsonString(rep.lines[i].type) << ",\"text\":" << jsonString(rep.lines[i].text) << "}";
+    }
+    os << "],\"updated\":"; ids(rep.updated);
+    os << ",\"skipped\":"; ids(rep.skipped);
+    os << ",\"computers\":"; ids(rep.computers);
+    os << "}";
+    return dupCString(os.str());
+}
+
+int hel_orch_installed(int orch, int machine, const char* file) {
+    Orchestrator* o = orchestra(orch);
+    return o ? o->installedComputer(machine, file ? file : "") : 0;
+}
+
+const char* hel_orch_installations(int orch) {
+    Orchestrator* o = orchestra(orch);
+    if (!o) return dupCString("{\"machines\":[],\"files\":[]}");
+    return dupCString(o->installationsJson());
 }
 
 } // extern "C"

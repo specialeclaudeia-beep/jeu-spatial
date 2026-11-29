@@ -27,7 +27,7 @@ namespace hel_godot {
 
 class HelEngineAdapter {
 public:
-    /* Version du moteur, ex. "hel-engine 0.12.0-cpp". */
+    /* Version du moteur, ex. "hel-engine 0.13.0-cpp". */
     static std::string version() { return hel_engine_version(); }
 
     /* Exécute un programme et renvoie le résultat JSON complet

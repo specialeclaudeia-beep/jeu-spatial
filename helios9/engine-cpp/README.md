@@ -26,6 +26,21 @@
 > valeur absente = erreur, rien d'inventé). Le TEST (`Simulate`, `hel_engine_run*`) utilise le même moteur
 > en mode TEST, borné à 600 ticks (10 s de jeu) par défaut. Nouveaux : `hel_engine_run_ex3`, `hel_orch_*`,
 > `hel run --ticks N`, `hel orchestre`. Version `hel-engine 0.12.0-cpp`.
+>
+> **Étape D (29/11/2026).** **Table des appareils du jeu** : en mode réel (et en TEST si on le demande,
+> `exactDevices`), seuls les appareils donnés par le jeu existent ; un appareil hors table est une erreur
+> de vérification (`start`, `stop`, `= start (…)`, `put`, `x%/y% power`). La liste d'Arena (`MACHINES`)
+> ne sert plus qu'au TEST sans table. **Réseau** (`src/network.cpp`) : après chaque tick, le chef
+> d'orchestre remet les envois (`RuntimeState::outbox`) aux ordinateurs visés (même IP, ou tous pour une
+> diffusion), lus au tick suivant ; jamais à soi-même ; TEST et vrai réseau séparés ; destinataire
+> injoignable = erreur chez l'expéditeur, qui continue ; boîte de réception bornée (1000).
+> **`confirm`** attend une vraie réponse de l'ordinateur visé (`Executor::markApprobSent`, rien
+> d'automatique hors TEST). Un bloc indenté sous `confirm` est refusé. **UPLOAD** (`src/installer.cpp`) :
+> machines (`addMachine`), versions, local/partagé, hors ligne, programme vérifié sur chaque machine.
+> Nouveaux : `hel_engine_check_ex`, `hel_orch_create_ex`, `hel_orch_set_online`, `hel_orch_devices`,
+> `hel_orch_add_machine`, `hel_orch_remove_machine`, `hel_orch_set_machine_online`, `hel_orch_upload`,
+> `hel_orch_installed`, `hel_orch_installations` ; `hel check --appareils`, `hel orchestre --ip --appareils`.
+> Version `hel-engine 0.13.0-cpp`.
 
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité
@@ -36,23 +51,26 @@ sans dépendance, ~3 000 lignes.
 
     src/            ast, lexer, sensors, expr + exprtree (calculs précompilés), commands (LA table des commandes),
                     parser, analyzer (vérification), executor (moteur pas à pas), orchestrator (chef d'orchestre),
+                    network (le réseau, étape D), installer (machines et UPLOAD, étape D),
                     interpreter (le TEST, borné), capi (ABI C), json
     cli/hel.cpp     outil `hel run|check|parse <fichier.program> …`, `hel orchestre a.program b.program …`
                     et `hel commandes [--json|--markdown]`
     tests/          test_main.cpp (126 vérifications) + test_noms_et_puissance.cpp (101, étape A)
                     + test_verification.cpp (611, étape B) + test_pas_a_pas.cpp (98, étape C)
+                    + test_reseau.cpp (234, étape D)
                     + fixtures/ (13 programmes du seed)
     godot/          hel_engine.h (ABI C publique) · godot_adapter.cpp · INTEGRATION-GODOT.md
 
 ## Build & tests natifs (g++ 14 ou clang++ ≥ 15)
 
     make            # CLI + tests
-    make test       # 126 + 101 + 611 + 98 vérifications, et le moteur compilé sans exceptions
+    make test       # 126 + 101 + 611 + 98 + 234 vérifications, et le moteur compilé sans exceptions
     make cli
     ./build/hel run tests/fixtures/PROPULSION-1/Showcase/grand-finale.program [--ticks 600] [--budget 1000]
     ./build/hel orchestre a.program b.program [--test] [--ticks 600] [--joystick 500,0]
-                    [--nominal "engine 2=4000"] [--sensors "temp=650"] [--keys "c"] [--quiet] [--mesure]
-    ./build/hel check <fichier.program | -> [--devices "engine 2;thruster left"] [--json]
+                    [--nominal "engine 2=4000"] [--appareils "alarm"] [--ip "166.016.001,166.016.002"]
+                    [--sensors "temp=650"] [--keys "c"] [--quiet] [--mesure]
+    ./build/hel check <fichier.program | -> [--devices "engine 2;thruster left"] [--appareils "engine 2"] [--json]
     ./build/hel parse <fichier.program>     # dump des instructions normalisées
     ./build/hel commandes                   # la table des commandes avec l'aide
 

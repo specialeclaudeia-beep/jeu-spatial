@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Version du moteur, ex. "hel-engine 0.12.0-cpp". Chaîne statique — ne pas libérer. */
+/* Version du moteur, ex. "hel-engine 0.13.0-cpp". Chaîne statique — ne pas libérer. */
 const char* hel_engine_version(void);
 
 /* Vérifie puis (si aucune erreur) simule un programme. Retourne un JSON :
@@ -49,6 +49,12 @@ const char* hel_engine_run_ex2(const char* source,
    "engine 2;thruster left" (un « =watts » après le nom est accepté et ignoré).
    Retourne {"ok":bool,"errors":[{"line","message"}...],"warnings":[...]} — à libérer avec hel_engine_free(). */
 const char* hel_engine_check(const char* source, const char* deviceSpec);
+
+/* 0.13 (étape D) : comme hel_engine_check, avec LA table des appareils du jeu.
+   exactDevices = 1 : seuls les appareils de deviceSpec existent (comme dans le jeu) ; un appareil
+   hors table est une erreur pour start, stop, = start (…), put et x%/y% power.
+   computerName : nom de l'ordinateur, repris dans les messages. À libérer avec hel_engine_free(). */
+const char* hel_engine_check_ex(const char* source, const char* deviceSpec, int exactDevices, const char* computerName);
 
 /* La table des commandes du langage (0.11), pour l'éditeur : coloration et aide.
    {"commands":[{"id","family","familyLabel","words":[...],"syntax","help","example","block","error"}...],
@@ -108,8 +114,48 @@ int  hel_orch_destroy(int orch, int id);
    status : "créé", "en marche", "en pause", "fini", "en erreur", "arrêté", "refusé" (ou "inconnu").
    À libérer avec hel_engine_free(). */
 const char* hel_orch_output(int orch, int id);
-/* {"id","exists","name","status","test","ticks","steps","testLimit","errors":[...],"warnings":[...]} — à libérer avec hel_engine_free(). */
+/* {"id","exists","name","status","test","ticks","steps","testLimit","ip","online","machine","file","version",
+    "errors":[...],"warnings":[...]} — à libérer avec hel_engine_free(). */
 const char* hel_orch_status(int orch, int id);
+
+/* ═══ Étape D (0.13) : appareils du jeu, réseau, machines, UPLOAD ═════════════
+   TABLE DES APPAREILS : en mode réel, seuls les appareils donnés par le jeu existent (nominalSpec :
+   "engine 2=4000;alarm" — un nom sans « = » est un appareil sans nominale). Un appareil hors table
+   est une erreur de vérification. La liste de démonstration d'Arena (engine, cooler…) ne sert plus
+   qu'au TEST sans table.
+   RÉSEAU : après chaque hel_orch_tick, les messages envoyés (send, alert, respond, reply, approb)
+   sont remis aux ordinateurs visés (même adresse IP, ou tous pour une diffusion), qui les lisent au
+   tick suivant. Jamais à soi-même. Un ordinateur en TEST ne parle qu'aux autres ordinateurs en TEST.
+   confirm attend une vraie réponse de l'ordinateur visé par approb (rien n'est confirmé tout seul).
+   Destinataire absent, hors ligne ou arrêté : « Error at line N: Ordinateur … injoignable » chez
+   l'expéditeur, dont le programme continue. */
+/* Comme hel_orch_create ; exactDevices = 1 : en TEST aussi, seuls les appareils de nominalSpec existent
+   (le mode réel l'est toujours). */
+int  hel_orch_create_ex(int orch, const char* source, const char* name, const char* localIp,
+                        int testMode, int testTicks, unsigned int seed,
+                        double defaultNominalPower, const char* nominalSpec, int exactDevices);
+/* Joignable par le réseau (1 au départ). Hors ligne : ne reçoit plus rien. */
+int  hel_orch_set_online(int orch, int id, int online);
+/* L'état de ses appareils, à appliquer dans le jeu :
+   {"id","exists","exact","devices":[{"name","state":"on"|"off","power":n|null,"nominal":n|null}]} */
+const char* hel_orch_devices(int orch, int id);
+/* UPLOAD. Le jeu décrit d'abord ses machines (nom de l'atelier, adresse, appareils et nominales) :
+   hel_orch_add_machine renvoie un numéro de machine (> 0). */
+int  hel_orch_add_machine(int orch, const char* name, const char* ip, const char* nominalSpec);
+int  hel_orch_remove_machine(int orch, int machine);         /* arrête aussi ses programmes */
+int  hel_orch_set_machine_online(int orch, int machine, int online);
+/* Installe un fichier programme et le lance : vérifié d'abord sur chaque machine visée (une erreur
+   → rien n'est changé) ; version + 1 ; local (shared = 0) : sur ownerMachine ; partagé (shared = 1) :
+   sur les machines qui le font déjà tourner, ou sur toutes au premier UPLOAD ; une machine hors ligne
+   garde sa version. Si le programme tournait déjà sur une machine, le MÊME ordinateur repart du début
+   avec la nouvelle version. Retourne
+   {"ok","version","lines":[{"type","text"}...],"updated":[machines],"skipped":[machines],"computers":[ordinateurs]}. */
+const char* hel_orch_upload(int orch, const char* file, const char* source, int shared, int ownerMachine);
+/* Numéro de l'ordinateur qui fait tourner ce fichier sur cette machine (0 : aucun). */
+int  hel_orch_installed(int orch, int machine, const char* file);
+/* {"machines":[{"id","name","ip","online","programs":[{"file","version","computer","status"}]}],
+    "files":[{"file","shared","version","owner","installedOn":[...]}]} */
+const char* hel_orch_installations(int orch);
 
 #ifdef __cplusplus
 } /* extern "C" */
