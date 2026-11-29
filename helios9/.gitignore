@@ -1,0 +1,3 @@
+# Fichiers produits par la compilation du moteur C++ (régénérés par make)
+engine-cpp/build/
+node_modules/

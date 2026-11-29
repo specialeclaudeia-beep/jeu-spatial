@@ -1,0 +1,60 @@
+# GRAND FINALE — SÉQUENCE DE DÉCOLLAGE D'URGENCE
+# RV Cassiopeia · Pont moteurs · HELIOS-9 / LUTIN-9
+# Acte I  : auto-test + mise en pression
+# Acte II : garde thermique active (le réacteur chauffe)
+# Acte III: crise thermique → arrêt moteur + boucliers + alarme
+
+seuil_attention = 640
+seuil_critique = 644
+integrite_min = 90
+fuel_min = 20
+o2_min = 18
+tension_min = 22
+
+show "GRAND FINALE — séquence engagée"
+start reactor
+start lights
+start airlock
+start generator
+send "AUTO-TEST EN COURS"
+ask hull
+if hull < integrite_min
+    then show "COQUE ENCRASSÉE — MODE PRUDENCE"
+    start shields
+else
+    show "COQUE NOMINALE"
+ask fuel
+if fuel < fuel_min
+    then send "CARBURANT BAS — RECETTE ÉCLAIR"
+    show fuel
+
+always repeat frequency(120)
+    ask temp
+    ask pressure
+    ask fuel
+    ask o2
+    ask voltage
+    show temp
+    check temp/last_temp
+    if dif
+        log "delta thermique détecté"
+    if temp > seuil_critique
+        then stop engine
+        start alarm
+        start shields
+        start cooler
+        send "OVERHEAT CRITIQUE — MOTEUR COUPÉ"
+    else if temp > seuil_attention
+        then start cooler
+        send "SURCHAUFFE — REFROIDISSEMENT ACTIF"
+    else
+        send "SYSTÈMES NOMINAUX"
+    if voltage < tension_min
+        then start generator
+        send "BUS FAIBLE — GÉNÉRATEUR EN APPUI"
+    if o2 < o2_min
+        then start alarm
+        send "O2 BAS — CONFINEMENT SAS"
+    if pressure > 1.4
+        then show "PRESSION HAUTE — PURGE LENTE"
+    show fuel

@@ -541,6 +541,13 @@ façon Star Wars (jet de 3 000 m/s), qui suit de vraies lois là où elles exist
 - Extraits à écouter : 22 à 26 (allumage puis coupure, paliers de poussée, aile gauche puis droite, chambre qui
   chauffe, vol vertical).
 
+## HELIOS-9 (les ordinateurs du vaisseau, en cours)
+Le dossier `helios9/` contient HELIOS-9, fait par Gwenaël avec Arena IA : le langage HEL-Lang des
+ordinateurs du vaisseau, son moteur en C++ (qui fait foi) et un éditeur web gardé comme modèle. Godot
+n'importe pas encore ce dossier : il n'est pas branché dans le jeu (ce sera l'étape E, puis un écran à
+part comme l'atelier à l'étape F). Voir `helios9/LISEZMOI.md` ; tests : `npm test` et
+`npm run test:cpp` dans `helios9/`.
+
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
   que des lois : le vaisseau lui-même vient de son plan.

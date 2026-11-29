@@ -1,0 +1,11 @@
+# SÉCURITÉ-1 · Verrouillage du sas
+# Sas fermé si pression extérieure anormale
+
+cycles = 0
+always repeat frequency(120)
+    ask pressure
+    if pressure < 0.80
+        then stop airlock
+        send "SAS VERROUILLÉ — dépression"
+    else
+        show "sas nominale"

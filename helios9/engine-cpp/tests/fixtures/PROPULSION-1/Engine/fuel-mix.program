@@ -1,0 +1,11 @@
+# PROPULSION-1 · Correction de mélange carburant
+# Arrêt réacteur si la pression cuve chute
+
+mix = 21
+always repeat frequency(30)
+    ask pressure
+    if pressure < 0.95
+        then stop reactor
+        send "MIXTURE LEAN — pression en chute"
+    else
+        show mix

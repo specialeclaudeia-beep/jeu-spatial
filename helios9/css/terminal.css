@@ -1,0 +1,80 @@
+/* ═══════════ Terminal / console ═══════════ */
+
+#terminal-resizer {
+  height: 6px; cursor: row-resize; background: var(--line);
+  position: relative; z-index: 5;
+  transition: background .15s;
+  display: none;
+}
+#editor-zone.terminal-visible #terminal-resizer { display: block; }
+#terminal-resizer:hover, #terminal-resizer.is-dragging { background: var(--green-dim); }
+#terminal-resizer::after {
+  content: ""; position: absolute; left: 50%; top: 2px; width: 44px; height: 2px;
+  border-radius: 1px; background: var(--text-faint); transform: translateX(-50%);
+}
+#terminal-resizer:hover::after { background: var(--green); }
+
+#terminal-panel {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--terminal-bg);
+  border-top: 1px solid var(--line-strong);
+}
+#editor-zone.terminal-visible #terminal-panel { display: flex; }
+
+.terminal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; height: 32px; flex: 0 0 32px;
+  border-bottom: 1px solid var(--line);
+  background: #101815;
+  user-select: none;
+}
+.terminal-title { display: flex; align-items: center; gap: 8px; font-size: 9.5px; font-weight: 700; letter-spacing: .2em; color: var(--text-dim); }
+.terminal-title svg { width: 14px; height: 14px; color: var(--green-dim); }
+.terminal-badge {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: .1em;
+  color: var(--red); border: 1px solid rgba(240,68,68,.5); background: var(--red-soft);
+  border-radius: 999px; padding: 1px 8px; text-transform: uppercase;
+}
+.terminal-actions { display: flex; gap: 2px; }
+
+.terminal-body {
+  flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+  padding: 8px 12px 14px;
+  font-family: var(--font-mono); font-size: 11px; line-height: 1.6;
+}
+
+.term-line { display: flex; gap: 10px; white-space: pre-wrap; word-break: break-word; border-radius: 3px; padding: 0 4px; }
+.term-line:hover { background: rgba(56,214,107,.035); }
+.term-time { color: var(--text-faint); flex: 0 0 auto; font-size: 9.5px; padding-top: 1px; user-select: none; }
+.term-text { flex: 1 1 auto; }
+
+.term-cmd  .term-text { color: #8FE3AC; }
+.term-out  .term-text { color: #DCE8E0; }
+.term-ok   .term-text { color: var(--green); }
+.term-err  .term-text { color: var(--red); }
+.term-warn .term-text { color: var(--warn); }
+.term-info .term-text { color: #8FA79B; }
+.term-tx   .term-text { color: #6FB7D6; }
+.term-machine .term-text { color: #C9D6CE; }
+.term-dim  .term-text { color: var(--text-faint); }
+
+/* Rappel discret de la différence TEST / UPLOAD dans le panneau */
+.terminal-foot {
+  flex: 0 0 auto; border-top: 1px solid var(--line);
+  padding: 3px 12px; font-size: 8.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--text-faint); display: flex; justify-content: space-between;
+}
+.terminal-foot b { color: var(--text-dim); font-weight: 600; }
+
+/* Bouton « afficher le terminal » (quand masqué) */
+#terminal-restore {
+  position: absolute; right: 14px; bottom: 0;
+  background: var(--panel); color: var(--text-dim);
+  border: 1px solid var(--line-strong); border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .18em;
+  padding: 4px 14px 2px; cursor: pointer; z-index: 6;
+}
+#terminal-restore:hover { color: var(--green); border-color: var(--green-dim); }

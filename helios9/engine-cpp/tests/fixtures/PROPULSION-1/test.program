@@ -1,0 +1,17 @@
+# Bac à sable — test.program
+# L'exemple ci-dessous illustre une commande personnalisée :
+# « create command » + appel avec paramètres obligatoires.
+
+seuil = 640
+create command diagnostic (sonde)
+    show sonde
+    log "diagnostic demandé"
+
+always repeat frequency(120)
+    ask temp
+    diagnostic (temp)
+    if temp > seuil
+        then stop engine
+        send "OVERHEAT"
+    else
+        send "RAS"

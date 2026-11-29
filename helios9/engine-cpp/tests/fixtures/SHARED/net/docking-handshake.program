@@ -1,0 +1,11 @@
+# PARTAGÉ · Poignée d'arrimage (protocole v6)
+# Échange de telemetrie avec la station / autre vaisseau
+
+attempt = 0
+always repeat frequency(30)
+    ask pressure
+    if pressure > 1.15
+        then stop airlock
+        send "HARD DOCK ABORT — surpression"
+    else
+        send "PING DOCK"

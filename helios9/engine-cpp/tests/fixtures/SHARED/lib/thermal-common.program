@@ -1,0 +1,16 @@
+# PARTAGÉ · Bibliothèque thermique commune
+# Logique partagée moteur + habitat + navigation
+
+warn_level = 600
+crit_level = 650
+always repeat frequency(60)
+    ask temp
+    check temp/last_temp
+    if dif
+        log "delta thermique détecté"
+    if temp > crit_level
+        send "THERMAL CRITICAL"
+    else if temp > warn_level
+        send "THERMAL WARNING"
+    else
+        send "THERMAL OK"

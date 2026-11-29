@@ -1,0 +1,11 @@
+# PROPULSION-1 · Boucle thermique moteur MK-IV
+# Surchauffe -> arrêt d'urgence + alerte bus
+
+seuil = 650
+always repeat frequency(120)
+    ask temp
+    if temp > seuil
+        then stop engine
+        send "OVERHEAT"
+    else
+        send "RAS"

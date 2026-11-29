@@ -1,0 +1,177 @@
+/* ═══════════ Panneau gauche ═══════════ */
+
+/* ── Carte ordinateur ── */
+.computer-card {
+  margin-top: 8px;
+  background: linear-gradient(160deg, #1A2420 0%, var(--panel-2) 55%);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--green-dim);
+  box-shadow: 0 6px 18px -10px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.03);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  transition: border-color .2s;
+}
+.computer-card.is-online   { border-left-color: var(--green); box-shadow: 0 6px 22px -10px rgba(23,107,58,.5), inset 0 1px 0 rgba(56,214,107,.12); }
+.computer-card.is-degraded { border-left-color: var(--warn); }
+.computer-card.is-offline  { border-left-color: var(--red); opacity: .92; }
+
+.computer-row-top { display: flex; gap: 10px; align-items: flex-start; }
+.computer-chip-icon { width: 30px; height: 30px; color: var(--green); flex: 0 0 auto; margin-top: 2px; }
+.computer-card.is-offline .computer-chip-icon { color: var(--text-faint); }
+.computer-meta { min-width: 0; }
+.computer-name {
+  font-family: var(--font-mono); font-size: 14px; font-weight: 700;
+  letter-spacing: .1em; color: #F0F7F1;
+}
+.computer-role { font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+
+.computer-ip-row {
+  display: flex; align-items: baseline; gap: 2px;
+  margin: 10px 0 8px; padding: 6px 9px;
+  background: var(--terminal-bg); border: 1px solid var(--line); border-radius: 4px;
+  font-family: var(--font-mono);
+}
+.computer-ip { font-size: 13px; color: var(--green); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.computer-port { font-size: 11px; color: var(--text-faint); }
+
+.computer-status { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
+.status-text { font-family: var(--font-mono); letter-spacing: .1em; text-transform: uppercase; font-size: 9.5px; color: var(--text-dim); }
+.computer-card.is-online   .status-text { color: var(--green); }
+.computer-card.is-degraded .status-text { color: var(--warn); }
+.computer-card.is-offline  .status-text { color: var(--red); }
+.computer-uptime { margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+.computer-switch { display: block; margin-top: 10px; }
+.computer-switch-label { display: block; font-size: 9px; letter-spacing: .18em; color: var(--text-faint); text-transform: uppercase; margin-bottom: 4px; }
+.computer-switch select {
+  width: 100%; height: 30px; padding: 0 8px;
+  background: var(--panel-3); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 4px;
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em;
+  cursor: pointer; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%), linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+.computer-switch select:focus { border-color: var(--green-dim); outline: none; }
+
+/* ── Composants ── */
+.components-head { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; }
+.components-count { font-family: var(--font-mono); font-size: 9.5px; color: var(--green); background: var(--green-soft); border: 1px solid var(--green-dim); border-radius: 999px; padding: 1px 8px; }
+.component-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 148px; overflow-y: auto; }
+.component-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 6px; border-radius: 4px; font-size: 11px;
+  border: 1px solid transparent;
+}
+.component-item:hover { background: var(--panel-2); border-color: var(--line); }
+.component-icon { width: 15px; height: 15px; color: var(--text-dim); flex: 0 0 auto; }
+.component-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.component-state { font-family: var(--font-mono); font-size: 9px; letter-spacing: .08em; color: var(--text-faint); text-transform: uppercase; }
+.component-item.is-ok   .component-state { color: var(--green); }
+.component-item.is-warn .component-state { color: var(--warn); }
+.component-item.is-off  .component-state { color: var(--red); }
+.component-item.is-ok   .component-icon  { color: #59C98B; }
+.component-item.is-warn .component-icon  { color: var(--warn); }
+.component-item.is-off  .component-icon  { color: var(--red); }
+
+/* ── Commandes HEL-Lang ── */
+.commands-block { padding-top: 8px; }
+.collapse-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--text-faint);
+}
+.collapse-toggle .chev { width: 13px; height: 13px; transition: transform .18s; }
+.collapse-toggle[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.commands-hint { margin-left: auto; font-size: 9px; color: var(--text-faint); letter-spacing: .06em; font-style: italic; }
+
+/* Le panneau de commandes défile lui-même : la liste des commandes est longue,
+   sans plafond l'explorateur (min-height 180px) serait repoussé sous la ligne de flottaison. */
+.commands-panel { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 20vh; overflow-y: auto; padding-right: 2px; }
+.commands-panel.is-collapsed { display: none; }
+
+.cmd-group { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.cmd-group-head {
+  width: 100%; display: flex; align-items: center; gap: 6px;
+  background: var(--panel-2); border: 0; color: var(--text-dim);
+  font-size: 9.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+  padding: 5px 8px; cursor: pointer; text-align: left;
+}
+.cmd-group-head:hover { color: var(--text); }
+.cmd-group-head .chev { width: 11px; height: 11px; transition: transform .15s; }
+.cmd-group.is-closed .cmd-group-head .chev { transform: rotate(-90deg); }
+.cmd-group-body { display: flex; flex-direction: column; padding: 4px; background: var(--panel); gap: 1px; }
+.cmd-group.is-closed .cmd-group-body { display: none; }
+
+.cmd-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 4px 7px; border-radius: 4px; border: 1px solid transparent;
+  background: transparent; cursor: pointer; text-align: left;
+}
+.cmd-item:hover { background: var(--green-softer); border-color: var(--green-dim); }
+.cmd-sig { font-family: var(--font-mono); font-size: 10.5px; color: var(--green); letter-spacing: .03em; }
+.cmd-desc { font-size: 9px; color: var(--text-faint); }
+
+/* ── Explorateur ── */
+.explorer-block { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 180px; border-bottom: 0; }
+.explorer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.explorer-actions { display: flex; gap: 4px; }
+
+.explorer-tree { flex: 0 0 auto; }
+
+.tree-section { margin-bottom: 4px; }
+.tree-section-head {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 9px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--text-faint); padding: 4px 2px;
+  border-bottom: 1px dashed var(--line);
+  margin-bottom: 2px;
+}
+.tree-section-head svg { width: 12px; height: 12px; }
+.tree-section-count { margin-left: auto; font-family: var(--font-mono); color: var(--text-faint); }
+
+.tree-row {
+  position: relative;
+  display: flex; align-items: center; gap: 4px;
+  height: 25px; padding-right: 4px;
+  border-radius: 4px; border: 1px solid transparent;
+  cursor: pointer; user-select: none;
+  color: var(--text-dim);
+}
+.tree-row:hover { background: var(--panel-2); color: var(--text); }
+.tree-row.is-selected { background: var(--panel-3); border-color: var(--line-strong); }
+.tree-row.is-open { color: var(--text); }
+.tree-row.is-drop-target { border-color: var(--green); background: var(--green-soft); }
+.tree-row.is-dragging { opacity: .4; }
+
+.tree-indent { flex: 0 0 auto; display: flex; }
+.tree-indent i { width: 14px; border-left: 1px solid var(--line); display: block; height: 25px; margin-left: 7px; }
+
+.tree-chev {
+  width: 14px; height: 14px; flex: 0 0 14px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-faint); transition: transform .15s;
+}
+.tree-chev svg { width: 11px; height: 11px; }
+.tree-row[aria-expanded="true"] .tree-chev { transform: rotate(90deg); }
+.tree-spacer { flex: 0 0 14px; }
+
+.tree-icon { width: 15px; height: 15px; flex: 0 0 auto; color: var(--text-dim); }
+.tree-row.is-folder .tree-icon { color: #C9B96B; }
+.tree-row.is-file-shared .tree-icon { color: #6FB7D6; }
+.tree-row.is-file-local  .tree-icon { color: var(--green); }
+
+.tree-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-family: var(--font-mono); letter-spacing: .01em; }
+.tree-badge { font-family: var(--font-mono); font-size: 8px; color: var(--text-faint); border: 1px solid var(--line-strong); border-radius: 3px; padding: 0 3px; }
+
+.tree-row-actions { display: none; gap: 2px; flex: 0 0 auto; }
+.tree-row:hover .tree-row-actions, .tree-row:focus-within .tree-row-actions { display: flex; }
+.tree-row-actions .icon-btn { width: 20px; height: 20px; }
+.tree-row-actions .icon-btn svg { width: 12px; height: 12px; }
+.tree-row-actions .icon-btn--danger:hover { color: var(--red); background: var(--red-soft); }
+
+.tree-empty { padding: 14px 8px; text-align: center; color: var(--text-faint); font-size: 10.5px; font-style: italic; }
+
+.explorer-legend { display: flex; gap: 14px; padding: 8px 4px 2px; border-top: 1px solid var(--line); margin-top: 6px; }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; font-size: 9px; color: var(--text-faint); letter-spacing: .03em; }
+.legend-item svg { width: 12px; height: 12px; color: var(--green); }
+.legend-item--shared svg { color: #6FB7D6; }

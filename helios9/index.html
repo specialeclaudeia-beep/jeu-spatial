@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>HELIOS-9 — Atelier de programmation embarquée · RV Cassiopeia</title>
+<meta name="description" content="Éditeur de code embarqué pour les ordinateurs du RV Cassiopeia : HEL-Lang, explorateur de fichiers local/partagé, terminal, tests et déploiement simulés." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23111715' d='M16 1l13 7.5v15L16 31 3 23.5v-15L16 1z'/%3E%3Cpath fill='none' stroke='%2338D66B' stroke-width='2' d='M16 4l10.5 6v12L16 28 5.5 22V10L16 4z'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2338D66B'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/topbar.css" />
+<link rel="stylesheet" href="css/sidebar.css" />
+<link rel="stylesheet" href="css/editor.css" />
+<link rel="stylesheet" href="css/terminal.css" />
+<link rel="stylesheet" href="css/modal.css" />
+<link rel="stylesheet" href="css/atelier.css" />
+</head>
+<body>
+
+<!-- ══════════════════ BARRE SUPÉRIEURE ══════════════════ -->
+<header id="topbar">
+  <div class="tb-brand">
+    <svg class="tb-logo" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="none" stroke="currentColor" stroke-width="2" d="M16 3l11.3 6.5v13L16 29 4.7 22.5v-13L16 3z"/>
+      <circle cx="16" cy="16" r="3.4" fill="currentColor"/>
+      <path stroke="currentColor" stroke-width="1.6" d="M16 8.5v4M16 19.5v4M8.5 16h4M19.5 16h4"/>
+    </svg>
+    <div class="tb-brand-text">
+      <span class="tb-app">HELIOS-9</span>
+      <span class="tb-sub">Programmation embarquée · RV Cassiopeia</span>
+    </div>
+  </div>
+
+  <div class="tb-actions" role="toolbar" aria-label="Actions du programme">
+    <button id="btn-test" class="tb-btn tb-btn--test" title="Exécuter le programme en mode test (n'installe rien) — Ctrl+Entrée">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4.5 2.7v10.6c0 .8.9 1.3 1.6.9l8.2-5.3c.6-.4.6-1.4 0-1.8L6.1 1.8c-.7-.4-1.6.1-1.6.9z"/></svg>
+      <span>TEST</span>
+    </button>
+    <button id="btn-upload" class="tb-btn tb-btn--upload" title="Installer la version courante sur la machine (diffusion à toutes les machines si le programme est partagé)">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 11.5V2.5M4.8 6 8 2.8 11.2 6"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M2.5 13.5h11"/></svg>
+      <span>UPLOAD</span>
+    </button>
+    <button id="btn-stop" class="tb-btn tb-btn--stop" title="Arrêter l'exécution en cours" disabled>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2" fill="currentColor"/></svg>
+      <span>STOP</span>
+    </button>
+    <span class="tb-sep" aria-hidden="true"></span>
+    <button id="btn-new-file" class="tb-btn tb-btn--ghost" title="Créer un nouveau fichier .program">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9.5 1.5H4.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V4.5l-3-3z"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M9.5 1.5v3h3M8 7.5v4M6 9.5h4"/></svg>
+      <span>ADD NEW FILE</span>
+    </button>
+    <button id="btn-atelier" class="tb-btn tb-btn--atelier" title="Atelier 3D — rejouer l'exécution du programme avec LUTIN-9, en direct">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M8 1.5 14 5v6l-6 3.5L2 11V5l6-3.5z"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M2.2 5.1 8 8.4l5.8-3.3M8 8.4v6"/></svg>
+      <span>ATELIER 3D</span>
+    </button>
+  </div>
+
+  <div class="tb-right">
+    <div class="tb-link" id="tb-link" title="État de la liaison avec la passerelle du vaisseau">
+      <span class="tb-link-dot"></span>
+      <span class="tb-link-text">LIAISON NOMINALE</span>
+    </div>
+    <div class="tb-clock" id="tb-clock" title="Heure du vaisseau (UTC)">--:--:--</div>
+  </div>
+</header>
+
+<!-- ══════════════════ ZONE DE TRAVAIL ══════════════════ -->
+<main id="workbench">
+
+  <!-- ── Panneau gauche : ordinateur + langage + explorateur ── -->
+  <aside id="sidebar" aria-label="Panneau ordinateur">
+
+    <!-- Ordinateur sélectionné -->
+    <section class="side-block computer-block">
+      <div class="side-label">Ordinateur sélectionné</div>
+      <div class="computer-card" id="computer-card">
+        <div class="computer-row-top">
+          <svg class="computer-chip-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="7" y="7" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <rect x="10.2" y="10.2" width="3.6" height="3.6" fill="currentColor"/>
+            <path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M9.5 4v3M14.5 4v3M9.5 17v3M14.5 17v3M4 9.5h3M4 14.5h3M17 9.5h3M17 14.5h3"/>
+          </svg>
+          <div class="computer-meta">
+            <div class="computer-name" id="computer-name">—</div>
+            <div class="computer-role" id="computer-role">—</div>
+          </div>
+        </div>
+
+        <div class="computer-ip-row">
+          <span class="computer-ip" id="computer-ip">000.000.000</span>
+          <span class="computer-port" id="computer-port">:2222</span>
+        </div>
+
+        <div class="computer-status" id="computer-status">
+          <span class="status-dot" id="status-dot"></span>
+          <span class="status-text" id="status-text">—</span>
+          <span class="computer-uptime" id="computer-uptime"></span>
+        </div>
+
+        <label class="computer-switch">
+          <span class="computer-switch-label">CALCULATEUR</span>
+          <select id="computer-select" aria-label="Sélectionner un ordinateur"></select>
+        </label>
+      </div>
+
+      <!-- Composants installés -->
+      <div class="components-head">
+        <span class="side-label side-label--inline">Composants</span>
+        <span class="components-count" id="components-count">0</span>
+      </div>
+      <ul class="component-list" id="component-list" aria-label="Composants installés"></ul>
+    </section>
+
+    <!-- Aide : commandes du langage HEL -->
+    <section class="side-block commands-block">
+      <button class="collapse-toggle" id="commands-toggle" aria-expanded="true" aria-controls="commands-panel">
+        <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 6l3 3 3-3"/></svg>
+        <span class="side-label side-label--inline">Commandes HEL-Lang</span>
+        <span class="commands-hint">clic = insérer</span>
+      </button>
+      <div class="commands-panel" id="commands-panel"></div>
+    </section>
+
+    <!-- Explorateur de fichiers -->
+    <section class="side-block explorer-block">
+      <div class="explorer-head">
+        <span class="side-label side-label--inline">Fichiers</span>
+        <div class="explorer-actions">
+          <button id="btn-new-folder" class="icon-btn" title="Nouveau dossier dans l'emplacement sélectionné">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.5 1.6h5.5a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z"/><path stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M8 7.2v3.4M6.3 8.9h3.4"/></svg>
+          </button>
+          <button id="btn-new-file-side" class="icon-btn" title="Nouveau fichier dans l'emplacement sélectionné">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" d="M9.3 1.8H4.6a1 1 0 0 0-1 1v10.4a1 1 0 0 0 1 1h6.8a1 1 0 0 0 1-1V4.5l-3.1-2.7z"/><path stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M9.3 1.8v2.8h2.9M8 7.3v4M6 9.3h4"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="explorer-tree" id="explorer-tree" role="tree" aria-label="Explorateur de fichiers"></div>
+      <div class="explorer-legend">
+        <span class="legend-item"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M9.2 2H4.8a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h6.4a1 1 0 0 0 1-1V4.8L9.2 2z"/><path fill="currentColor" d="M9.2 2v3h2.9z" stroke="none"/></svg> local (cette machine)</span>
+        <span class="legend-item legend-item--shared"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M9.2 2H4.8a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h6.4a1 1 0 0 0 1-1V4.8L9.2 2z"/><circle cx="8" cy="10" r="2.6"/><path d="M5.4 10h5.2M8 7.4a5.4 5.4 0 0 1 0 5.2M8 7.4a5.4 5.4 0 0 0 0 5.2" fill="none" stroke="currentColor" stroke-width="1.1"/></svg> partagé (toutes machines)</span>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ── Zone centrale : onglets + éditeur + terminal ── -->
+  <section id="editor-zone">
+    <div id="tabs" role="tablist" aria-label="Fichiers ouverts"></div>
+
+    <div id="editor-host" aria-label="Éditeur de code"></div>
+
+    <!-- Poignée de redimensionnement du terminal -->
+    <div id="terminal-resizer" role="separator" aria-orientation="horizontal" aria-label="Redimensionner le terminal" tabindex="0"></div>
+
+    <!-- Terminal / résultats -->
+    <section id="terminal-panel" aria-label="Terminal">
+      <div class="terminal-head">
+        <div class="terminal-title">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6l2.5 2-2.5 2M8 10h3.5"/></svg>
+          <span>TERMINAL — SORTIE / ERREURS</span>
+          <span class="terminal-badge" id="terminal-badge" hidden>0 erreur</span>
+        </div>
+        <div class="terminal-actions">
+          <button id="btn-clear-terminal" class="icon-btn" title="Effacer la sortie">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.8 9.2a1.2 1.2 0 0 0 1.2 1.1h4a1.2 1.2 0 0 0 1.2-1.1L12 4"/></svg>
+          </button>
+          <button id="btn-hide-terminal" class="icon-btn" title="Masquer le terminal">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M4 6.5l4 4 4-4"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="terminal-body" id="terminal-body" aria-live="polite"></div>
+      <div class="terminal-foot" aria-hidden="true">
+        <span><b>TEST</b> vérifie sans installer</span>
+        <span><b>UPLOAD</b> déploie la version sur la/les machine(s)</span>
+      </div>
+    </section>
+    <button id="terminal-restore" hidden>▴ Afficher le terminal</button>
+  </section>
+</main>
+
+<!-- ══════════════════ BARRE DE STATUT ══════════════════ -->
+<footer id="statusbar">
+  <div class="sb-left">
+    <span class="sb-item sb-computer" id="sb-computer">—</span>
+    <span class="sb-sep"></span>
+    <span class="sb-item sb-path" id="sb-path">Aucun fichier</span>
+    <span class="sb-item sb-dirty" id="sb-dirty"></span>
+  </div>
+  <div class="sb-right">
+    <span class="sb-item" id="sb-installed">—</span>
+    <span class="sb-sep"></span>
+    <span class="sb-item sb-cursor" id="sb-cursor">Ln 1, Col 1</span>
+    <span class="sb-sep"></span>
+    <span class="sb-item">HEL-Lang v1.0.0</span>
+    <span class="sb-sep"></span>
+    <span class="sb-item">UTF-8</span>
+    <span class="sb-sep"></span>
+    <button class="sb-reset" id="btn-reset-demo" title="Réinitialiser la démonstration (efface les modifications locales)">réinit. démo</button>
+  </div>
+</footer>
+
+<div id="modal-root"></div>
+
+<!-- ══════════════ ATELIER 3D — exécution visuelle du code ══════════════ -->
+<div id="atelier-overlay" class="atelier-overlay" hidden role="dialog" aria-modal="true" aria-label="Atelier 3D — exécution visuelle du programme">
+  <div class="atelier-shell">
+
+    <header class="atelier-head">
+      <div class="atelier-title">
+        <svg class="atelier-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 2.2 21 7.4v9.2l-9 5.2-9-5.2V7.4l9-5.2z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3.2 7.5 12 12.6l8.8-5.1M12 12.6v9"/></svg>
+        <div class="atelier-title-text">
+          <span class="atelier-title-main">Atelier 3D</span>
+          <span class="atelier-title-sub" id="atelier-program-name">—</span>
+        </div>
+      </div>
+      <div class="atelier-head-actions">
+        <button id="atelier-speed" class="atelier-btn" title="Vitesse de relecture de l'exécution">Vitesse ×1</button>
+        <button id="atelier-rerun" class="atelier-btn" title="Rejouer la séquence depuis le début">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.7 1.6v3h-3"/></svg>
+          Relancer
+        </button>
+        <button id="atelier-stop" class="atelier-btn atelier-btn--danger" title="Arrêter l'exécution" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2" fill="currentColor"/></svg>
+          Arrêter
+        </button>
+        <button id="atelier-close" class="atelier-btn atelier-btn--primary" title="Revenir à l'éditeur (Échap)">
+          Fermer <kbd>Échap</kbd>
+        </button>
+      </div>
+    </header>
+
+    <div class="atelier-body">
+      <div class="atelier-stage" id="atelier-stage">
+        <canvas id="atelier-canvas" aria-label="Scène 3D du pont moteurs"></canvas>
+        <div class="atelier-hud-top" id="atelier-banner" hidden>CYCLE 1 / 3</div>
+        <div class="atelier-caption" id="atelier-caption" aria-live="polite"></div>
+        <div class="atelier-bubble" id="atelier-bubble" hidden></div>
+        <div class="atelier-vignette" id="atelier-vignette" aria-hidden="true"></div>
+        <div class="atelier-stamp" id="atelier-stamp" hidden></div>
+        <div class="atelier-fallback" id="atelier-fallback" hidden>
+          <div class="atelier-fallback-title">WebGL indisponible</div>
+          <p>Le moteur 3D n'a pas pu démarrer dans ce navigateur (accélération graphique désactivée ?).<br>Le programme reste testable via le bouton <b>TEST</b> de l'éditeur.</p>
+        </div>
+      </div>
+
+      <aside class="atelier-panel" aria-label="État de l'exécution">
+        <section class="atelier-card atelier-status-card">
+          <div class="atelier-card-label">LUTIN-9 <span class="atelier-status-dot" id="atelier-status-dot" data-kind="dim"></span></div>
+          <div class="atelier-status-text" id="atelier-status-text">Stand-by</div>
+        </section>
+
+        <section class="atelier-card">
+          <div class="atelier-card-label">Variables</div>
+          <div class="atelier-vars" id="atelier-vars"><span class="atelier-vars-empty">aucune — le programme n'a rien défini</span></div>
+        </section>
+
+        <section class="atelier-card">
+          <div class="atelier-card-label">Sondes</div>
+          <div class="atelier-sondes" id="atelier-sondes"></div>
+        </section>
+
+        <section class="atelier-card atelier-journal-card">
+          <div class="atelier-card-label">Journal</div>
+          <div class="atelier-journal" id="atelier-journal" aria-live="polite"></div>
+        </section>
+      </aside>
+    </div>
+
+    <div class="atelier-ribbon-wrap">
+      <span class="atelier-ribbon-label">Fil d'exécution</span>
+      <div class="atelier-ribbon" id="atelier-ribbon"></div>
+    </div>
+
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
