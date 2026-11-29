@@ -1,6 +1,8 @@
-// Enregistre les classes C++ auprès de Godot : lumière (ArbreLumiere, TrouDeVer) et son (SyntheSon, phase 2).
+// Enregistre les classes C++ auprès de Godot : lumière (ArbreLumiere, TrouDeVer), son (SyntheSon, phase 2)
+// et HELIOS-9 (Helios9 : le moteur HEL-Lang des ordinateurs du vaisseau, étape E du 29/11/2026).
 #include "arbre_lumiere.h"
 #include "chocs_son.h"
+#include "helios9.h"
 #include "synthe_son.h"
 #include "trou_de_ver.h"
 
@@ -22,6 +24,7 @@ static void initialiser(ModuleInitializationLevel p_niveau) {
 	GDREGISTER_CLASS(ChocsSon);    // son, phase 3 : sons brefs fabriqués en direct
 	GDREGISTER_INTERNAL_CLASS(LectureChocsSon);
 	GDREGISTER_CLASS(AnalyseSon);  // son : outil des tests
+	GDREGISTER_CLASS(Helios9);     // HELIOS-9 : le chef d'orchestre des ordinateurs du vaisseau (étape E)
 }
 
 static void terminer(ModuleInitializationLevel p_niveau) {}

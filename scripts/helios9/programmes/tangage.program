@@ -1,0 +1,21 @@
+# HELIOS-9 : programme d'exemple de l'étape E (29/11/2026)
+# Le stick gauche (haut / bas) lève ou baisse le nez avec les 4 petits propulseurs du tangage.
+# Ce programme les commande lui-même : le calcul automatique des poussées ne s'en sert plus.
+# Puissance = poussée max × |y| / 1000 (stick à moitié = la moitié de la poussée).
+# Au clavier : flèche haut / flèche bas.
+always repeat
+    ask y
+    if y > 0
+        start nez bas
+        start queue haut
+        stop nez haut
+        stop queue bas
+        y% power nez bas (y')
+        y% power queue haut (y')
+    else
+        start nez haut
+        start queue bas
+        stop nez bas
+        stop queue haut
+        y% power nez haut (y')
+        y% power queue bas (y')

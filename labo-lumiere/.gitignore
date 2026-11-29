@@ -6,3 +6,4 @@ addons/
 cpp/.sconsign.dblite
 cpp/src/*.os
 cpp/src/*.o
+cpp/obj/

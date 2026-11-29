@@ -3,6 +3,7 @@
 #include "orchestrator_internal.hpp"
 #include "json.hpp"
 #include <algorithm>
+#include <unordered_set>
 
 namespace hel {
 
@@ -209,6 +210,27 @@ size_t Orchestrator::count() const { return computers_.size(); }
 std::vector<int> Orchestrator::ids() const {
     std::vector<int> out;
     for (const auto& [id, c] : computers_) { (void)c; out.push_back(id); }
+    return out;
+}
+
+std::vector<std::string> Orchestrator::programDevices(int id) const {
+    std::vector<std::string> out;
+    const Computer* c = find(id);
+    if (!c) return out;
+    const bool exact = c->exactDevices();
+    const AnalyzeContext actx = analyzeContextFor(c->spec, exact);
+    const std::unordered_set<std::string> table(actx.devices.begin(), actx.devices.end());
+    std::unordered_set<std::string> seen;
+    auto add = [&](const std::string& name) {
+        if (name.empty() || name == "*") return;
+        if (exact && !table.count(name)) return;   // hors table : la vérification l'a déjà refusé
+        if (seen.insert(name).second) out.push_back(name);
+    };
+    for (const Stmt* s : c->parsed.program.ordered) {
+        if (!s) continue;
+        if (!s->machine.empty()) add(s->machine);
+        else if (s->kind == Kind::Assign && table.count(s->name)) add(s->name);   // « engine = on »
+    }
     return out;
 }
 

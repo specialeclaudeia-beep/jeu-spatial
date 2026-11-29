@@ -10,6 +10,14 @@ if env["platform"] == "windows":
     # Tout dans la DLL : rien à installer sur le PC.
     env.Append(LINKFLAGS=["-static", "-static-libgcc", "-static-libstdc++"])
 sources = Glob("src/*.cpp")
+# HELIOS-9 (étape E, 29/11/2026) : le moteur HEL-Lang (helios9/engine-cpp/src) entre dans la MÊME
+# bibliothèque (pas de deuxième extension). Ses fichiers objets vont dans obj/helios9/<cible> pour ne pas
+# salir helios9/ ni mélanger Linux et Windows. Pas cli/ ni tests/ (outils du moteur seul).
+helios = os.path.join("..", "..", "helios9", "engine-cpp", "src")
+env.Append(CPPPATH=[helios])
+for f in sorted(Glob(os.path.join(helios, "*.cpp")), key=str):
+    nom = os.path.splitext(os.path.basename(str(f)))[0]
+    sources.append(env.SharedObject(os.path.join("obj", "helios9", env["suffix"].lstrip("."), nom), f))
 library = env.SharedLibrary(
     "../scripts/lumiere/bin/liblumiere{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
     source=sources,

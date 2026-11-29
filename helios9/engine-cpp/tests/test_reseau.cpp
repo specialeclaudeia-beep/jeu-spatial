@@ -702,7 +702,7 @@ int main() {
     /* ═══════════ 6. L'ABI C de l'étape D ═══════════ */
     {
         const char* v = hel_engine_version();
-        CHECK(std::string(v) == "hel-engine 0.13.0-cpp");
+        CHECK(std::string(v) == "hel-engine 0.14.0-cpp");
         const char* j = hel_engine_check_ex("start engine\n", "engine 2=4000;alarm", 1, "bord");
         CHECK(contains(j, "Appareil « engine » inconnu sur bord — appareils donnés par le jeu : engine 2, alarm"));
         hel_engine_free(j);

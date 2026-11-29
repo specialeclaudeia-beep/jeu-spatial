@@ -163,6 +163,12 @@ public:
     size_t count() const;
     /** {"id","name","status","test","ticks","steps","errors":n,"testLimit":bool} */
     std::string statusJson(int id) const;
+    /** Étape E (29/11/2026) : les appareils que le programme de cet ordinateur commande, dans l'ordre où
+        ils apparaissent dans le texte (nommés par start, stop, put, x% / y% power, « = start (…) », ou
+        « appareil = valeur »). Avec la table du jeu, seuls ses appareils sont gardés. Le jeu s'en sert
+        pour sortir ces propulseurs de sa répartition automatique des poussées (aucune compensation
+        automatique : le programme les commande seul). */
+    std::vector<std::string> programDevices(int id) const;
 
     /** Si la sortie n'est pas lue, elle est coupée au-delà de ce nombre de lignes (mémoire). */
     static constexpr size_t MAX_PENDING_LINES = 20000;
