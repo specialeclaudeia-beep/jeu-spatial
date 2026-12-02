@@ -186,7 +186,7 @@ Les quelques différences voulues avec l'ancienne vérification JS sont listées
   s'affiche et va dans `%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\mesures-pc.md` (environ 30 s).
 - **Dans le cloud** : `engine-cpp/build/hel mesure` (options `--ordinateurs 1,10,50,100`, `--ticks 300`,
   `--repetitions 3`, `--evenements`, `--seulement sature`, `--markdown fichier.md`) ; `make -C engine-cpp mesure`.
-- Version du moteur C++ : `hel-engine 0.15.0-cpp` (écrite une seule fois, dans `engine-cpp/src/version.hpp`).
+- Version du moteur C++ : `hel-engine 0.16.0-cpp` (écrite une seule fois, dans `engine-cpp/src/version.hpp`).
 - Tests : `tests/test_mesures.cpp` (60) dans le moteur ; 8 de plus dans `scenes/tests_helios9.tscn` (44).
   Captures : `outils/captures_helios9_etapeG.gd`.
 
@@ -232,7 +232,10 @@ Ajoutés à l'étape C (le moteur tourne en continu ; ce que Claude a choisi qua
     dès la fin du tour, sans rattraper les tours manqués.
 11. **`repeat (n)` et `while`** : le tour suivant commence tout de suite (dans le même tick).
     **`while "c" pressed`** : un tour par tick, tant que la touche est tenue.
-12. **`send … frequency (n)`** : lu comme « envoyer, puis attendre n ticks ». Notion ne le précise pas.
+12. **`send … frequency (n)`** — TRANCHÉ par Gwenaël le 02/12 : ce n'est pas une attente. Le message part
+    tout de suite, puis il est renvoyé tous les n ticks pendant que le programme continue. Il s'arrête quand
+    la boucle (ou la commande) qui contient la ligne se termine (fin, break, erreur) ; au niveau principal,
+    il continue jusqu'au STOP. Une ligne relue dans une boucle ne lance pas un deuxième envoi.
 13. **`wait (n)`** dure au moins 1 tick, sans limite haute. **`wait (t)` avec une variable** est lu comme
     une condition (« attendre que t soit vrai »), pas comme une durée : seule une durée écrite en
     chiffres, comme `wait (120)`, est une durée.
@@ -265,9 +268,9 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     à qui l'`approb` a été envoyé, arrivé après la demande. `confirm` le prend (il n'est plus dans la boîte
     pour `receive` ; si un `receive` le prend avant, `confirm` ne le voit pas). Un `approb` sans « to »
     (diffusion) : la réponse de n'importe quel ordinateur compte.
-25. **`if message approb …` regarde le dernier message reçu**, même ancien (comme avant). Dans l'exemple
-    de la page, l'ordinateur qui reçoit répond donc « DONE » à chaque tour d'`always repeat` tant qu'aucun
-    autre message n'arrive. À trancher : faut-il oublier le dernier message quand `receive` ne trouve rien ?
+25. **`if message approb …`** — TRANCHÉ par Gwenaël le 02/12 : il répond une seule fois à un message ;
+    le message lu est remplacé par le prochain qui arrive. Dans l'exemple de la page, l'ordinateur qui reçoit
+    répond donc « DONE » une seule fois par demande (avant : à chaque tour d'`always repeat`).
 26. **Lignes indentées sous `confirm`** : refusées (erreur), voir plus haut.
 27. **TEST** : la confirmation est simulée (après 20 ticks) seulement si l'ordinateur visé n'est pas dans
     le TEST ; s'il y est, on attend sa vraie réponse.
@@ -333,10 +336,9 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 53. **Le journal au temps x100** : l'ordinateur de bord range toutes les lignes « machine » (7 par tick avec
     « tangage ») pour le terminal de l'écran HELIOS-9 ; c'est l'essentiel de ses 2,7 ms par image à x100. Si
     c'est trop sur le PC, on pourra n'en garder que les dernières de chaque image (pas fait : rien ne l'exige).
-54. **`send "…" to network`** : la vérification ne donne que deux avertissements (« to » et « network » lus
-    comme des variables), puis le programme s'arrête en erreur à l'exécution (« Élément inattendu « to » »).
-    À trancher : le refuser dès la vérification, ou faire de « network » un nom de « tout le réseau » ?
-    (Aujourd'hui, `send "…"` sans « to » envoie déjà à tout le réseau.) Rien n'a été changé.
+54. **`send "…" to network`** — TRANCHÉ par Gwenaël le 02/12 : « to network » n'existe pas (erreur de la page
+    Notion, qui voulait dire « send (= à tout le réseau) »). `send "salut"` envoie à tout le réseau,
+    `send "salut" to 166.016.016` à lui seul. `send … to network` est refusé dès la vérification.
 55. **La mesure sur le PC** (i3-1005G1) n'est pas faite : la scène `scenes/mesure_helios9.tscn` est prête.
 
 ## La suite (programme A à G)

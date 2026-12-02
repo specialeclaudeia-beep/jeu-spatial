@@ -414,6 +414,13 @@ static void checkSup(const Stmt& s, CheckCtx& c) {
 }
 
 static void checkSend(const Stmt& s, CheckCtx& c) {
+    /* Gwenaël, 02/12 : « to network » n'existe pas (erreur de la page Notion) :
+       send sans « to » envoie déjà à tout le réseau. */
+    static const std::regex toNetwork(R"(\s+to\s+network\s*$)", std::regex::icase);
+    if (std::regex_search(s.exprSrc, toNetwork)) {
+        c.error(s.line, "« to network » n'existe pas : écris send sans « to » pour envoyer à tout le réseau");
+        return;
+    }
     c.checkCond(s.exprSrc, s.line);
     if (s.target != "network" && !isIpLike(s.target))
         c.error(s.line, "Destinataire « " + s.target + " » invalide (attendu : computer ou une adresse chiffrée)");
@@ -651,7 +658,7 @@ static void execSend(const Stmt& s, RuntimeState& st) {
     const std::string targetLabel = target == "network" ? "réseau (diffusion)" : target;
     st.emit("tx", st.localIp + " → " + targetLabel + " : « " + text + " » (" + type + ")");
     ++st.outputs; ++st.effectCount; ++st.obsCount;
-    /* « frequency (n) » : le moteur pas à pas attend n ticks après cet envoi (executor.cpp). */
+    /* « frequency (n) » : le moteur pas à pas renvoie ce message tous les n ticks (executor.cpp). */
     if (st.wantsEvents()) st.evt(EngineEvent{ "send", s.line, text, 0, { { "message", text }, { "to", target }, { "messageType", type } } });
     st.outbox.push_back(OutMessage{ type, target, text, s.line, 0 });   // le réseau le remet après le tick (étape D)
 }
@@ -679,6 +686,7 @@ static void execReceive(const Stmt& s, RuntimeState& st) {
         return;
     }
     st.lastReceived = matches.back();
+    st.lastReceivedUsed = false;   // un nouveau message : if message approb peut y répondre une fois
     std::string suffix = matches.size() > 1 ? " (+" + std::to_string(matches.size() - 1) + " omis)" : "";
     st.emit("tx", "[réseau] ← " + st.lastReceived->type + " de " + st.lastReceived->from + " : « " + st.lastReceived->text + " »" + suffix);
     if (st.wantsEvents()) st.evt(EngineEvent{ "recv", s.line, st.lastReceived->text, 0,
@@ -849,7 +857,7 @@ const std::vector<CommandDef>& commandTable() {
         "alert to 166.016.016", false, checkSend, execSend },
     CD{ "send", Kind::Send, R"(^(send|message|alert)\s+(.+)$)", true, false, fillSend, nullptr, nullptr,
         F::Reseau, "send message alert to frequency computer", "send <valeur> [to <ip>] [frequency (n)]",
-        "Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit. Avec frequency (n), le programme attend n ticks après l'envoi (lecture provisoire, à confirmer).",
+        "Envoie une donnée (message normal) ; message = normal, alert = prioritaire. Sans « to », tout le réseau la voit. Avec frequency (n), le message est renvoyé tous les n ticks pendant que le programme continue, tant que la boucle qui contient la ligne tourne (jusqu'au STOP au niveau principal).",
         "send \"RAS\" to 166.016.016 frequency(12)", false, checkSend, execSend },
     CD{ "send-empty", Kind::Bad, R"(^(send|message|alert)$)", true, false, fillSendEmpty, nullptr, nullptr,
         F::Reseau, "send message alert", "send <valeur>", "Un envoi a toujours besoin d'un texte ou d'une valeur.",

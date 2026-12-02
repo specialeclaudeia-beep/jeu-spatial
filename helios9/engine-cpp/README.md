@@ -62,7 +62,7 @@
 >   tableau (`EventData`) au lieu d'une table.
 > - **mêmes résultats** : 299 programmes × 4 façons de les lancer (1 196 sorties) comparés au moteur d'avant :
 >   0 différence. Tests : `tests/test_mesures.cpp` (60). La version est écrite UNE fois, dans `src/version.hpp`.
->   Le budget reste 1000 instructions par tick. Version `hel-engine 0.15.0-cpp`.
+>   Le budget reste 1000 instructions par tick. Version `hel-engine 0.16.0-cpp`.
 
 
 Portage 1:1 du moteur JavaScript (`js/lang/hel.js` — qui était la source de vérité

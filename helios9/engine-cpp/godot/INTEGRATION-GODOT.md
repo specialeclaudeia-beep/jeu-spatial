@@ -56,7 +56,7 @@
 >   (`ordinateurs_bord.gd`) ; il ne lit que `take_output(id, false, hidden)` et `device_states(id, noms)`.
 > - L'écran HELIOS-9 garde les événements (2e instance, TEST) mais ne convertit que le bilan :
 >   `take_output(id, true, [], ["done"])` (4e argument `event_types` : les autres sont jetés sans être convertis).
-> - Version `hel-engine 0.15.0-cpp` (écrite une seule fois dans `src/version.hpp`).
+> - Version `hel-engine 0.16.0-cpp` (écrite une seule fois dans `src/version.hpp`).
 
 Ce document est la **checklist d'intégration** entre le moteur C++ de `engine-cpp/`
 et un jeu Godot 4 (GDExtension). Rien n'est inventé : le code d'appel réel est

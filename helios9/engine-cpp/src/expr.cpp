@@ -492,10 +492,14 @@ static int evalCNode(const CompiledCond& c, int idx, RuntimeState& st) {
     }
     case CNode::AlertFrom: return inboxHas(st, n.a, n.b) ? 1 : 0;
     case CNode::MessageApprob: {
+        /* Gwenaël, 02/12 : le message est lu une seule fois ; il est remplacé par le prochain qui
+           arrive (avant, le même vieux message répondait « DONE » à chaque tour de boucle). */
         const auto& lr = st.lastReceived;
-        if (!lr.has_value()) return 0;
-        if (lr->type == "message" && normalizeText(lr->text) == n.b) return 1;
-        return (lr->type == "approb" && normalizeText(lr->text) == n.a) ? 1 : 0;
+        if (!lr.has_value() || st.lastReceivedUsed) return 0;
+        const bool hit = (lr->type == "message" && normalizeText(lr->text) == n.b)
+                      || (lr->type == "approb" && normalizeText(lr->text) == n.a);
+        if (hit) st.lastReceivedUsed = true;
+        return hit ? 1 : 0;
     }
     case CNode::Bare: {
         if (!st.pendingCheck.has_value()) { st.fail("« if " + n.a + " » sans « check » immédiatement avant"); return 0; }

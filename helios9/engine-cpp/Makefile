@@ -33,8 +33,9 @@ build/hel.o: cli/hel.cpp build
 # test_reseau (étape D du 29/11 : table des appareils du jeu, réseau entre ordinateurs, confirm, UPLOAD) et
 # test_branchement (étape E du 29/11 : ce dont le jeu a besoin, appareils commandés par un programme).
 # test_mesures (étape G du 29/11 : le moteur plus rapide donne exactement les mêmes résultats ; pire cas borné).
+# test_reponses (02/12 : réponses de Gwenaël, points 12, 25 et 54).
 # « sans-exceptions » : tout le moteur doit compiler sans exceptions C++, comme godot-cpp par défaut.
-test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build/test_verif.o build/test_pas.o build/test_reseau.o build/test_branchement.o build/test_mesures.o build/capi.o sans-exceptions
+test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build/test_verif.o build/test_pas.o build/test_reseau.o build/test_branchement.o build/test_mesures.o build/test_reponses.o build/capi.o sans-exceptions
 	$(CXX) $(CXXFLAGS) $(filter-out build/capi.o,$(OBJ)) build/test_hel.o -o build/test_hel
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_noms.o -o build/test_noms
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_verif.o -o build/test_verif
@@ -42,6 +43,7 @@ test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_reseau.o -o build/test_reseau
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_branchement.o -o build/test_branchement
 	$(CXX) $(CXXFLAGS) $(OBJ) build/test_mesures.o -o build/test_mesures
+	$(CXX) $(CXXFLAGS) $(OBJ) build/test_reponses.o -o build/test_reponses
 	./build/test_hel
 	./build/test_noms
 	./build/test_verif
@@ -49,6 +51,7 @@ test: $(filter-out build/capi.o,$(OBJ)) build/test_hel.o build/test_noms.o build
 	./build/test_reseau
 	./build/test_branchement
 	./build/test_mesures
+	./build/test_reponses
 
 NOEXCEPT_OBJ := $(SRC:src/%.cpp=build/noexcept/%.o)
 sans-exceptions: $(NOEXCEPT_OBJ)
@@ -77,6 +80,9 @@ build/test_branchement.o: tests/test_branchement.cpp $(wildcard src/*.hpp) | bui
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/test_mesures.o: tests/test_mesures.cpp $(wildcard src/*.hpp) | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/test_reponses.o: tests/test_reponses.cpp $(wildcard src/*.hpp) | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Étape G : les mesures du moteur (1, 10, 50, 100 ordinateurs ; programmes de scripts/helios9/mesures/).

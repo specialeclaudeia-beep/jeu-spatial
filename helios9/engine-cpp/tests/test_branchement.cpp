@@ -3,7 +3,7 @@
      répartition automatique des poussées : aucune compensation automatique) ;
    - le chemin complet du jeu : machine décrite par le jeu, UPLOAD, joystick à chaque tick, état des
      appareils lu après chaque tick (comme scripts/helios9/ordinateurs_bord.gd) ;
-   - l'ABI C hel_orch_program_devices et la version (0.15.0-cpp depuis l'étape G). */
+   - l'ABI C hel_orch_program_devices et la version (0.16.0-cpp depuis l'étape G). */
 #include "../src/orchestrator.hpp"
 #include "../src/analyzer.hpp"
 #include "../godot/hel_engine.h"
@@ -196,7 +196,7 @@ int main() {
 
     /* ═══ 3. ABI C ═══ */
     {
-        CHECK(std::string(hel_engine_version()) == "hel-engine 0.15.0-cpp");
+        CHECK(std::string(hel_engine_version()) == "hel-engine 0.16.0-cpp");
         const int orch = hel_orch_new();
         const int id = hel_orch_create_ex(orch, "start nez bas\ny% power queue haut (y')\n", "ordinateur de bord", "",
                                           0, 0, 42, 2000.0, "nez bas=6000;queue haut=6000", 1);
