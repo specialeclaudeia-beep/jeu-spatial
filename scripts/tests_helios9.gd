@@ -296,7 +296,7 @@ func _tests_ecran_au_hangar() -> void:
 	# le premier passage met le programme d'exemple dans le dossier, et il s'ouvre dans un onglet
 	var exemple := FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program"))
 	_resultat(e.fichiers() == PackedStringArray(["tangage.program"]) and e.actif == "tangage.program" and e.ouverts.size() == 1
-		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.15.0-cpp",
+		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.16.0-cpp",
 		"Écran : ouvert au hangar",
 		"fichiers %s, onglet « %s », texte de l'exemple : %s, moteur %s." % [e.fichiers(), e.actif, e.editeur.text == exemple, e.version_moteur])
 

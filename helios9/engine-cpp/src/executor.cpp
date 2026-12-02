@@ -7,7 +7,12 @@
      Wait    : une attente (depuis quel tick, quelles interruptions déjà parties) ;
      Confirm : l'attente d'une confirmation après approb ;
      Call    : l'appel d'une commande personnalisée (variables de l'appelant mises de côté) ;
-     Sleep   : la cadence d'un « send … frequency (n) ».
+     Sleep   : (plus utilisé ; voir « envois répétés » plus bas).
+   Envois répétés (Gwenaël, 02/12) : « send … frequency (n) » n'attend pas. Le message part
+   tout de suite, puis il est renvoyé tous les n ticks pendant que le programme continue.
+   Il s'arrête quand la boucle (ou la commande) qui contient la ligne se termine (fin, break,
+   erreur) ; au niveau principal, il continue jusqu'au STOP. Une ligne n'a jamais qu'un seul
+   envoi répété à la fois : la relire dans une boucle ne lance pas un deuxième envoi.
    runTick() fait avancer le cadre du dessus jusqu'à ce qu'un cadre dise « j'attends
    le tick suivant » ou que le budget d'instructions du tick soit épuisé. Au tick
    suivant, tout reprend au même endroit. break, continue, return et les erreurs
@@ -64,6 +69,14 @@ struct Frame {
     int limit = -1;              // confirm (n) ; -1 = sans limite
     /* Call */
     int callIdx = -1;
+    long long uid = 0;           // Loop / Call : numéro unique (envois répétés)
+};
+
+/* Un « send … frequency (n) » qui se répète (Gwenaël, 02/12). */
+struct RepeatSend {
+    const Stmt* stmt = nullptr;
+    long long next = 0;          // tick du prochain envoi
+    long long anchorUid = 0;     // la boucle / commande qui le contient ; 0 = niveau principal
 };
 
 struct CallSave {
@@ -112,6 +125,8 @@ struct Executor::Impl {
 
     std::vector<Frame> frames;
     std::vector<CallSave> calls;
+    std::vector<RepeatSend> repeats;     // envois répétés en cours
+    long long nextUid = 1;
     std::vector<long long> waitStarts;   // tick de départ de chaque attente ouverte ; -1 = frontière d'un appel
 
     std::vector<const Stmt*> root;
@@ -208,6 +223,7 @@ struct Executor::Impl {
         status = ExecStatus::Failed;
         st.failed = true;
         frames.clear();
+        repeats.clear();
         st.evt(EngineEvent{ "done", 0, "", 0,
             { { "ok", "0" }, { "outputs", std::to_string(st.outputs) }, { "aborted", "0" } } });
     }
@@ -326,13 +342,18 @@ struct Executor::Impl {
 
         /* commande simple : son action est dans la table des commandes */
         if (node->kind != Kind::Bad && node->cmd && node->cmd->exec) {
+            if (node->kind == Kind::Send && node->freqTicks > 0) {
+                /* send … frequency (n) : envoi répété, le programme passe tout de suite à la suite */
+                const long long anchor = currentAnchor();
+                for (const auto& r : repeats)
+                    if (r.stmt == node && r.anchorUid == anchor) return Step::Go;   // déjà en cours : rien de plus
+                node->cmd->exec(*node, st);
+                if (st.err) return raiseFromState(node->line);
+                repeats.push_back(RepeatSend{ node, tick + node->freqTicks, anchor });
+                return Step::Go;
+            }
             node->cmd->exec(*node, st);
             if (st.err) return raiseFromState(node->line);
-            if (node->kind == Kind::Send && node->freqTicks > 0) {
-                /* send … frequency (n) : la ligne prend n ticks (point 12 du LISEZMOI) */
-                Frame s; s.kind = FK::Sleep; s.stmt = node; s.lastTick = tick + node->freqTicks;
-                frames.push_back(std::move(s));
-            }
             return Step::Go;
         }
 
@@ -341,7 +362,7 @@ struct Executor::Impl {
             const bool hasElse = node->kind == Kind::While && node->key.empty()
                 && idx + 1 < sib.size() && sib[idx + 1]->kind == Kind::Else;
             if (hasElse) frames[fi].i = idx + 2;
-            Frame L; L.kind = FK::Loop; L.stmt = node; L.phase = LOOP_INIT; L.elseNode = hasElse ? sib[idx + 1] : nullptr;
+            Frame L; L.kind = FK::Loop; L.stmt = node; L.phase = LOOP_INIT; L.elseNode = hasElse ? sib[idx + 1] : nullptr; L.uid = nextUid++;
             frames.push_back(std::move(L));
             return Step::Go;
         }
@@ -632,6 +653,7 @@ struct Executor::Impl {
                 const int line = k.stmt->line;
                 frames.pop_back();
                 st.lastReceived = reply;
+                st.lastReceivedUsed = false;
                 st.log.push_back({ st.ticks, "confirmation reçue : " + action });
                 st.emit("ok", "[réseau] confirmation reçue de " + reply.from + " — " + action + " (« " + reply.text + " »)");
                 ++st.effectCount; ++st.obsCount;
@@ -648,6 +670,7 @@ struct Executor::Impl {
             const int line = k.stmt->line;
             frames.pop_back();
             st.lastReceived = Message{ "message", from, "DONE" };
+            st.lastReceivedUsed = false;
             st.log.push_back({ st.ticks, "confirmation reçue : " + action });
             st.emit("ok", "[réseau] confirmation reçue (simulée) — " + action);
             ++st.effectCount; ++st.obsCount;
@@ -680,10 +703,41 @@ struct Executor::Impl {
         st.vars = std::move(childScope);
         st.primeScope.reset();
         waitStarts.push_back(-1);   // « time » repart de 0 dans la commande
-        Frame c; c.kind = FK::Call; c.stmt = node; c.callIdx = (int)calls.size() - 1;
+        Frame c; c.kind = FK::Call; c.stmt = node; c.callIdx = (int)calls.size() - 1; c.uid = nextUid++;
         frames.push_back(std::move(c));
         pushBlock(childrenOf(cmd));
         return Step::Go;
+    }
+
+    /* ════════════════════ envois répétés ════════════════════ */
+    /** La boucle ou la commande la plus proche qui contient l'instruction en cours (0 = niveau principal). */
+    long long currentAnchor() const {
+        for (size_t k = frames.size(); k-- > 0;)
+            if (frames[k].kind == FK::Loop || frames[k].kind == FK::Call) return frames[k].uid;
+        return 0;
+    }
+    /** Enlève les envois dont la boucle ou la commande est terminée. */
+    void pruneRepeats() {
+        if (repeats.empty()) return;
+        std::vector<RepeatSend> kept;
+        for (const auto& r : repeats) {
+            bool alive = r.anchorUid == 0;
+            for (size_t k = 0; !alive && k < frames.size(); ++k) alive = frames[k].uid == r.anchorUid;
+            if (alive) kept.push_back(r);
+        }
+        repeats.swap(kept);
+    }
+    /** Renvoie les messages dont c'est le tour. Faux si une erreur a arrêté le programme. */
+    bool fireRepeats() {
+        pruneRepeats();
+        for (auto& r : repeats) {
+            if (tick < r.next) continue;
+            r.stmt->cmd->exec(*r.stmt, st);
+            if (st.err) { raiseFromState(r.stmt->line); pruneRepeats(); return status == ExecStatus::Running; }
+            r.next += r.stmt->freqTicks;
+            if (r.next <= tick) r.next = tick + r.stmt->freqTicks;
+        }
+        return true;
     }
 
     /* ════════════════════ un tick ════════════════════ */
@@ -692,9 +746,15 @@ struct Executor::Impl {
         ++tick;
         st.ticks = tick - 1;   // numéro affiché (lignes, journal, événements) : le premier tick est le tick 0, comme avant
         budget = cfg.budget;
+        if (!fireRepeats()) return;
         for (;;) {
             if (status != ExecStatus::Running) return;
-            if (frames.empty()) { finishOk(); return; }
+            if (frames.empty()) {
+                /* au niveau principal, un envoi répété garde le programme en marche jusqu'au STOP */
+                pruneRepeats();
+                if (repeats.empty()) finishOk();
+                return;
+            }
             syncElapsed();
             Step r = Step::Go;
             switch (frames.back().kind) {
@@ -789,6 +849,7 @@ void Executor::markApprobSent(int approbId, long long round, bool delivered) {
 void Executor::endNow() {
     if (impl_->status != ExecStatus::Running) return;
     impl_->frames.clear();
+    impl_->repeats.clear();
     impl_->finishOk();
 }
 

@@ -158,6 +158,7 @@ struct RuntimeState {
     std::vector<Message> inbox;
     std::vector<OutMessage> outbox;   // envois du tick en cours, que le réseau va remettre (étape D)
     std::optional<Message> lastReceived;
+    bool lastReceivedUsed = false;   // Gwenaël, 02/12 : if message approb répond une seule fois à un message
     std::vector<LogEntry> log;
     std::vector<LoopRecord> loopStack;
     long long obsCount = 0;
