@@ -20,6 +20,8 @@ const Plan = preload("res://scripts/atelier/plan.gd")
 const Partie = preload("res://scripts/partie.gd")
 const MesureHelios9 = preload("res://scripts/helios9/mesure_helios9.gd")
 const DOSSIER := "user://tests_helios9_ecran"
+const DOSSIER_CATALOGUES := "user://tests_helios9_catalogues"
+const Catalogue = preload("res://scripts/helios9/catalogue.gd")
 
 var reussis := 0
 var rates := 0
@@ -33,6 +35,10 @@ func _ready() -> void:
 		_fin()
 		return
 	var etat_avant = Engine.get_meta(EcranHelios9.CLE_ETAT) if Engine.has_meta(EcranHelios9.CLE_ETAT) else null
+	# (les catalogues des tests ne vont jamais avec ceux des vaisseaux du joueur)
+	var catalogues_avant: String = OrdinateursBord.dossier_catalogues
+	OrdinateursBord.dossier_catalogues = DOSSIER_CATALOGUES
+	_vider(DOSSIER_CATALOGUES)
 	_tests_ordinateur_de_bord()
 	_tests_coloration()
 	_tests_mesures()
@@ -42,6 +48,9 @@ func _ready() -> void:
 	await _tests_ecran_en_vol()
 	await _tests_accueil_et_jeu()
 	await _tests_vol_02_12()
+	await _tests_catalogue()
+	_vider(DOSSIER_CATALOGUES)
+	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
 		Engine.set_meta(EcranHelios9.CLE_ETAT, etat_avant)
 	elif Engine.has_meta(EcranHelios9.CLE_ETAT):
@@ -888,3 +897,106 @@ func _tests_vol_02_12() -> void:
 	jeu.queue_free()
 	await _attendre(3)
 
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# CATALOGUE DES VERSIONS (réponses de Gwenaël du 02/12, points 29, 31 et 48)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_catalogue() -> void:
+	# le numéro « de style » : moins d'un quart changé → +0.25, jusqu'à la moitié → +0.5, sinon version entière suivante
+	var n := [Catalogue.suivante("1", 0.1), Catalogue.suivante("1", 0.25), Catalogue.suivante("1", 0.4),
+		Catalogue.suivante("1.25", 0.5), Catalogue.suivante("1.75", 0.8), Catalogue.suivante("2", 1.0)]
+	var dix := ""
+	for k in 10:
+		dix += "# note %d\n" % k
+	var part1: float = Catalogue.part_changee(dix, dix.replace("note 3", "remarque 3"))
+	var part0: float = Catalogue.part_changee(dix, dix)
+	_resultat(n == ["1.25", "1.25", "1.5", "1.75", "2", "3"] and is_equal_approx(part1, 0.1) and part0 == 0.0
+		and Catalogue.nom_fichier("Mon vaisseau/2") == "Mon_vaisseau_2.json",
+		"Catalogue : numéros de version",
+		"%s ; 1 ligne sur 10 changée = %.2f ; texte identique = %.2f ; fichier « %s »." % [n, part1, part0, Catalogue.nom_fichier("Mon vaisseau/2")])
+
+	# chaque UPLOAD est rangé (en vol) ; un texte identique ne fait pas de nouvelle version ; le catalogue est sur le disque
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	var vh := _bord(true)
+	var h = vh[1]
+	h.brancher_catalogue("Essai catalogue")
+	var t1 := "always repeat\n    ask y\n" + dix.substr(0, dix.find("# note 8"))   # 10 lignes
+	var t2 := t1.replace("note 3", "remarque 3")
+	var t3 := "always repeat\n    ask x\n"
+	h.installer("cat.program", t1)
+	var e1: String = h.etiquette("cat.program")
+	h.installer("cat.program", t1)
+	var e1b: String = h.etiquette("cat.program")
+	h.installer("cat.program", t2)
+	var e2: String = h.etiquette("cat.program")
+	h.installer("cat.program", t3)
+	var e3: String = h.etiquette("cat.program")
+	var relu = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	var vs: Array = relu.versions("cat.program")
+	var txt_journal := ""
+	for l in h.journal:
+		txt_journal += String(l["text"]) + "\n"
+	_resultat(e1 == "v1" and e1b == "v1" and e2 == "v1.25" and e3 == "v2" and vs.size() == 3 and relu.installee("cat.program") == "2"
+		and relu.texte("cat.program", "1.25") == t2 and txt_journal.contains("rangé comme v1.25") and h.ligne_etat().contains("cat.program v2"),
+		"Catalogue : chaque UPLOAD est rangé",
+		"%s, %s (même texte), %s, %s ; %d versions sur le disque, installée %s ; ligne d'état « %s »." % [e1, e1b, e2, e3, vs.size(), relu.installee("cat.program"), h.ligne_etat()])
+
+	# réinstaller une ancienne version en vol : elle tourne tout de suite, sans nouvelle version
+	var r: Dictionary = h.reinstaller("cat.program", "1")
+	var relu2 = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	_resultat(bool(r["ok"]) and h.etiquette("cat.program") == "v1" and h.statut("cat.program") == "en marche"
+		and relu2.installee("cat.program") == "1" and relu2.versions("cat.program").size() == 3 and String(r["texte"]) == t1,
+		"Catalogue : réinstaller une ancienne version en vol",
+		"%s ; %s, %s ; installée %s, %d versions." % [r["text"], h.etiquette("cat.program"), h.statut("cat.program"), relu2.installee("cat.program"), relu2.versions("cat.program").size()])
+
+	# partie suivante : l'ordinateur de bord retrouve la version installée, arrêtée ; RUN la lance
+	var vh2 := _bord(true)
+	var h2 = vh2[1]
+	h2.brancher_catalogue("Essai catalogue")
+	var dit: String = h2.restaurer()
+	var st_avant: String = h2.statut("cat.program")
+	var pilotes_avant: int = h2.pilotes.size()
+	var run: Dictionary = h2.relancer("cat.program")
+	_resultat(dit.contains("cat.program v1") and h2.etiquette("cat.program") == "v1" and st_avant == "arrêté" and pilotes_avant == 0
+		and bool(run["ok"]) and h2.statut("cat.program") == "en marche" and String(run["text"]).contains("v1"),
+		"Catalogue : retrouvé à la partie suivante (arrêté)",
+		"« %s » ; statut %s, %d propulseurs pris ; RUN : %s → %s." % [dit, st_avant, pilotes_avant, run["text"], h2.statut("cat.program")])
+
+	# un autre vaisseau a son propre catalogue
+	var vh3 := _bord(true)
+	var h3 = vh3[1]
+	h3.brancher_catalogue("Autre vaisseau")
+	_resultat(h3.restaurer() == "" and h3.programmes.is_empty() and h3.etiquette("cat.program") == "",
+		"Catalogue : un par vaisseau", "le vaisseau « Autre vaisseau » ne retrouve rien de « Essai catalogue ».")
+
+	# au hangar : choisir une version la prépare pour le prochain vol ; l'écran la remet dans le fichier
+	_ecrire_fichier("cat.program", t3)
+	var vh4 := _bord(false)
+	var h4 = vh4[1]
+	h4.brancher_catalogue("Essai catalogue")
+	var e = _ecran(h4, false)
+	await _attendre(3)
+	e.ouvrir("cat.program")
+	await _attendre(2)
+	var liste: Array = e.versions_catalogue("cat.program")
+	var ok_choix: bool = e.choisir_version("cat.program", "1.25")
+	await _attendre(2)
+	var relu3 = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	var fichier_disque := FileAccess.get_file_as_string(DOSSIER.path_join("cat.program"))
+	var badge: Label = null
+	if e.lignes_fichiers.has("cat.program"):
+		badge = (e.lignes_fichiers["cat.program"] as Control).find_child("Texte", true, false)
+	_resultat(liste.size() == 3 and ok_choix and relu3.installee("cat.program") == "1.25" and h4.etiquette("cat.program") == "v1.25"
+		and fichier_disque == t2 and e.editeur.text == t2 and not e.modifie("cat.program") and badge != null and badge.text == "v1.25"
+		and String(e.sb_installe.text).contains("v1.25"),
+		"Catalogue : choisir une version au hangar (écran)",
+		"%d versions listées ; installée %s ; fichier remis à la v1.25 : %s ; badge « %s » ; barre « %s »." % [
+			liste.size(), relu3.installee("cat.program"), fichier_disque == t2, badge.text if badge != null else "?", e.sb_installe.text])
+	# Ctrl+Z dans l'éditeur ramène le texte d'avant le retour de version
+	e.editeur.undo()
+	_resultat(e.editeur.text == t3, "Catalogue : Ctrl+Z annule le retour de version", "texte après Ctrl+Z = la v2 : %s." % (e.editeur.text == t3))
+	e.queue_free()
+	await _attendre(2)

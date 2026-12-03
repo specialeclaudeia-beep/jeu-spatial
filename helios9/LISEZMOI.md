@@ -281,10 +281,16 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     UPLOAD d'un programme partagé n'est pas visée ensuite (comme dans l'outil d'Arena).
 30. **Hors ligne** = « joignable ou non par le réseau » (le jeu décide : câble coupé, machine éteinte…).
     L'électricité (atelier, étape 9) est en pause : rien n'est relié à la batterie pour l'instant.
-31. **Garder les versions installées dans la sauvegarde de partie** : toujours pas fait. Le jeu n'a pas encore de
-    sauvegarde de partie (il ne garde que le dernier vaisseau ouvert), et reprendre une version demande un ajout
-    dans le moteur C++. Aujourd'hui : à chaque partie, l'ordinateur de bord repart vide (première installation =
-    v1).
+31. **Garder les versions installées** — TRANCHÉ par Gwenaël le 02/12 (fait le 03/12) : chaque UPLOAD réussi (en
+    vol aussi) est rangé tout de suite dans le **catalogue** du vaisseau (`user://helios9/catalogues/<nom du
+    vaisseau>.json` : le texte de chaque version et la version installée). À la partie suivante, l'ordinateur de
+    bord retrouve ses versions installées, **arrêtées** (rien ne pousse tout seul au départ) : RUN dans l'écran
+    HELIOS-9 ou F6 les lancent. Le numéro de version (« juste pour le style ») dépend de la part du code changé
+    depuis la version précédente : un quart au plus → + 0.25 (v1 → v1.25), la moitié au plus → + 0.5, plus →
+    version entière suivante. Un texte identique ne fait pas de nouvelle version. Dans l'écran HELIOS-9, un clic
+    sur le numéro de version d'un fichier ouvre son catalogue : en choisir une la réinstalle (en vol : elle tourne
+    tout de suite ; au hangar : au prochain vol) et remet son texte dans le fichier (Ctrl+Z dans l'éditeur
+    l'annule).
 
 Étape E (branchement dans le jeu) : choix provisoires, faits pour que l'essai marche, à confirmer ou changer.
 32. **Le joystick** — TRANCHÉ par Gwenaël le 02/12 : deux modes. En **commandes normales**, le stick pilote le
@@ -330,7 +336,8 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Un seul calculateur dans la liste
     (l'ordinateur de bord), et tous les fichiers sont « locaux » à lui (pas de dossiers ni de fichiers
     partagés : il n'y a qu'un ordinateur).
-48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas).
+48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas). Son
+    catalogue aussi : le fichier renommé repart à la v1.
     **Supprimer** un fichier : son programme installé continue (STOP pour l'arrêter).
 49. **Terminal** : 1500 lignes au plus ; le journal de l'ordinateur de bord garde ses 400 à 500 dernières lignes.
 50. **Polices** : celles qu'Arena demande sous Windows (Segoe UI, Cascadia Mono), sinon les plus proches. Les

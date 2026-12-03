@@ -179,6 +179,7 @@ func _preparer_au_hangar() -> void:
 			plan = autre
 	nom_vaisseau = String(plan.donnees.get("nom", ""))
 	bord = OrdinateursBord.new(VaisseauPhysique.new(plan), false)
+	bord.brancher_catalogue(nom_vaisseau)
 	en_vol = false
 
 
@@ -1089,7 +1090,12 @@ func _ligne_fichier(f: String) -> Control:
 	badge.add_theme_stylebox_override("panel", Style.boite(Color(0, 0, 0, 0), Style.LINE_STRONG, 3, 3.0, 0.0))
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.name = "Badge"
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	badge.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	badge.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			montrer_catalogue(f)
+			badge.accept_event())
 	var bl := Style.label("", 8, Style.TEXT_FAINT, true)
 	bl.name = "Texte"
 	badge.add_child(bl)
@@ -1141,13 +1147,14 @@ func _maj_lignes_fichiers() -> void:
 	for f in lignes_fichiers:
 		var ligne: Control = lignes_fichiers[f]
 		_style_ligne_fichier(ligne, f, false)
-		var p: Dictionary = bord.programme(f) if bord != null else {}
 		var badge: Control = ligne.find_child("Badge", true, false)
 		var t: Label = ligne.find_child("Texte", true, false)
-		badge.visible = not p.is_empty()
-		if not p.is_empty():
-			t.text = "v%d" % int(p["version"])
-			badge.tooltip_text = "installé : version %d (%s)" % [int(p["version"]), bord.statut(f)]
+		var v: String = bord.etiquette(f) if bord != null else ""
+		badge.visible = v != ""
+		if v != "":
+			t.text = v
+			var s: String = bord.statut(f)
+			badge.tooltip_text = "installé : %s (%s)" % [v, s if s != "" else "au prochain vol"] + "\nClic : le catalogue de ses versions (réinstaller une ancienne)"
 
 
 func _rafraichir_onglets() -> void:
@@ -1811,6 +1818,69 @@ func stop() -> void:
 	_maj_tout()
 
 
+# ═══ Catalogue des versions (Gwenaël, 02/12) ═══
+
+## Les versions de ce fichier dans le catalogue du vaisseau : [{"v", "date", "installee"}], de la plus ancienne à la
+## plus récente.
+func versions_catalogue(f: String) -> Array:
+	var out := []
+	if bord == null or bord.catalogue == null:
+		return out
+	var inst: String = bord.catalogue.installee(f)
+	for e in bord.catalogue.versions(f):
+		out.append({"v": String(e["v"]), "date": String(e.get("date", "")), "installee": String(e["v"]) == inst})
+	return out
+
+
+## Clic sur le numéro de version d'un fichier : la liste de ses versions ; en choisir une la réinstalle.
+func montrer_catalogue(f: String) -> void:
+	var vs := versions_catalogue(f)
+	if vs.is_empty():
+		ecrire("info", "%s n'a encore aucune version dans le catalogue : chaque UPLOAD en range une." % f)
+		return
+	var menu := PopupMenu.new()
+	menu.add_theme_font_size_override("font_size", 12)
+	menu.add_separator("Catalogue · " + f)
+	for k in range(vs.size() - 1, -1, -1):   # la plus récente en haut
+		var e: Dictionary = vs[k]
+		menu.add_radio_check_item("v%s   %s%s" % [e["v"], String(e["date"]).replace("T", " ").left(16), "   (installée)" if bool(e["installee"]) else ""], k)
+		menu.set_item_checked(menu.get_item_count() - 1, bool(e["installee"]))
+	menu.id_pressed.connect(func(k: int):
+		choisir_version(f, String(vs[k]["v"])))
+	menu.popup_hide.connect(menu.queue_free)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
+
+
+## Réinstalle la version v de ce fichier (en vol : elle tourne tout de suite ; au hangar : au prochain vol). Son texte
+## revient aussi dans le fichier, pour la relire ou repartir d'elle (Ctrl+Z dans l'éditeur annule ce retour).
+func choisir_version(f: String, v: String) -> bool:
+	if bord == null:
+		return false
+	var r: Dictionary = bord.reinstaller(f, v)
+	_lire_journal()
+	ecrire("ok" if bool(r["ok"]) else "warn", String(r["text"]))
+	var txt := String(r.get("texte", ""))
+	if bool(r["ok"]) and txt != "":
+		var w := FileAccess.open(dossier.path_join(f), FileAccess.WRITE)
+		if w != null:
+			w.store_string(txt)
+			w.close()
+		enregistres[f] = txt
+		if tampons.has(f):
+			tampons[f] = txt
+			if f == actif:
+				editeur.begin_complex_operation()   # (Ctrl+Z ramène le texte d'avant)
+				editeur.select_all()
+				editeur.insert_text_at_caret(txt)
+				editeur.end_complex_operation()
+				verifier()
+	_rafraichir_onglets()
+	_maj_lignes_fichiers()
+	_maj_tout()
+	return bool(r["ok"])
+
+
 func _lire_journal() -> void:
 	if bord == null:
 		return
@@ -1964,8 +2034,9 @@ func _maj_barre_etat() -> void:
 		else:
 			sb_etat.text = "enregistré"
 			sb_etat.add_theme_color_override("font_color", Style.TEXT_FAINT)
-	var p: Dictionary = bord.programme(actif) if bord != null else {}
-	sb_installe.text = "pas installé" if p.is_empty() else "installé v%d (local) · %s" % [int(p["version"]), bord.statut(actif)]
+	var v: String = bord.etiquette(actif) if bord != null else ""
+	var st: String = bord.statut(actif) if bord != null else ""
+	sb_installe.text = "pas installé" if v == "" else "installé %s (local) · %s" % [v, st if st != "" else "au prochain vol"]
 	sb_curseur.text = "Ln %d, Col %d" % [editeur.get_caret_line() + 1, editeur.get_caret_column() + 1]
 
 

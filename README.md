@@ -571,6 +571,10 @@ ligne, terminal, TEST · UPLOAD · RUN · STOP).
 - **Commandes du code** (Options + Créer tenus 2 s, ou F8) : la manette ne pilote plus le vaisseau ; son stick
   gauche est le joystick des programmes et ses boutons sont des touches (`while "croix" pressed`). Le pilote
   automatique (K, N, L) reste prioritaire sur les propulseurs ; les programmes continuent de tourner.
+- **Catalogue des versions** (03/12) : chaque UPLOAD est sauvegardé, avec un numéro selon la part du code
+  changé (v1, v1.25, v1.5, v2…). Un clic sur le numéro d'un fichier montre ses versions ; en choisir une la
+  réinstalle. À la partie suivante, l'ordinateur de bord retrouve ses programmes, arrêtés (RUN ou F6). Un
+  catalogue par vaisseau, dans `user://helios9/catalogues/`.
 - Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
   Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
 - Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.
@@ -617,6 +621,7 @@ environ 5 ms par tick dans le cloud (un tick dure 16,7 ms). Mesurer sur ce PC : 
 - `scripts/lumiere/` : le système de lumière, copie exacte de `labo-lumiere/scripts/lumiere/` (un test le vérifie : on le change dans le labo, puis on recopie).
 - `scripts/lumiere_jeu.gd` : branche le système dans le jeu (Soleil, planète, lampes, visière, posemètre de l'œil).
 - `scripts/helios9/ordinateurs_bord.gd` : HELIOS-9 dans le jeu (l'ordinateur de bord, ses appareils, F6) ;
+  `scripts/helios9/catalogue.gd` : le catalogue des versions de chaque vaisseau ;
   `scripts/helios9/ecran_helios9.gd` (+ `style_helios9.gd`, `coloration_hel.gd`, `scenes/helios9.tscn`) : l'écran de
   programmation (accueil, F7) ; `scripts/tests_helios9.gd` : ses tests (`res://scenes/tests_helios9.tscn`) ;
   `scripts/helios9/mesure_helios9.gd` (+ `scenes/mesure_helios9.tscn`, programmes dans `scripts/helios9/mesures/`) :

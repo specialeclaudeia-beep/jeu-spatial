@@ -19,6 +19,7 @@ extends RefCounted
 ## comprises) pour le terminal de l'écran HELIOS-9 ; le petit cadre du jeu, lui, cache toujours ces lignes.
 
 const TICKS_PAR_SECONDE := 60
+const Catalogue = preload("res://scripts/helios9/catalogue.gd")
 const NOM_MACHINE := "ordinateur de bord"
 const IP_MACHINE := "166.016.900"
 const DOSSIER := "user://helios9/programmes"
@@ -54,6 +55,8 @@ var _ids_pilotes: Array = []
 ## Réglage prévu pour plus tard : mettre faux pour donner la priorité aux programmes.
 var priorite_pilote_auto := true
 var cede := false                    # vrai : le pilote automatique a pris tous les propulseurs
+static var dossier_catalogues := Catalogue.DOSSIER   # (les tests en mettent un à eux)
+var catalogue = null                 # Catalogue des programmes de ce vaisseau (versions, sauvegarde) ; null = aucun
 var _noms_programme := {}            # ordinateur → [version, PackedStringArray des appareils de son programme]
 
 
@@ -130,13 +133,9 @@ func lancer() -> String:
 	var refuses := PackedStringArray()
 	for f in fichiers:
 		var texte := FileAccess.get_file_as_string(dossier.path_join(f))
-		var r: Dictionary = moteur.upload(f, texte, false, machine)
-		for l in r["lines"]:
-			_ecrire(String(l["type"]), String(l["text"]), int(l["tick"]), f)
+		var r := installer(f, texte)
 		if bool(r["ok"]) and (r["computers"] as PackedInt32Array).size() > 0:
-			var id: int = (r["computers"] as PackedInt32Array)[0]
-			_noter_programme(f, id, int(r["version"]))
-			lances.append("%s v%d" % [f, int(r["version"])])
+			lances.append("%s %s" % [f, etiquette(f)])
 		else:
 			refuses.append(f)
 	_mettre_a_jour_pilotes()
@@ -165,17 +164,112 @@ func arreter() -> String:
 
 ## UPLOAD d'UN fichier sur l'ordinateur de bord (le moteur vérifie, donne la version +1 et le lance).
 ## Renvoie le compte rendu du moteur : {"ok", "version", "lines", "computers", …}.
+## Chaque UPLOAD réussi est rangé tout de suite dans le catalogue du vaisseau (Gwenaël, 02/12 : en vol aussi) ;
+## r["etiquette"] = son numéro de version « de style » (1, 1.25, 2…).
 func installer(fichier: String, texte: String) -> Dictionary:
+	var r := _envoyer(fichier, texte)
+	if bool(r["ok"]) and catalogue != null:
+		var c: Dictionary = catalogue.ajouter(fichier, texte)
+		_etiqueter(fichier, String(c["v"]))
+		r["etiquette"] = String(c["v"])
+		if bool(c["nouvelle"]):
+			_ecrire("info", "Catalogue : %s rangé comme v%s (%s du code changé)." % [fichier, c["v"], _pourcent(float(c["part"]))] if catalogue.versions(fichier).size() > 1 else "Catalogue : %s rangé comme v%s (première version)." % [fichier, c["v"]], ticks, fichier)
+		else:
+			_ecrire("info", "Catalogue : %s v%s inchangé (pas de nouvelle version)." % [fichier, c["v"]], ticks, fichier)
+	return r
+
+
+## Le moteur installe ce texte sur l'ordinateur de bord (et le lance). Rien dans le catalogue.
+func _envoyer(fichier: String, texte: String) -> Dictionary:
 	if moteur == null:
-		return {"ok": false, "version": 0, "lines": [{"type": "err", "text": "HELIOS-9 indisponible : la partie C++ (extension « lumiere ») n'est pas chargée", "tick": 0}]}
+		return {"ok": false, "version": 0, "computers": PackedInt32Array(), "lines": [{"type": "err", "text": "HELIOS-9 indisponible : la partie C++ (extension « lumiere ») n'est pas chargée", "tick": 0}]}
 	var r: Dictionary = moteur.upload(fichier, texte, false, machine)
 	for l in r["lines"]:
 		_ecrire(String(l["type"]), String(l["text"]), int(l["tick"]), fichier)
 	if bool(r["ok"]) and (r["computers"] as PackedInt32Array).size() > 0:
 		_noter_programme(fichier, (r["computers"] as PackedInt32Array)[0], int(r["version"]))
+		_etiqueter(fichier, str(int(r["version"])))
 		_lire_sortie((r["computers"] as PackedInt32Array)[0])
 	_mettre_a_jour_pilotes()
 	return r
+
+
+static func _pourcent(part: float) -> String:
+	return "moins de 1 %" if part < 0.01 else "%d %%" % roundi(part * 100.0)
+
+
+# ═══ Le catalogue des versions (Gwenaël, 02/12) ═══
+
+## Branche le catalogue de ce vaisseau (un fichier par nom de vaisseau).
+func brancher_catalogue(nom_vaisseau: String, dossier_catalogue := "") -> void:
+	catalogue = Catalogue.new(nom_vaisseau, dossier_catalogue if dossier_catalogue != "" else dossier_catalogues)
+
+
+## Le numéro de version à montrer : « v1.25 » (catalogue) ; au hangar, la version choisie pour le prochain vol ;
+## "" si ce fichier n'a jamais été installé.
+func etiquette(fichier: String) -> String:
+	var p := programme(fichier)
+	if not p.is_empty():
+		return "v" + String(p.get("etiquette", str(int(p["version"]))))
+	if catalogue != null and catalogue.installee(fichier) != "":
+		return "v" + catalogue.installee(fichier)
+	return ""
+
+
+func _etiqueter(fichier: String, v: String) -> void:
+	var p := programme(fichier)
+	if not p.is_empty():
+		p["etiquette"] = v
+
+
+## Réinstalle une ancienne version du catalogue. En vol : UPLOAD de ce texte tout de suite (elle tourne à la place
+## de l'autre). Au hangar : elle devient la version installée au prochain vol. Renvoie {"ok", "text", "texte"}.
+func reinstaller(fichier: String, v: String) -> Dictionary:
+	if catalogue == null:
+		return {"ok": false, "text": "Pas de catalogue pour ce vaisseau.", "texte": ""}
+	var txt: String = catalogue.texte(fichier, v)
+	if txt == "":
+		return {"ok": false, "text": "%s n'a pas de version v%s dans le catalogue." % [fichier, v], "texte": ""}
+	if not en_vol or moteur == null:
+		catalogue.marquer_installee(fichier, v)
+		return {"ok": true, "texte": txt, "text": "%s v%s choisie : elle sera installée (arrêtée) au prochain vol." % [fichier, v]}
+	var r := _envoyer(fichier, txt)
+	if not bool(r["ok"]):
+		return {"ok": false, "texte": txt, "text": "%s v%s refusée par l'ordinateur de bord (voir les erreurs ci-dessus)." % [fichier, v]}
+	catalogue.marquer_installee(fichier, v)
+	_etiqueter(fichier, v)
+	return {"ok": true, "texte": txt, "text": "%s v%s réinstallée depuis le catalogue : elle tourne maintenant." % [fichier, v]}
+
+
+## Début du vol : l'ordinateur de bord retrouve les versions installées la dernière fois (point 31), ARRÊTÉES
+## (rien ne pousse tout seul au départ) : RUN dans l'écran HELIOS-9 (F7) ou F6 les lancent. "" si rien à retrouver.
+func restaurer() -> String:
+	if catalogue == null or moteur == null or not en_vol:
+		return ""
+	var retrouves := PackedStringArray()
+	for f in catalogue.fichiers:
+		var v: String = catalogue.installee(String(f))
+		var txt: String = catalogue.texte(String(f), v)
+		if v == "" or txt == "":
+			continue
+		var r: Dictionary = moteur.upload(String(f), txt, false, machine)   # (compte rendu pas recopié : rien de neuf)
+		if not bool(r["ok"]) or (r["computers"] as PackedInt32Array).is_empty():
+			_ecrire("warn", "Catalogue : %s v%s n'a pas pu être réinstallé (le vaisseau a changé ?)." % [f, v], ticks, String(f))
+			continue
+		var id: int = (r["computers"] as PackedInt32Array)[0]
+		moteur.stop(id)
+		_lire_sortie(id)
+		_noter_programme(String(f), id, int(r["version"]))
+		var p := programme(String(f))
+		p["etiquette"] = v
+		p["rendu"] = true
+		retrouves.append("%s v%s" % [f, v])
+	_mettre_a_jour_pilotes()
+	if retrouves.is_empty():
+		return ""
+	var txt2 := "HELIOS-9 : programmes retrouvés (arrêtés, F6 ou RUN pour les lancer) : " + ", ".join(retrouves)
+	_ecrire("info", txt2, ticks, "")
+	return txt2
 
 
 ## RUN : relance depuis le début la version INSTALLÉE de ce fichier (pas de nouvelle version).
@@ -189,14 +283,14 @@ func relancer(fichier: String) -> Dictionary:
 	var id := int(p["ordinateur"])
 	var s: String = moteur.status_name(id)
 	if s == "en marche" or s == "en pause":
-		return {"ok": false, "text": "RUN — %s v%d tourne déjà (%s). STOP d'abord pour le relancer depuis le début." % [fichier, int(p["version"]), s]}
+		return {"ok": false, "text": "RUN — %s %s tourne déjà (%s). STOP d'abord pour le relancer depuis le début." % [fichier, etiquette(fichier), s]}
 	var ok: bool = moteur.start(id)
 	p["rendu"] = false
 	_lire_sortie(id)
 	_mettre_a_jour_pilotes()
 	if not ok:
-		return {"ok": false, "text": "RUN refusé — %s v%d ne peut pas démarrer (voir les erreurs ci-dessus)." % [fichier, int(p["version"])]}
-	return {"ok": true, "text": "RUN — %s v%d relancé depuis le début sur l'%s." % [fichier, int(p["version"]), NOM_MACHINE]}
+		return {"ok": false, "text": "RUN refusé — %s %s ne peut pas démarrer (voir les erreurs ci-dessus)." % [fichier, etiquette(fichier)]}
+	return {"ok": true, "text": "RUN — %s %s relancé depuis le début sur l'%s." % [fichier, etiquette(fichier), NOM_MACHINE]}
 
 
 ## STOP d'un seul fichier : le programme s'arrête et ses propulseurs reviennent au calcul automatique.
@@ -212,8 +306,8 @@ func arreter_fichier(fichier: String) -> String:
 	_lire_sortie(id)
 	_mettre_a_jour_pilotes()
 	if deja:
-		return "STOP — %s v%d était déjà arrêté." % [fichier, int(p["version"])]
-	return "STOP — %s v%d arrêté (%s avant) : ses propulseurs reviennent au calcul automatique." % [fichier, int(p["version"]), avant]
+		return "STOP — %s %s était déjà arrêté." % [fichier, etiquette(fichier)]
+	return "STOP — %s %s arrêté (%s avant) : ses propulseurs reviennent au calcul automatique." % [fichier, etiquette(fichier), avant]
 
 
 ## Le programme installé de ce fichier ({"fichier", "ordinateur", "version", "rendu"}), ou {} s'il n'est pas installé.
@@ -440,7 +534,7 @@ func ligne_etat() -> String:
 		return ""
 	var l := PackedStringArray()
 	for p in programmes:
-		l.append("%s v%d %s" % [p["fichier"], int(p["version"]), moteur.status_name(int(p["ordinateur"]))])
+		l.append("%s %s %s" % [p["fichier"], etiquette(String(p["fichier"])), statut(String(p["fichier"]))])
 	var txt := ", ".join(l)
 	if cede and priorite_pilote_auto and not pilotes.is_empty():
 		txt += "  (propulseurs au pilote automatique)"
@@ -454,7 +548,7 @@ func texte_hud() -> String:
 		return ""
 	var l := PackedStringArray(["HELIOS-9 · %s" % NOM_MACHINE])
 	for p in programmes:
-		l.append("%s v%d : %s" % [p["fichier"], int(p["version"]), moteur.status_name(int(p["ordinateur"]))])
+		l.append("%s %s : %s" % [p["fichier"], etiquette(String(p["fichier"])), statut(String(p["fichier"]))])
 	l.append("stick gauche  x %+5d  y %+5d" % [roundi(joystick.x), roundi(joystick.y)])
 	if pilotes.is_empty():
 		l.append("aucun propulseur commandé")

@@ -325,6 +325,13 @@ func _ready() -> void:
 	# HELIOS-9 (étape E) : l'ordinateur de bord connaît les propulseurs par leur nom de l'atelier (rien ne tourne
 	# avant la touche F6, qui installe et lance les programmes)
 	helios = OrdinateursBord.new(vaisseau)
+	# le catalogue des programmes de ce vaisseau (Gwenaël, 02/12) : les versions installées la dernière fois
+	# reviennent, arrêtées (F6 ou RUN dans l'écran HELIOS-9 les lancent)
+	helios.brancher_catalogue(nom_vaisseau)
+	var retrouves: String = helios.restaurer()
+	if retrouves != "":
+		_helios_info = retrouves
+		_helios_info_fin = Time.get_ticks_msec() + 8000
 	droide = Droide.new()
 	add_child(droide)
 	droide.installer(self, couche_hud, modele_droide)
