@@ -41,6 +41,7 @@ func _ready() -> void:
 	await _tests_ecran_fichiers()
 	await _tests_ecran_en_vol()
 	await _tests_accueil_et_jeu()
+	await _tests_vol_02_12()
 	if etat_avant != null:
 		Engine.set_meta(EcranHelios9.CLE_ETAT, etat_avant)
 	elif Engine.has_meta(EcranHelios9.CLE_ETAT):
@@ -758,10 +759,10 @@ func _tests_accueil_et_jeu() -> void:
 	Input.action_release("gaz_plus")
 	var apres := Vector3(jeu.vaisseau.px, jeu.vaisseau.py, jeu.vaisseau.pz)
 	_resultat(e.bord == jeu.helios and e.en_vol and e.statut_texte.text == "CONNECTÉ" and get_viewport().disable_3d
-		and apres == avant and jeu.gaz == gaz_avant and e.actif == "tangage.program" and e.nom_vaisseau != "",
+		and apres != avant and jeu.gaz == gaz_avant and e.actif == "tangage.program" and e.nom_vaisseau != "",
 		"Jeu : F7 ouvre l'écran HELIOS-9",
-		"le vrai ordinateur de bord, « %s », vaisseau « %s » ; image 3D coupée : %s ; vol figé (position inchangée : %s, gaz inchangés : %s)." % [
-		e.statut_texte.text, e.nom_vaisseau, get_viewport().disable_3d, apres == avant, jeu.gaz == gaz_avant])
+		"le vrai ordinateur de bord, « %s », vaisseau « %s » ; image 3D coupée : %s ; le vol CONTINUE (02/12 : le vaisseau a bougé : %s) mais le clavier écrit (gaz inchangés : %s)." % [
+		e.statut_texte.text, e.nom_vaisseau, get_viewport().disable_3d, apres != avant, jeu.gaz == gaz_avant])
 
 	# UPLOAD, puis Échap : le vol reprend, le programme installé commande ses propulseurs (stick gauche = joystick)
 	e.upload()
@@ -799,3 +800,91 @@ func _tests_accueil_et_jeu() -> void:
 		journal.contains("NEZ BAS"), rendu, jeu.helios.statut("tangage.program")])
 	jeu.queue_free()
 	await _attendre(3)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# RÉPONSES DE GWENAËL (02/12) : pilote automatique prioritaire, commandes du code, plus de cadre, F7 sans figer
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_vol_02_12() -> void:
+	# le pilote automatique a la priorité sur les propulseurs ; le programme continue de tourner
+	_vider(DOSSIER)
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+	h.installer("nez.program", "always repeat\n    start nez bas\n")
+	h.avancer(0.1, v)
+	var pris_avant := bool(_propulseur(v, "nez bas").get("programme", false))
+	h.ceder(true, v)
+	h.avancer(0.1, v)
+	var pris_auto := bool(_propulseur(v, "nez bas").get("programme", false))
+	var tourne: String = h.statut("nez.program")
+	h.ceder(false, v)
+	var pris_apres := bool(_propulseur(v, "nez bas").get("programme", false))
+	_resultat(pris_avant and not pris_auto and tourne == "en marche" and pris_apres and h.priorite_pilote_auto,
+		"Vol : pilote automatique prioritaire",
+		"nez bas au programme : %s ; pilote auto en marche → rendu : %s, le programme est « %s » ; pilote auto arrêté → repris : %s." % [
+		pris_avant, not pris_auto, tourne, pris_apres])
+	h.arreter()
+
+	# commandes du code : la manette quitte le pilotage (sauf le bouton du mode), le clavier reste
+	var Commandes = load("res://scripts/commandes.gd")
+	_vider(DOSSIER)
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	jeu.helios.dossier = DOSSIER
+	jeu.basculer_mode_code()
+	var manette_tangage := false
+	var clavier_tangage := false
+	for ev in InputMap.action_get_events("tangage_haut"):
+		if ev is InputEventJoypadMotion or ev is InputEventJoypadButton:
+			manette_tangage = true
+		if ev is InputEventKey:
+			clavier_tangage = true
+	Input.action_press("tangage_haut", 0.8)
+	await _attendre(4)
+	var ordre_code: float = jeu.ordres_pilote.x
+	var joy_code: float = jeu.helios.joystick.y
+	jeu.basculer_mode_code()
+	Input.action_press("tangage_haut", 0.8)   # (changer les liaisons relâche les actions : on appuie à nouveau)
+	await _attendre(4)
+	var ordre_normal: float = jeu.ordres_pilote.x
+	var joy_normal: float = jeu.helios.joystick.y
+	Input.action_release("tangage_haut")
+	var manette_rendue := false
+	for ev in InputMap.action_get_events("tangage_haut"):
+		if ev is InputEventJoypadMotion:
+			manette_rendue = true
+	_resultat(not manette_tangage and clavier_tangage and manette_rendue and ordre_code == 0.0 and joy_code > 700.0
+		and ordre_normal > 0.7 and joy_normal == 0.0,
+		"Vol : commandes du code / commandes normales",
+		"code : manette retirée du tangage %s, clavier gardé %s, ordre au vaisseau %.2f, joystick des programmes %.0f ; normal : ordre %.2f, joystick %.0f, manette rendue %s." % [
+		not manette_tangage, clavier_tangage, ordre_code, joy_code, ordre_normal, joy_normal, manette_rendue])
+
+	var nom_mode := ""
+	for a in Commandes.ACTIONS:
+		if String(a[0]) == "mode_code":
+			nom_mode = String(a[2])
+	_resultat(nom_mode == "p:%d" % KEY_F8 and Commandes.COMBO_BOUTONS == [6, 4] and Commandes.COMBO_DUREE == 2.0
+		and Commandes.NOMS_PROGRAMME[0] == "croix" and Commandes.NOMS_PROGRAMME[2] == "carré" and Commandes.NOMS_PROGRAMME[9] == "l1",
+		"Vol : bouton du mode et noms des boutons",
+		"F8 ou Options + Créer tenus %.0f s ; boutons : %s, %s, %s…" % [Commandes.COMBO_DUREE, Commandes.NOMS_PROGRAMME[0], Commandes.NOMS_PROGRAMME[2], Commandes.NOMS_PROGRAMME[9]])
+
+	# plus de cadre en vol : une ligne dans les infos
+	jeu.helios.installer("nez.program", "always repeat\n    start nez bas\n")
+	await _attendre(5)
+	jeu._mettre_a_jour_hud()   # (les infos du vol ne sont recalculées qu'en vue extérieure)
+	jeu.basculer_mode_code()
+	await _attendre(2)
+	var msg := String(jeu.message.text)
+	jeu.basculer_mode_code()
+	_resultat(not jeu.helios_hud.visible and String(jeu.hud.text).contains("HELIOS-9") and String(jeu.hud.text).contains("nez.program")
+		and msg.contains("COMMANDES DU CODE"),
+		"Vol : plus de cadre HELIOS-9",
+		"cadre visible : %s ; ligne dans les infos du vol : %s ; message du changement de mode : « %s »." % [
+		jeu.helios_hud.visible, String(jeu.hud.text).contains("nez.program"), msg])
+	jeu.helios.arreter()
+	jeu.queue_free()
+	await _attendre(3)
+

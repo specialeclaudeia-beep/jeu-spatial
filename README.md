@@ -260,7 +260,8 @@ Disposition par défaut :
 | retour à l'atelier (recharge l'atelier) | F3 | — (à choisir avec F2) |
 | vanne de la cabine : vider l'air / refermer | F4 | — (à choisir avec F2) |
 | HELIOS-9 : lancer / arrêter les programmes de l'ordinateur de bord | F6 | — (à choisir avec F2) |
-| HELIOS-9 : écran de programmation (le vol est figé ; Échap ou F7 pour revenir) | F7 | — (à choisir avec F2) |
+| HELIOS-9 : écran de programmation (le vol continue ; Échap ou F7 pour revenir) | F7 | — (à choisir avec F2) |
+| HELIOS-9 : commandes normales / commandes du code (la manette va aux programmes) | F8 | Options + Créer tenus 2 s |
 | tests de physique | F1 (Échap pour revenir) | Rond pour revenir |
 | configurer les commandes | F2 | Options |
 
@@ -565,8 +566,11 @@ disposition et les couleurs de l'éditeur web d'Arena (explorateur, onglets, éd
 ligne, terminal, TEST · UPLOAD · RUN · STOP).
 - **À l'accueil**, bouton « HELIOS-9 · PROGRAMMES » : le vaisseau est au hangar (ordinateur hors ligne) ; on
   écrit et on essaie avec TEST (10 s au plus, le stick gauche de la manette est le joystick).
-- **En vol, F7** : l'écran se pose par-dessus le vol, qui est figé ; UPLOAD installe sur le vrai ordinateur de
-  bord, le programme démarre au retour au vol (Échap ou F7). RUN relance, STOP arrête.
+- **En vol, F7** : l'écran se pose par-dessus le vol, qui CONTINUE (02/12) ; UPLOAD installe sur le vrai
+  ordinateur de bord et le programme tourne tout de suite. RUN relance, STOP arrête.
+- **Commandes du code** (Options + Créer tenus 2 s, ou F8) : la manette ne pilote plus le vaisseau ; son stick
+  gauche est le joystick des programmes et ses boutons sont des touches (`while "croix" pressed`). Le pilote
+  automatique (K, N, L) reste prioritaire sur les propulseurs ; les programmes continuent de tourner.
 - Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
   Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
 - Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.

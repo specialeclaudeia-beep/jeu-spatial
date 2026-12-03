@@ -13,7 +13,7 @@ extends Control
 ## installer, lancer, arrêter. Cet écran ne fait que montrer et transmettre.
 ##
 ## Deux façons de l'ouvrir :
-##   - dans le jeu, touche F7 : l'écran se pose par-dessus le vol, qui est figé pendant qu'on écrit (comme l'écran
+##   - dans le jeu, touche F7 : l'écran se pose par-dessus le vol, qui CONTINUE pendant qu'on écrit (02/12 ; avant : figé, comme l'écran
 ##     des commandes F2). UPLOAD / RUN / STOP agissent sur le VRAI ordinateur de bord (le même que F6) ;
 ##   - depuis l'accueil (bouton HELIOS-9) : le vaisseau choisi est au hangar, son ordinateur de bord est hors
 ##     ligne. On écrit et on essaie (TEST) ; UPLOAD est refusé par le moteur (« hors ligne »), comme dans Arena.
@@ -1645,7 +1645,7 @@ func _ecrire_accueil() -> void:
 		return
 	ecrire("dim", "Moteur : %s (C++, extension « lumiere ») — la seule source de vérité du langage." % version_moteur)
 	if en_vol:
-		ecrire("info", "En vol : le vol est figé pendant que cet écran est ouvert. UPLOAD installe sur le vrai ordinateur de bord ; le programme tournera dès que tu reviens au vol (Échap ou F7).")
+		ecrire("info", "En vol : le vaisseau continue de voler pendant que cet écran est ouvert. UPLOAD installe sur le vrai ordinateur de bord et le programme tourne tout de suite ; l'ancienne version tourne tant que tu n'as pas fait UPLOAD.")
 	else:
 		ecrire("info", "Au hangar : l'ordinateur de bord est hors ligne (le vaisseau ne vole pas). TEST marche ; pour installer (UPLOAD), ouvre cet écran dans le jeu avec F7, ou appuie sur F6 en vol.")
 	ecrire("dim", "%d appareils : les propulseurs du vaisseau, sous leur nom de l'atelier (clic sur un composant = écrire son nom)." % noms_appareils.size())
@@ -1780,7 +1780,7 @@ func upload() -> void:
 	if not bool(r["ok"]) and not en_vol:
 		ecrire("info", "(Au hangar, l'ordinateur de bord est éteint : ouvre cet écran dans le jeu avec F7 pour installer.)")
 	elif bool(r["ok"]) and en_vol:
-		ecrire("info", "Il commandera ses propulseurs dès que tu reviens au vol (le vol est figé pendant que cet écran est ouvert).")
+		ecrire("info", "Il commande ses propulseurs tout de suite (le vol continue pendant que cet écran est ouvert).")
 	verifier()
 	_maj_lignes_fichiers()
 	_maj_tout()

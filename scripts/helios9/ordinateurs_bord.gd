@@ -49,6 +49,11 @@ var conflits: Array[String] = []     # propulseurs commandés par deux programme
 var temps := 0.0                     # s de jeu depuis la création
 var ticks := 0                       # ticks déjà joués
 var _ids_pilotes: Array = []
+## Gwenaël, 02/12 : quand le pilote automatique (touches K, N, L) est en marche, il est PRIORITAIRE sur les
+## propulseurs ; les programmes continuent de tourner, mais leurs ordres attendent qu'il ait fini.
+## Réglage prévu pour plus tard : mettre faux pour donner la priorité aux programmes.
+var priorite_pilote_auto := true
+var cede := false                    # vrai : le pilote automatique a pris tous les propulseurs
 var _noms_programme := {}            # ordinateur → [version, PackedStringArray des appareils de son programme]
 
 
@@ -293,9 +298,21 @@ func entrees(stick: Vector2, touches_tenues: PackedStringArray) -> void:
 ## Niveau (0..1) de chaque propulseur commandé : allumé (on) → sa puissance ÷ sa poussée max (sa poussée max si
 ## le programme n'a pas réglé de puissance) ; éteint → 0.
 func appliquer(vaisseau) -> void:
+	if cede and priorite_pilote_auto:
+		vaisseau.piloter_par_programme([])   # tout au pilote automatique ; les programmes tournent quand même
+		return
 	vaisseau.piloter_par_programme(_ids_pilotes)
 	for id in niveaux:
 		vaisseau.helios_niveaux[id] = niveaux[id]
+
+
+## Le pilote automatique se met en marche (oui) ou s'arrête : les propulseurs passent à lui ou reviennent aux
+## programmes tout de suite.
+func ceder(oui: bool, vaisseau) -> void:
+	if oui == cede:
+		return
+	cede = oui
+	appliquer(vaisseau)
 
 
 func _mettre_a_jour_pilotes() -> void:
@@ -415,6 +432,22 @@ func liste_appareils() -> String:
 ## Ce que le jeu affiche (quelques lignes courtes : un petit cadre à droite de l'écran).
 const PROPULSEURS_HUD := 6           # au-delà : « … et N autres »
 const LIGNES_HUD := 3                # dernières lignes écrites par les programmes
+
+## Une ligne d'état dans les infos du vol (Gwenaël, 02/12 : plus de cadre en vol ; le détail est dans l'écran
+## HELIOS-9, F7). Vide si aucun programme n'a été lancé.
+func ligne_etat() -> String:
+	if moteur == null or programmes.is_empty():
+		return ""
+	var l := PackedStringArray()
+	for p in programmes:
+		l.append("%s v%d %s" % [p["fichier"], int(p["version"]), moteur.status_name(int(p["ordinateur"]))])
+	var txt := ", ".join(l)
+	if cede and priorite_pilote_auto and not pilotes.is_empty():
+		txt += "  (propulseurs au pilote automatique)"
+	elif conflits.size() > 0:
+		txt += "  (ATTENTION : deux programmes sur " + ", ".join(conflits) + ")"
+	return txt
+
 
 func texte_hud() -> String:
 	if moteur == null or programmes.is_empty():   # (sans la partie C++, F6 le dit pendant 8 s)

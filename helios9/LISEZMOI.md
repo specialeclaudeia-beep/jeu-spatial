@@ -287,9 +287,11 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     v1).
 
 Étape E (branchement dans le jeu) : choix provisoires, faits pour que l'essai marche, à confirmer ou changer.
-32. **Le joystick** = le stick gauche du jeu (les commandes de tangage et de roulis : manette ou flèches
-    du clavier), de −1000 à +1000, haut et droite = positif. Le stick gauche continue AUSSI de commander
-    le tangage et le roulis automatiques avec les propulseurs que le programme ne commande pas.
+32. **Le joystick** — TRANCHÉ par Gwenaël le 02/12 : deux modes. En **commandes normales**, le stick pilote le
+    vaisseau et les programmes ont un joystick à 0. En **commandes du code** (Options + Créer tenus 2 s sur la
+    manette, ou F8), la manette ne pilote plus le vaisseau : son stick gauche (et les commandes de tangage et de
+    roulis du clavier) est le joystick des programmes, de −1000 à +1000, haut et droite positifs. Le programme
+    décide ce que le joystick commande (un moteur, le roulis…).
 33. **Un seul ordinateur**, « ordinateur de bord » (166.016.900), qui voit tous les propulseurs : il n'y a
     pas encore d'ordinateurs à poser dans l'atelier (électricité en pause).
 34. **Nom d'un propulseur** = son nom dans le plan de l'atelier ; une pièce posée garde le nom qu'on lui
@@ -301,20 +303,26 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 36. **`put`** ne fait rien sur un propulseur dans le jeu (la règle ne dit pas ce qu'il change) ; mais un
     propulseur nommé dans un `put` est quand même pris par le programme (donc à 0 s'il n'est pas allumé).
 37. **Quand un propulseur est « pris »** : dès que le programme est lancé, s'il est nommé quelque part dans le
-    texte (même dans un `if` jamais pris). Il reste pris jusqu'au STOP (F6), même si le programme est fini
-    ou s'est arrêté sur une erreur : il garde alors son dernier état.
+    texte. Il reste pris jusqu'au STOP (F6), même si le programme est fini ou en erreur. **Pilote automatique**
+    (TRANCHÉ le 02/12) : quand il est en marche (K, N, L), il est PRIORITAIRE sur tous les propulseurs ; les
+    programmes continuent de tourner et reprennent leurs propulseurs quand il s'arrête. Réglable plus tard
+    (`priorite_pilote_auto` dans `ordinateurs_bord.gd`).
 38. **Deux programmes sur le même propulseur** : le dernier lancé l'emporte, et l'écran le signale.
 39. **Temps accéléré** limité à x100 quand un programme tourne (2 ticks par petit pas de physique).
 40. **Sondes** : le jeu n'en donne pas encore (capteurs en pause) : `ask temp` arrête le programme avec « Composant « temp » indisponible : le jeu ne donne pas sa valeur ».
-41. **Touches** = les lettres et les chiffres tenus au clavier (pas encore les boutons de la manette).
+41. **Touches** = les lettres et les chiffres tenus au clavier, et (TRANCHÉ le 02/12) en commandes du code,
+    les boutons de la manette sous leur vrai nom : `croix`, `rond`, `carré`, `triangle`, `l1`, `r1`, `l2`, `r2`,
+    `l3`, `r3`, `haut`, `bas`, `gauche`, `droite` (croix directionnelle), `options`, `créer`, `ps`, `micro`,
+    `pavé tactile` (exemple : `while "croix" pressed`).
 42. **Stick au centre** : `y% power` met la puissance à 0 (le propulseur reste allumé mais ne pousse plus).
-43. **Affichage du jeu** : les lignes « machine » et grises de chaque tick ne sont pas montrées (trop
-    nombreuses) ; l'écran HELIOS-9 (étape F) les montre.
+43. **Affichage du jeu** — TRANCHÉ le 02/12 : plus de cadre en vol. Le détail se voit dans l'écran HELIOS-9 (F7)
+    et à l'atelier ; en vol, seulement une ligne dans les infos (vue extérieure) et un message de quelques
+    secondes après F6 ou un changement de mode.
 
 Étape F (l'écran HELIOS-9) : choix provisoires, à confirmer ou changer.
-44. **Ouvrir l'écran** : F7 en vol (le vol est FIGÉ pendant qu'on écrit, comme avec F2 : un programme installé
-    ne tourne qu'au retour au vol) ; bouton « HELIOS-9 · PROGRAMMES » à l'accueil (vaisseau au hangar,
-    ordinateur hors ligne).
+44. **Ouvrir l'écran** — TRANCHÉ le 02/12 : F7 en vol ne fige PLUS le vol : le vaisseau continue de voler et
+    les programmes de tourner pendant qu'on écrit (le clavier sert à écrire). L'ancienne version tourne tant
+    qu'on n'a pas fait UPLOAD. Il vaut mieux écrire à l'atelier (bouton « HELIOS-9 · PROGRAMMES » de l'accueil).
 45. **Joystick du TEST** = le stick gauche de la manette seulement : le clavier sert à écrire, ses flèches
     déplacent le curseur. Pas de touches tenues pendant un TEST, pour la même raison.
 46. **RUN** (pas dans l'interface d'Arena, prévu au programme) relance la version installée depuis le début,

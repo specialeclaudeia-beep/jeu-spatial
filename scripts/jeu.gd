@@ -92,7 +92,13 @@ var toile = null                     # Einstein B : la « toile de l'espace » (
 const DISTANCE_TROU_NOIR := 5.0e7
 var ordinateur = PiloteAuto.new()    # ordinateur de bord (pilote automatique)
 var helios = null                    # HELIOS-9 : les programmes HEL-Lang des ordinateurs du vaisseau (étape E)
-var helios_hud: Label               # ce qu'ils font (petit cadre à droite)
+var helios_hud: Label               # (plus affiché en vol depuis le 02/12 : le détail est dans l'écran HELIOS-9)
+## HELIOS-9 (Gwenaël, 02/12) : « commandes du code » : la manette ne pilote plus le vaisseau, son stick gauche et ses
+## boutons vont aux programmes. On passe d'un mode à l'autre avec Options + Créer tenus 2 s (ou F8).
+var mode_code := false
+var _combo_temps := 0.0              # depuis quand Options + Créer sont tenus ensemble
+var _combo_fait := false             # le mélange a déjà servi : attendre qu'on lâche les boutons
+var _differes := {}                  # actions de ces deux boutons : elles partent quand on lâche (sinon le mélange les déclencherait)
 var _helios_info := ""              # résultat de la dernière touche F6 (affiché quelques secondes)
 var _helios_info_fin := 0
 var droide = null                    # droïde R-7 (petite IA, ordres calmes) : droide.gd
@@ -782,7 +788,7 @@ func _ecrire_aide() -> void:
 		+ "Einstein : %s toile de l'espace (courbure)   %s saut d'essai vers le trou noir Gaia BH1   %s trou de ver vers Alpha du Centaure\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
 		+ "Dans le cockpit, on peut aussi cliquer sur les boutons et les interrupteurs\n"
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
-		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord (le stick gauche est leur joystick)   %s : écran de programmation HELIOS-9\n" % [c.resume("helios9"), c.resume("helios9_ecran")]
+		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord   %s : écran de programmation HELIOS-9   %s : commandes normales / du code (la manette va aux programmes)\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
@@ -815,9 +821,12 @@ func _paire(a: String, b: String) -> String:
 ## Appuis simples (boutons, touches). On interroge Godot à chaque image : ça marche pareil
 ## pour une touche, un bouton de manette ou même un stick si le joueur en choisit un.
 func _lire_boutons() -> void:
+	_lire_combo(get_process_delta_time())
 	if _ecran_ouvert() or Engine.get_process_frames() == image_fermeture or (droide != null and droide.ecrit):
 		clics.clear()
 		return
+	if _appui("mode_code"):
+		basculer_mode_code()
 	if _appui("ecran_touches"):
 		_ouvrir_ecran_touches()
 		clics.clear()
@@ -914,10 +923,68 @@ func _changer_poussee(sens: int) -> void:
 ## Vrai si l'action vient d'être demandée (touche, manette ou clic sur le cockpit).
 ## La pièce correspondante du cockpit s'enfonce alors un instant.
 func _appui(action: String) -> bool:
-	if Input.is_action_just_pressed(action) or clics.has(action):
+	if clics.has(action):
+		pieces_cockpit.appuyer(action)
+		return true
+	if _sur_bouton_combo(action):
+		# bouton Options ou Créer de la manette : l'action part quand on le LÂCHE, et pas du tout s'il a servi au
+		# mélange Options + Créer (passage aux commandes du code)
+		if Input.is_action_just_pressed(action):
+			_differes[action] = true
+		if _combo_temps > 0.0 or _combo_fait:
+			_differes.erase(action)
+		if _differes.has(action) and not Input.is_action_pressed(action):
+			_differes.erase(action)
+			pieces_cockpit.appuyer(action)
+			return true
+		return false
+	if Input.is_action_just_pressed(action):
 		pieces_cockpit.appuyer(action)
 		return true
 	return false
+
+
+## L'action est sur un des deux boutons du mélange, et c'est ce bouton qui est en jeu.
+func _sur_bouton_combo(action: String) -> bool:
+	var m: String = commandes.liaisons.get(action, {}).get("manette", "")
+	if not m.begins_with("b:") or not (int(m.substr(2)) in Commandes.COMBO_BOUTONS):
+		return false
+	return _differes.has(action) or _bouton_manette(int(m.substr(2)))
+
+
+func _bouton_manette(b: int) -> bool:
+	for d in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(d, b):
+			return true
+	return false
+
+
+## Options + Créer tenus ensemble 2 s : passe des commandes normales aux commandes du code (et inversement).
+func _lire_combo(delta: float) -> void:
+	var tous := true
+	var aucun := true
+	for b in Commandes.COMBO_BOUTONS:
+		var tenu := _bouton_manette(int(b))
+		tous = tous and tenu
+		aucun = aucun and not tenu
+	if aucun:
+		_combo_fait = false
+	if not tous:
+		_combo_temps = 0.0
+		return
+	_combo_temps += delta
+	if _combo_temps >= Commandes.COMBO_DUREE and not _combo_fait:
+		_combo_fait = true
+		basculer_mode_code()
+
+
+func basculer_mode_code() -> void:
+	mode_code = not mode_code
+	commandes.appliquer(mode_code)
+	_helios_info = ("COMMANDES DU CODE : la manette (stick gauche et boutons) va aux programmes HELIOS-9" if mode_code
+		else "COMMANDES NORMALES : la manette pilote le vaisseau")
+	_helios_info_fin = Time.get_ticks_msec() + 5000
+	_ecrire_aide()
 
 
 ## Clic gauche en vue cockpit : on cherche la commande visée (bouton, interrupteur, poignée).
@@ -941,17 +1008,24 @@ func _ouvrir_ecran_touches() -> void:
 
 func _fermer_ecran_touches() -> void:
 	ecran_touches = null
+	commandes.appliquer(mode_code)   # l'écran remet toute la manette : en commandes du code, elle reste aux programmes
 	image_fermeture = Engine.get_process_frames()   # pour ne pas rouvrir l'écran avec le même appui
 	_ecrire_aide()
 
 
-## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le vol est figé, le clavier lui appartient.
+## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le clavier lui appartient.
 func _ecran_ouvert() -> bool:
 	return ecran_touches != null or ecran_helios != null
 
 
+## Le vol est figé : seulement l'écran des commandes (F2). L'écran HELIOS-9 (F7) ne fige plus le vol (Gwenaël,
+## 02/12) : le vaisseau continue de voler et les programmes de tourner pendant qu'on écrit.
+func _vol_fige() -> bool:
+	return ecran_touches != null
+
+
 ## HELIOS-9 (étape F) : l'écran de programmation, posé par-dessus le vol, avec le VRAI ordinateur de bord (le
-## même que F6). Le vol est figé pendant qu'on écrit ; l'image 3D n'est plus calculée (l'écran la cache toute).
+## même que F6). Le vol continue pendant qu'on écrit (02/12) ; l'image 3D n'est plus calculée (l'écran la cache toute).
 func ouvrir_ecran_helios() -> void:
 	if ecran_helios != null or helios == null:
 		return
@@ -1006,21 +1080,30 @@ func _bouger_tete(delta: float) -> void:
 
 ## Lit le clavier et la manette. Sticks et gâchettes sont analogiques : à moitié = la moitié.
 func _lire_ordres(delta: float) -> void:
-	var ecrit: bool = droide != null and droide.ecrit   # on parle au droïde : clavier ignoré
-	var t := 0.0 if ecrit else Input.get_axis("tangage_bas", "tangage_haut")
-	var l := 0.0 if ecrit else Input.get_axis("lacet_droite", "lacet_gauche")
-	var r := 0.0 if ecrit else Input.get_axis("roulis_droite", "roulis_gauche")
+	# on parle au droïde, ou on écrit dans l'écran HELIOS-9 (le vol continue) : clavier ignoré
+	var ecrit: bool = (droide != null and droide.ecrit) or ecran_helios != null
+	# Commandes du code (02/12) : les commandes de pilotage (stick, clavier) vont aux programmes, pas au vaisseau.
+	var pilotage := not ecrit and not mode_code
+	var t := Input.get_axis("tangage_bas", "tangage_haut") if pilotage else 0.0
+	var l := Input.get_axis("lacet_droite", "lacet_gauche") if pilotage else 0.0
+	var r := Input.get_axis("roulis_droite", "roulis_gauche") if pilotage else 0.0
 	ordres_pilote = Vector3(t, l, r)
-	# HELIOS-9 : le joystick des programmes = le stick gauche (actions du roulis et du tangage : n'importe quelle
-	# manette, ou le clavier), haut et droite positifs ; les touches tenues servent à « while "c" pressed »
+	# HELIOS-9 : en commandes du code, le joystick des programmes = le stick gauche de la manette (ou les commandes de
+	# roulis et de tangage du clavier), haut et droite positifs, et les boutons de la manette sont des touches
+	# (« while "croix" pressed »). En commandes normales, le stick pilote le vaisseau : les programmes ont 0.
+	# Les lettres et chiffres tenus au clavier vont aux programmes dans les deux modes.
 	if helios != null:
-		var stick := Vector2.ZERO if ecrit else Vector2(Input.get_axis("roulis_gauche", "roulis_droite"), Input.get_axis("tangage_bas", "tangage_haut"))
-		helios.entrees(stick, PackedStringArray() if ecrit else _touches_tenues())
+		var stick := Vector2.ZERO
+		var tenues := PackedStringArray() if ecrit else _touches_tenues()
+		if mode_code and not ecrit:
+			stick = _stick_gauche_manette() + Vector2(Input.get_axis("roulis_gauche", "roulis_droite"), Input.get_axis("tangage_bas", "tangage_haut"))
+			tenues.append_array(_boutons_tenus())
+		helios.entrees(stick, tenues)
 	# étape 6 (sol) : les palonniers du lacet tournent aussi la roue avant ; Maj serre les freins des roues
 	vaisseau.braquage_consigne = l
-	vaisseau.frein = 0.0 if ecrit else Input.get_action_strength("frein")
+	vaisseau.frein = Input.get_action_strength("frein") if pilotage else 0.0
 	# la poussée monte ou descend d'autant plus vite qu'on appuie fort (Z / S ou gâchettes R2 / L2)
-	if not ecrit:
+	if pilotage:
 		gaz += 0.5 * delta * (Input.get_action_strength("gaz_plus") - Input.get_action_strength("gaz_moins"))
 	gaz = clampf(gaz, 0.0, 1.0)
 	force_cote = Vector3.ZERO
@@ -1029,7 +1112,7 @@ func _lire_ordres(delta: float) -> void:
 	# accéléré, il garde ainsi le contrôle)
 	autopilote_actif = false
 	if ordinateur.mode != PiloteAuto.AUCUN:
-		if t != 0.0 or l != 0.0 or r != 0.0 or (not ecrit and (Input.is_action_pressed("gaz_plus") or Input.is_action_pressed("gaz_moins"))):
+		if t != 0.0 or l != 0.0 or r != 0.0 or (pilotage and (Input.is_action_pressed("gaz_plus") or Input.is_action_pressed("gaz_moins"))):
 			ordinateur.activer(PiloteAuto.AUCUN, vaisseau)
 		else:
 			autopilote_actif = true
@@ -1053,7 +1136,7 @@ func _lire_ordres(delta: float) -> void:
 # SIMULATION
 # =====================================================================
 func _physics_process(delta: float) -> void:
-	if en_pause or vaisseau.ecrase or _ecran_ouvert():
+	if en_pause or vaisseau.ecrase or _vol_fige():
 		return
 	# Einstein A3 : plus près d'un autre système d'étoile ? On passe dans son repère.
 	if reperes.verifier(vaisseau) and autopilote_actif:
@@ -1062,6 +1145,8 @@ func _physics_process(delta: float) -> void:
 		return
 	acc_effectif = temps_permis(acc_temps)
 	_lire_ordres(delta)
+	if helios != null:
+		helios.ceder(autopilote_actif, vaisseau)   # pilote automatique en marche : il a la priorité sur les propulseurs
 	if autopilote_actif:
 		# Le pilote auto calcule ses ordres au plus toutes les 0,04 s de temps de jeu, même en temps
 		# accéléré (sinon un seul ordre durerait jusqu'à 8 s à x1000). Il limite lui-même l'accélération
@@ -1102,6 +1187,30 @@ func _avancer_helios(dt: float) -> void:
 
 
 ## Les touches tenues (lettres et chiffres, en minuscules), pour « while "c" pressed » des programmes HELIOS-9.
+## Le stick gauche de la manette, lu directement (en commandes du code, il n'est plus lié aux actions du pilotage).
+func _stick_gauche_manette() -> Vector2:
+	var v := Vector2.ZERO
+	for d in Input.get_connected_joypads():
+		var s := Vector2(Input.get_joy_axis(d, JOY_AXIS_LEFT_X), -Input.get_joy_axis(d, JOY_AXIS_LEFT_Y))
+		if s.length() > Commandes.ZONE_MORTE and s.length() > v.length():
+			v = s
+	return v
+
+
+## Les boutons de la manette tenus, sous leur vrai nom (commandes du code).
+func _boutons_tenus() -> PackedStringArray:
+	var out := PackedStringArray()
+	for d in Input.get_connected_joypads():
+		for b in Commandes.NOMS_PROGRAMME:
+			if Input.is_joy_button_pressed(d, b) and not out.has(Commandes.NOMS_PROGRAMME[b]):
+				out.append(Commandes.NOMS_PROGRAMME[b])
+		if Input.get_joy_axis(d, JOY_AXIS_TRIGGER_LEFT) > 0.5 and not out.has("l2"):
+			out.append("l2")
+		if Input.get_joy_axis(d, JOY_AXIS_TRIGGER_RIGHT) > 0.5 and not out.has("r2"):
+			out.append("r2")
+	return out
+
+
 func _touches_tenues() -> PackedStringArray:
 	var out := PackedStringArray()
 	for k in range(KEY_A, KEY_Z + 1):
@@ -1253,7 +1362,7 @@ func _process(delta: float) -> void:
 	if son != null:
 		son.regler(en_pause or _ecran_ouvert(), acc_effectif, vue_interieure)
 	if ecran_helios != null:
-		return   # l'écran HELIOS-9 cache tout et le vol est figé : rien à recalculer derrière (PC modeste)
+		return   # l'écran HELIOS-9 cache tout : rien à redessiner derrière (le vol continue dans _physics_process)
 	# (près de la lune, les axes de la physique tournent avec elle : on dessine dans ceux de la maison)
 	pilote.basis = reperes.base_affichage() * Basis(vaisseau.orientation)
 	_suivre_g(delta)
@@ -1649,12 +1758,13 @@ func _mettre_a_jour_hud() -> void:
 		lignes.append(lumiere.infos())
 		lignes.append("TÊTE          %s (déplacement %.1f cm)      calcul de la lumière %.1f ms par image" % ["bouge avec les G" if tete_g else "fixe", tete_g_pos.length() * 100.0, temps_lumiere_ms])
 	hud.text = "\n".join(lignes)
+	# HELIOS-9 : une ligne dans les infos du vol, plus de cadre (Gwenaël, 02/12 : le détail est dans l'écran F7)
 	if helios != null:
-		var h: String = helios.texte_hud()
-		if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
-			h = (h + "\n" if h != "" else "") + _helios_info
-		helios_hud.text = h
-		helios_hud.visible = h != ""
+		var h: String = helios.ligne_etat()
+		if h != "" or mode_code:
+			lignes.append("HELIOS-9      %s%s" % ["COMMANDES DU CODE   " if mode_code else "", h])
+		hud.text = "\n".join(lignes)
+	helios_hud.visible = false
 
 
 func _mettre_a_jour_message() -> void:
@@ -1668,6 +1778,9 @@ func _mettre_a_jour_message() -> void:
 			+ ("\n" + cabine if cabine != "" else "")
 	else:
 		message.text = cabine
+	# HELIOS-9 : le résultat de F6 et le changement de mode s'affichent quelques secondes (plus de cadre en vol)
+	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
+		message.text = (message.text + "\n" if message.text != "" else "") + _helios_info
 
 
 ## Atelier, étape 8 : la cabine (scripts/physique/vie_a_bord.gd). Une paroi qui cède reste écrite 8 s.
