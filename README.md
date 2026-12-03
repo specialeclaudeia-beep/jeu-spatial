@@ -575,6 +575,9 @@ ligne, terminal, TEST · UPLOAD · RUN · STOP).
   changé (v1, v1.25, v1.5, v2…). Un clic sur le numéro d'un fichier montre ses versions ; en choisir une la
   réinstalle. À la partie suivante, l'ordinateur de bord retrouve ses programmes, arrêtés (RUN ou F6). Un
   catalogue par vaisseau, dans `user://helios9/catalogues/`.
+- **Plusieurs ordinateurs** (03/12, les bases) : la liste « Calculateur » de l'écran HELIOS-9 en ajoute
+  (« ordinateur 2 » en 166.016.901…) et choisit celui où vont UPLOAD, RUN et STOP. Chacun voit tous les
+  propulseurs ; leurs programmes se parlent avec `send … to <adresse>`.
 - Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
   Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
 - Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.

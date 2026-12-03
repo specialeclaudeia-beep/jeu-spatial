@@ -254,7 +254,10 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 
 19. **La liste des appareils** : dans le jeu, seuls les appareils donnés par le jeu existent. La liste
     d'exemple d'Arena (engine, cooler, alarm, generator, airlock, lights, shields, reactor) ne sert plus
-    qu'au TEST de démonstration sans jeu.
+    qu'au TEST de démonstration sans jeu. Gwenaël (02/12) : on en ajoutera d'autres plus tard. Pour ça, un
+    seul endroit à changer : `_lire_appareils` dans `scripts/helios9/ordinateurs_bord.gd` (la table nom →
+    appareil, avec sa puissance max) et `_mettre_a_jour_pilotes` (ce que l'appareil fait quand un programme
+    l'allume) ; Claude peut le faire sur simple demande.
 20. **Le délai du réseau** : un message envoyé pendant un tick est lu au tick suivant. Ordre de remise :
     l'ordre de création des ordinateurs, puis l'ordre des envois (toujours le même, rejouable).
 21. **À qui va un message** : jamais à celui qui l'envoie. Une diffusion va à tous les autres programmes
@@ -298,8 +301,14 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     manette, ou F8), la manette ne pilote plus le vaisseau : son stick gauche (et les commandes de tangage et de
     roulis du clavier) est le joystick des programmes, de −1000 à +1000, haut et droite positifs. Le programme
     décide ce que le joystick commande (un moteur, le roulis…).
-33. **Un seul ordinateur**, « ordinateur de bord » (166.016.900), qui voit tous les propulseurs : il n'y a
-    pas encore d'ordinateurs à poser dans l'atelier (électricité en pause).
+33. **Plusieurs ordinateurs** — TRANCHÉ par Gwenaël le 02/12 (les bases faites le 03/12) : l'« ordinateur de
+    bord » (166.016.900) est toujours là ; dans l'écran HELIOS-9, la liste « Calculateur » permet d'en ajouter
+    (« ordinateur 2 » en 166.016.901, puis 902…) et de choisir celui où vont UPLOAD, RUN, STOP et le catalogue.
+    Chacun voit tous les propulseurs ; leurs programmes se parlent avec `send … to <adresse>`. Le même fichier
+    peut tourner sur deux ordinateurs (deux programmes à part). Les ordinateurs ajoutés sont gardés dans le
+    catalogue du vaisseau. Pas encore : les poser dans l'atelier, les relier à l'électricité, choisir quels
+    propulseurs chacun voit, les renommer ou les enlever (à peaufiner après). F6 installe toujours le dossier
+    sur l'ordinateur de bord.
 34. **Nom d'un propulseur** = son nom dans le plan de l'atelier ; une pièce posée garde le nom qu'on lui
     a donné (avec le nom du morceau si elle a plusieurs propulseurs). Un nom que HEL-Lang ne sait pas
     écrire serait laissé de côté (aucun aujourd'hui, `appareils.txt` le dirait).
@@ -333,9 +342,10 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     déplacent le curseur. Pas de touches tenues pendant un TEST, pour la même raison.
 46. **RUN** (pas dans l'interface d'Arena, prévu au programme) relance la version installée depuis le début,
     sans nouvelle version. **STOP** dans l'écran = le fichier ouvert seulement (F6 en vol arrête tout).
-47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Un seul calculateur dans la liste
-    (l'ordinateur de bord), et tous les fichiers sont « locaux » à lui (pas de dossiers ni de fichiers
-    partagés : il n'y a qu'un ordinateur).
+47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Depuis le 03/12, la liste des
+    calculateurs a tous les ordinateurs du vaisseau (point 33). Les fichiers restent dans un seul dossier,
+    commun à tous : on choisit l'ordinateur, puis UPLOAD (pas encore de fichiers « partagés » installés d'un
+    coup sur plusieurs ordinateurs).
 48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas). Son
     catalogue aussi : le fichier renommé repart à la v1.
     **Supprimer** un fichier : son programme installé continue (STOP pour l'arrêter).

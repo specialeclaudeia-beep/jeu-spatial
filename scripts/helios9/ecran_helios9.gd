@@ -116,6 +116,8 @@ var sb_ordi: Label
 var sb_chemin: Label
 var sb_etat: Label
 var sb_installe: Label
+var carte_nom: Label
+var carte_ip: Label
 var sb_curseur: Label
 var sb_moteur: Label
 var fenetre: Control = null           # fenêtre (modale) ouverte, ou null
@@ -164,6 +166,8 @@ func _ready() -> void:
 			_charger(f)
 		ouvrir(garde if ouverts.has(garde) else ouverts[0])
 	_ecrire_accueil()
+	if bord != null and bord.choisi > 0:
+		choisir_ordinateur(bord.choisi)
 	_maj_tout()
 
 
@@ -391,7 +395,8 @@ func _bloc_ordinateur() -> Control:
 	meta.add_theme_constant_override("separation", 2)
 	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	haut.add_child(meta)
-	meta.add_child(Style.espace(Style.label(OrdinateursBord.NOM_MACHINE.to_upper(), 14, Style.TITRE, true, true)))
+	carte_nom = Style.label(OrdinateursBord.NOM_MACHINE.to_upper(), 14, Style.TITRE, true, true)
+	meta.add_child(Style.espace(carte_nom))
 	var role := Style.label("Calculateur de vol · tous les propulseurs" + (" · " + nom_vaisseau if nom_vaisseau != "" else ""), 10, Style.TEXT_DIM)
 	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	meta.add_child(role)
@@ -399,7 +404,8 @@ func _bloc_ordinateur() -> Control:
 	var ip := PanelContainer.new()
 	ip.add_theme_stylebox_override("panel", Style.boite(Style.TERMINAL_BG, Style.LINE, 4, 9.0, 6.0))
 	c.add_child(ip)
-	ip.add_child(Style.label(OrdinateursBord.IP_MACHINE, 13, Style.GREEN, true))
+	carte_ip = Style.label(OrdinateursBord.IP_MACHINE, 13, Style.GREEN, true)
+	ip.add_child(carte_ip)
 	c.add_child(_espace(8))
 	var etat := HBoxContainer.new()
 	etat.add_theme_constant_override("separation", 8)
@@ -419,8 +425,8 @@ func _bloc_ordinateur() -> Control:
 	choix_ordi.clip_text = true
 	choix_ordi.fit_to_longest_item = false
 	choix_ordi.custom_minimum_size = Vector2(0, 30)
-	choix_ordi.add_item("●  %s — %s" % [OrdinateursBord.NOM_MACHINE.to_upper(), OrdinateursBord.IP_MACHINE])
-	choix_ordi.tooltip_text = "Un seul ordinateur pour l'instant : l'ordinateur de bord (les ordinateurs à poser dans l'atelier viendront avec l'électricité)"
+	choix_ordi.tooltip_text = "Les ordinateurs du vaisseau : UPLOAD, RUN et STOP vont sur celui choisi. Chacun voit tous les propulseurs ; ils se parlent avec send … to <adresse>. (Pas encore posés dans l'atelier.)"
+	choix_ordi.item_selected.connect(_choix_ordi_change)
 	choix_ordi.add_theme_font_override("font", Style.police_mono())
 	choix_ordi.add_theme_font_size_override("font_size", 11)
 	for e in ["normal", "hover", "pressed", "focus", "disabled"]:
@@ -428,6 +434,7 @@ func _bloc_ordinateur() -> Control:
 	choix_ordi.add_theme_color_override("font_color", Style.TEXT)
 	choix_ordi.add_theme_color_override("font_hover_color", Style.TEXT)
 	c.add_child(choix_ordi)
+	_remplir_choix_ordi()
 	# composants (les appareils de l'ordinateur : les propulseurs)
 	v.add_child(_espace(8))
 	var tete := HBoxContainer.new()
@@ -1818,6 +1825,60 @@ func stop() -> void:
 	_maj_tout()
 
 
+# ═══ Plusieurs ordinateurs (étape 4, les bases) ═══
+
+const AJOUTER_ORDI := 1000   # l'entrée « + Ajouter un ordinateur » de la liste
+
+
+func _remplir_choix_ordi() -> void:
+	if choix_ordi == null:
+		return
+	choix_ordi.clear()
+	var liste: Array = bord.ordis if (bord != null and not bord.ordis.is_empty()) else [{"nom": OrdinateursBord.NOM_MACHINE, "ip": OrdinateursBord.IP_MACHINE}]
+	for k in liste.size():
+		choix_ordi.add_item("●  %s — %s" % [String(liste[k]["nom"]).to_upper(), liste[k]["ip"]], k)
+	if bord != null and bord.moteur != null:
+		choix_ordi.add_item("+  AJOUTER UN ORDINATEUR", AJOUTER_ORDI)
+	choix_ordi.select(choix_ordi.get_item_index(bord.choisi if bord != null else 0))
+
+
+func _choix_ordi_change(i: int) -> void:
+	var id := choix_ordi.get_item_id(i)
+	if id == AJOUTER_ORDI:
+		ajouter_ordinateur()
+	else:
+		choisir_ordinateur(id)
+
+
+## L'ordinateur choisi : UPLOAD, RUN, STOP et le catalogue vont sur lui.
+func choisir_ordinateur(k: int) -> void:
+	if bord == null or k < 0 or k >= bord.ordis.size():
+		return
+	bord.choisi = k
+	var o: Dictionary = bord.ordi()
+	if carte_nom != null:
+		carte_nom.text = String(o["nom"]).to_upper()
+		carte_ip.text = String(o["ip"])
+	if sb_ordi != null:
+		sb_ordi.text = "%s · %s" % [String(o["nom"]).to_upper(), o["ip"]]
+	if choix_ordi != null and choix_ordi.get_selected_id() != k:
+		choix_ordi.select(choix_ordi.get_item_index(k))
+	_maj_lignes_fichiers()
+	_maj_tout()
+
+
+func ajouter_ordinateur(nom := "") -> bool:
+	var o: Dictionary = bord.ajouter_ordinateur(nom) if bord != null else {}
+	if o.is_empty():
+		ecrire("warn", "Impossible d'ajouter un ordinateur%s." % (" (le nom « %s » est déjà pris)" % nom if nom != "" else ""))
+		_remplir_choix_ordi()
+		return false
+	ecrire("ok", "Ordinateur ajouté : %s (%s). Il voit tous les propulseurs ; ses programmes parlent aux autres avec send … to <adresse>." % [o["nom"], o["ip"]])
+	_remplir_choix_ordi()
+	choisir_ordinateur(bord.ordis.size() - 1)
+	return true
+
+
 # ═══ Catalogue des versions (Gwenaël, 02/12) ═══
 
 ## Les versions de ce fichier dans le catalogue du vaisseau : [{"v", "date", "installee"}], de la plus ancienne à la
@@ -1826,7 +1887,7 @@ func versions_catalogue(f: String) -> Array:
 	var out := []
 	if bord == null or bord.catalogue == null:
 		return out
-	var inst: String = bord.catalogue.installee(f)
+	var inst: String = bord.catalogue.installee(f, String(bord.ordi()["nom"]))
 	for e in bord.catalogue.versions(f):
 		out.append({"v": String(e["v"]), "date": String(e.get("date", "")), "installee": String(e["v"]) == inst})
 	return out
@@ -2022,7 +2083,7 @@ func _maj_barre_etat() -> void:
 		sb_installe.text = "—"
 		sb_curseur.text = "Ln –, Col –"
 		return
-	sb_chemin.text = "local/%s/%s" % [OrdinateursBord.IP_MACHINE, actif]
+	sb_chemin.text = "local/%s/%s" % [bord.ordi()["ip"] if bord != null else OrdinateursBord.IP_MACHINE, actif]
 	var d: Dictionary = diagnostics.get(editeur.get_caret_line(), {})
 	if not test_en_cours():
 		if not d.is_empty():

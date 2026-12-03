@@ -2,7 +2,8 @@ extends RefCounted
 ## HELIOS-9 : le catalogue des programmes d'un vaisseau (Gwenaël, 02/12).
 ##
 ## Chaque UPLOAD réussi y est rangé tout de suite (en vol aussi) : le texte exact de chaque version, et la version
-## installée sur l'ordinateur de bord. Le catalogue est un petit fichier par vaisseau :
+## installée sur chaque ordinateur du vaisseau (étape 4 : il peut y en avoir plusieurs ; la liste des ordinateurs
+## ajoutés est gardée ici aussi). Le catalogue est un petit fichier par vaisseau :
 ##   user://helios9/catalogues/<nom du vaisseau>.json
 ## À la partie suivante, l'ordinateur de bord retrouve ses programmes installés (arrêtés : F6 ou RUN les lance).
 ##
@@ -11,9 +12,11 @@ extends RefCounted
 ## entière suivante (v1.25 → v2). Un texte identique ne fait pas de nouvelle version.
 
 const DOSSIER := "user://helios9/catalogues"
+const POSTE := "ordinateur de bord"   # l'ordinateur par défaut (OrdinateursBord.NOM_MACHINE)
 
 var chemin := ""
-var fichiers := {}   # nom du fichier → {"versions": [{"v": "1.25", "texte": "...", "date": "..."}], "installee": "1.25"}
+var fichiers := {}   # nom du fichier → {"versions": [{"v": "1.25", "texte": "...", "date": "..."}], "installees": {ordinateur: "1.25"}}
+var ordinateurs: Array = []   # les ordinateurs ajoutés (pas l'ordinateur de bord) : [{"nom", "ip"}]
 
 
 func _init(nom_vaisseau: String, dossier := DOSSIER) -> void:
@@ -39,6 +42,11 @@ func charger() -> void:
 	var d = JSON.parse_string(FileAccess.get_file_as_string(chemin))
 	if d is Dictionary and d.get("fichiers") is Dictionary:
 		fichiers = d["fichiers"]
+	if d is Dictionary and d.get("ordinateurs") is Array:
+		ordinateurs = d["ordinateurs"]
+	for f in fichiers:
+		if not (fichiers[f].get("installees") is Dictionary):
+			fichiers[f]["installees"] = {}
 
 
 func sauvegarder() -> bool:
@@ -46,7 +54,7 @@ func sauvegarder() -> bool:
 	var f := FileAccess.open(chemin, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify({"fichiers": fichiers}, "\t"))
+	f.store_string(JSON.stringify({"fichiers": fichiers, "ordinateurs": ordinateurs}, "\t"))
 	f.close()
 	return true
 
@@ -55,8 +63,19 @@ func versions(fichier: String) -> Array:
 	return fichiers.get(fichier, {}).get("versions", [])
 
 
-func installee(fichier: String) -> String:
-	return String(fichiers.get(fichier, {}).get("installee", ""))
+## La version installée de ce fichier sur cet ordinateur ("" = pas installé).
+func installee(fichier: String, poste := POSTE) -> String:
+	return String(fichiers.get(fichier, {}).get("installees", {}).get(poste, ""))
+
+
+## Les ordinateurs où ce fichier est installé : {ordinateur: version}.
+func installees(fichier: String) -> Dictionary:
+	return fichiers.get(fichier, {}).get("installees", {})
+
+
+func ajouter_ordinateur(nom: String, ip: String) -> void:
+	ordinateurs.append({"nom": nom, "ip": ip})
+	sauvegarder()
 
 
 func texte(fichier: String, v: String) -> String:
@@ -68,8 +87,8 @@ func texte(fichier: String, v: String) -> String:
 
 ## Range un UPLOAD réussi : renvoie {"v": numéro, "nouvelle": bool, "part": part du code changé (0..1)}.
 ## Le texte devient la version installée.
-func ajouter(fichier: String, txt: String) -> Dictionary:
-	var e: Dictionary = fichiers.get(fichier, {"versions": [], "installee": ""})
+func ajouter(fichier: String, txt: String, poste := POSTE) -> Dictionary:
+	var e: Dictionary = fichiers.get(fichier, {"versions": [], "installees": {}})
 	var vs: Array = e["versions"]
 	var res := {"v": "1", "nouvelle": true, "part": 1.0}
 	if not vs.is_empty():
@@ -84,16 +103,16 @@ func ajouter(fichier: String, txt: String) -> Dictionary:
 	if bool(res["nouvelle"]):
 		vs.append({"v": res["v"], "texte": txt, "date": Time.get_datetime_string_from_system(false, true)})
 	e["versions"] = vs
-	e["installee"] = res["v"]
+	e["installees"][poste] = res["v"]
 	fichiers[fichier] = e
 	sauvegarder()
 	return res
 
 
 ## Une ancienne version est réinstallée (pas de nouvelle version).
-func marquer_installee(fichier: String, v: String) -> void:
+func marquer_installee(fichier: String, v: String, poste := POSTE) -> void:
 	if fichiers.has(fichier):
-		fichiers[fichier]["installee"] = v
+		fichiers[fichier]["installees"][poste] = v
 		sauvegarder()
 
 

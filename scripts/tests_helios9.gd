@@ -49,6 +49,7 @@ func _ready() -> void:
 	await _tests_accueil_et_jeu()
 	await _tests_vol_02_12()
 	await _tests_catalogue()
+	await _tests_plusieurs_ordinateurs()
 	_vider(DOSSIER_CATALOGUES)
 	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
@@ -1000,3 +1001,78 @@ func _tests_catalogue() -> void:
 	_resultat(e.editeur.text == t3, "Catalogue : Ctrl+Z annule le retour de version", "texte après Ctrl+Z = la v2 : %s." % (e.editeur.text == t3))
 	e.queue_free()
 	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# PLUSIEURS ORDINATEURS (étape 4, les bases ; point 33)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_plusieurs_ordinateurs() -> void:
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	var vh := _bord(true)
+	var h = vh[1]
+	h.brancher_catalogue("Essai réseau")
+	var o2: Dictionary = h.ajouter_ordinateur()
+	var o3: Dictionary = h.ajouter_ordinateur("navigation")
+	var refuse: Dictionary = h.ajouter_ordinateur("navigation")
+	_resultat(h.ordis.size() == 3 and String(o2.get("nom", "")) == "ordinateur 2" and String(o2.get("ip", "")) == "166.016.901"
+		and String(o3.get("ip", "")) == "166.016.902" and refuse.is_empty() and h.catalogue.ordinateurs.size() == 2,
+		"Plusieurs ordinateurs : en ajouter",
+		"%s ; nom déjà pris refusé : %s ; %d gardés dans le catalogue." % [h.ordis.map(func(o): return "%s %s" % [o["nom"], o["ip"]]), refuse.is_empty(), h.catalogue.ordinateurs.size()])
+
+	# le même fichier sur deux ordinateurs : deux programmes à part ; un message va de l'un à l'autre par son adresse
+	h.choisi = 0
+	h.installer("ecoute.program", "always repeat\n    receive\n")
+	h.choisi = 1
+	h.installer("parle.program", "send \"BONJOUR\" to 166.016.900\n")
+	h.installer("ecoute.program", "always repeat\n    receive\n")
+	h.avancer(0.5, vh[0])
+	var recu := false
+	var tout := ""
+	for l in h.journal:
+		tout += "[%s %s] %s\n" % [l["fichier"], l["type"], l["text"]]
+		if String(l["fichier"]) == "ecoute.program" and String(l["text"]).contains("BONJOUR"):
+			recu = true
+	var sur_bord: Dictionary = h.programme("ecoute.program", 0)
+	var sur_2: Dictionary = h.programme("ecoute.program", 1)
+	_resultat(recu and not sur_bord.is_empty() and not sur_2.is_empty() and int(sur_bord["ordinateur"]) != int(sur_2["ordinateur"])
+		and h.programme("parle.program", 0).is_empty() and h.ligne_etat().contains("@ ordinateur 2"),
+		"Plusieurs ordinateurs : un programme chacun, messages par adresse",
+		"reçu : %s ; ligne d'état « %s »%s" % [recu, h.ligne_etat(), "" if recu else "\n" + tout])
+
+	# le catalogue garde la version installée sur chaque ordinateur, et les ordinateurs reviennent à la partie suivante
+	var vh2 := _bord(true)
+	var h2 = vh2[1]
+	h2.brancher_catalogue("Essai réseau")
+	var dit: String = h2.restaurer()
+	_resultat(h2.ordis.size() == 3 and String(h2.ordis[2]["nom"]) == "navigation" and String(h2.ordis[2]["ip"]) == "166.016.902"
+		and h2.statut("ecoute.program", 0) == "arrêté" and h2.statut("ecoute.program", 1) == "arrêté" and h2.etiquette("parle.program", 1) == "v1"
+		and dit.contains("(ordinateur 2)"),
+		"Plusieurs ordinateurs : retrouvés à la partie suivante",
+		"%d ordinateurs ; « %s »." % [h2.ordis.size(), dit])
+
+	# l'écran : la liste des ordinateurs, en choisir un, en ajouter un
+	var e = _ecran(h2, true)
+	await _attendre(3)
+	var items := choix_items(e.choix_ordi)
+	e.choisir_ordinateur(1)
+	await _attendre(1)
+	var carte_ok: bool = e.carte_ip.text == "166.016.901" and String(e.sb_ordi.text).contains("ORDINATEUR 2")
+	var ajoute: bool = e.ajouter_ordinateur()
+	await _attendre(1)
+	var items2 := choix_items(e.choix_ordi)
+	_resultat(items.size() == 4 and items[3].contains("AJOUTER") and carte_ok and ajoute and h2.ordis.size() == 4 and h2.choisi == 3
+		and items2.size() == 5 and e.carte_ip.text == "166.016.903",
+		"Plusieurs ordinateurs : l'écran HELIOS-9",
+		"liste %s ; choisi l'ordinateur 2 : %s ; ajouté : %s (choisi : %d, adresse %s)." % [items, carte_ok, ajoute, h2.choisi, e.carte_ip.text])
+	e.queue_free()
+	await _attendre(2)
+	_vider(DOSSIER_CATALOGUES)
+
+
+static func choix_items(o: OptionButton) -> Array:
+	var out := []
+	for i in o.item_count:
+		out.append(o.get_item_text(i))
+	return out
