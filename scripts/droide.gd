@@ -16,6 +16,10 @@ extends Node
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const DroideHel = preload("res://scripts/droide_hel.gd")
 const MODELE := "res://ia/Qwen_Qwen3-0.6B-Q4_K_M.gguf"
+## Modèle entraîné sur HEL-Lang (outils/droide : Qwen3-0.6B + 1 450 exemples vérifiés par le moteur).
+## S'il est là, c'est lui qui écrit les programmes (consigne courte, plus juste et plus rapide) ;
+## sinon le modèle de base s'en charge avec une longue consigne (commandes + exemples).
+const MODELE_HEL := "res://ia/r7-hel.gguf"
 const THREADS := 2              # cœurs de calcul laissés à l'IA (le PC en a 4 : on en garde pour le jeu)
 const DUREE_BULLE := 10.0       # s d'affichage de la réponse
 const CONSIGNE := "Tu es R-7, le droïde du vaisseau spatial. Le pilote te parle en français. " \
@@ -30,6 +34,7 @@ const SUJETS := ["vitesse", "altitude", "g", "orbite", "train", "ailes", "vol_ve
 
 var jeu                          # nœud du jeu : vaisseau, ordinateur, stabilisateur
 var chat = null
+var chat_hel = null              # le modèle entraîné sur HEL-Lang, chargé au premier programme demandé
 var pret := false                # modèle chargé
 var occupe := false              # en train de réfléchir
 var ecrit := false               # la boîte de saisie est ouverte (le jeu ignore alors clavier et manette)
@@ -569,6 +574,8 @@ func ecrire_programme(demande: String) -> String:
 	if chat == null:
 		return "R-7 hors ligne : impossible d'écrire un programme sans le modèle."
 	var noms := appareils()
+	if FileAccess.file_exists(MODELE_HEL):
+		return await _ecrire_avec_modele_hel(demande, noms)
 	occupe = true
 	_dire("R-7 écrit le programme…")
 	await chat.set_tools([])
@@ -592,8 +599,39 @@ func ecrire_programme(demande: String) -> String:
 	return "Voici le programme, vérifié par le moteur :\n%s\nDis « installe le programme » pour l'envoyer à l'ordinateur de bord." % code
 
 
-func _demander(texte: String) -> String:
-	var flux = await chat.ask(texte)
+## Écriture par le modèle entraîné : il connaît le langage, il lui faut seulement les noms des appareils.
+func _ecrire_avec_modele_hel(demande: String, noms: PackedStringArray) -> String:
+	occupe = true
+	if chat_hel == null:
+		_dire("R-7 charge son module HEL-Lang…")
+		chat_hel = await ClassDB.class_call_static("NobodyWhoChat", "create", ProjectSettings.globalize_path(MODELE_HEL), {
+			"system_prompt": DroideHel.consigne_courte(noms),
+			"n_ctx": 1024,
+			"n_threads": THREADS,
+			"use_gpu": false,
+			"sampler": ClassDB.class_call_static("NobodyWhoSamplerPresets", "greedy"),
+			"template_variables": {"enable_thinking": false},
+		})
+	if chat_hel == null:
+		occupe = false
+		return "R-7 : échec du chargement du module HEL-Lang (%s)." % MODELE_HEL
+	_dire("R-7 écrit le programme…")
+	await chat_hel.set_system_prompt(DroideHel.consigne_courte(noms))
+	await chat_hel.reset_history()
+	var code := DroideHel.extraire_code(await _demander(demande, chat_hel))
+	var v := DroideHel.verifier(code, noms)
+	occupe = false
+	if not bool(v["ok"]):
+		appels.append("hel_refuse")
+		return "Je n'ai pas réussi à écrire un programme correct (le moteur dit : %s)." % v["erreurs"]
+	programme_propose = code
+	return "Voici le programme, vérifié par le moteur :\n%s\nDis « installe le programme » pour l'envoyer à l'ordinateur de bord." % code
+
+
+func _demander(texte: String, c = null) -> String:
+	if c == null:
+		c = chat
+	var flux = await c.ask(texte)
 	var r = null
 	if flux != null:
 		r = await flux.completed()

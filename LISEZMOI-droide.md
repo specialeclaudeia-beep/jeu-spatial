@@ -18,7 +18,8 @@
     explication et exemple de la commande (réponse immédiate, sans l'IA).
   - « Écris un programme qui allume central pendant 3 secondes » : le petit modèle écrit le programme, puis le
     VRAI moteur le vérifie ; un programme refusé n'est jamais montré (un 2e essai avec l'erreur du moteur).
-    Il faut relire : la syntaxe est garantie, pas le sens (environ 1 programme sur 2 juste sans entraînement).
+    Il faut relire : la syntaxe est garantie, pas le sens. Avec le module entraîné `ia/r7-hel.gguf`
+    (outils/droide/LISEZMOI.md) : 9 programmes justes sur 11 demandes écrites à la main, ~1 s (sans : 3 sur 7).
   - « Installe le programme » : l'envoie sur l'ordinateur de bord (fichier r7.program, rangé dans le catalogue des
     versions) et le lance. « Lance / arrête les programmes » : comme la touche HELIOS-9.
 - La réponse affichée est celle de la fonction vraiment appelée (le petit modèle reformulait parfois de travers).

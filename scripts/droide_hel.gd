@@ -151,6 +151,13 @@ static func consigne_code(demande: String, appareils: PackedStringArray) -> Stri
 	return "\n".join(lignes)
 
 
+## Consigne courte du modèle ENTRAÎNÉ sur HEL-Lang (outils/droide) : il a appris le langage, il n'a besoin
+## que des noms des appareils. Courte = rapide à lire pour le petit processeur (quelques secondes de moins).
+static func consigne_courte(appareils: PackedStringArray) -> String:
+	return "Tu écris des programmes HEL-Lang pour les ordinateurs du vaisseau. Réponds seulement avec le code. " \
+		+ "Appareils : " + ", ".join(appareils.slice(0, 30)) + "."
+
+
 ## Les n exemples les plus proches de la demande (mots en commun), le plus proche en DERNIER (le petit
 ## modèle suit surtout ce qu'il a lu juste avant la demande).
 static func exemples_proches(demande: String, n: int) -> Array:

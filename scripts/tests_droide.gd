@@ -236,6 +236,17 @@ func _partie_avec_ia(d, jeu) -> void:
 		print("%s « %s » → %s en %.1f s : %s" % ["[OK]  " if ok else "[RATÉ]", o[0],
 			", ".join(d.appels) if d.appels.size() else "aucune", s, rep])
 	print("BILAN IA : %d / %d ordres compris, %.1f s en moyenne" % [bons, ORDRES.size(), total / ORDRES.size()])
+	# module HEL-Lang entraîné (ia/r7-hel.gguf, outils/droide) : il doit écrire exactement le bon programme
+	if FileAccess.file_exists(Droide.MODELE_HEL):
+		var attendus := [["Écris un programme qui allume engine pendant 10 secondes.", "start engine\nwait (600)\nstop engine"],
+			["Crée un programme qui coupe engine si la température dépasse 700.", "always repeat\n    ask temp\n    if temp > 700\n    then stop engine"],
+			["Écris un programme qui envoie la pression sur le réseau toutes les 2 secondes.", "always repeat frequency (120)\n    ask pressure\n    send pressure"]]
+		for a in attendus:
+			var t1 := Time.get_ticks_msec()
+			await d.ordonner(a[0])
+			_verifier("module HEL-Lang entraîné : « %s » (%.1f s)" % [a[0], (Time.get_ticks_msec() - t1) / 1000.0], d.programme_propose == a[1], d.programme_propose)
+	else:
+		print("(module HEL-Lang entraîné absent : %s)" % Droide.MODELE_HEL)
 	# le petit modèle n'est pas parfait : on accepte 2 ratés
 	_verifier("au moins %d ordres sur %d compris (%d)" % [ORDRES.size() - 2, ORDRES.size(), bons], bons >= ORDRES.size() - 2)
 
