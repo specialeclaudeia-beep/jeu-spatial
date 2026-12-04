@@ -34,6 +34,8 @@ func _capture(nom: String) -> void:
 
 
 func _parcours() -> void:
+	# le dernier vaisseau ouvert par le joueur est remis à la fin (les tests du jeu volent avec lui)
+	var cfg_avant := FileAccess.get_file_as_string(Partie.FICHIER) if FileAccess.file_exists(Partie.FICHIER) else ""
 	if DirAccess.dir_exists_absolute(PLANS):
 		for f in DirAccess.get_files_at(PLANS):
 			DirAccess.remove_absolute(PLANS + f)
@@ -99,4 +101,10 @@ func _parcours() -> void:
 	await _attendre(60)
 	await _capture("05_jeu_vaisseau_neuf_pose_au_sol")
 	print("altitude : ", jeu.vaisseau.altitude() if "vaisseau" in jeu else "?")
+	if cfg_avant != "":
+		var fc := FileAccess.open(Partie.FICHIER, FileAccess.WRITE)
+		fc.store_string(cfg_avant)
+		fc.close()
+	elif FileAccess.file_exists(Partie.FICHIER):
+		DirAccess.remove_absolute(Partie.FICHIER)
 	quit(0)

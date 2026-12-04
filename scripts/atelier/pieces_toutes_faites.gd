@@ -183,6 +183,19 @@ static func porte(modele: String) -> String:
 	return String(MODELES[modele].get("porte", "")) if MODELES.has(modele) else ""
 
 
+## 04/12/2026 : les 8 coins de la boîte d'une pièce posée peuvent toucher le sol (points de coque) : un
+## moteur ou une boîte sous le vaisseau ne passe plus au travers du sol. Pas pour les pièces mobiles (leur
+## boîte ne suit pas leurs morceaux qui bougent ; la jambe de train touche par sa roue).
+static func appuis(modele: String, reglages: Dictionary) -> Array:
+	if mobile(modele):
+		return []
+	var b := boite(modele, reglages)
+	var l := []
+	for k in 8:
+		l.append({"id": "appui_%d" % (k + 1), "type": "contact_coque", "point": _arr(b.get_endpoint(k))})
+	return l
+
+
 ## Vrai pour une pièce mobile (elle a ses propres articulations).
 static func mobile(modele: String) -> bool:
 	return porte(modele) != ""
@@ -191,6 +204,7 @@ static func mobile(modele: String) -> bool:
 ## Remplit un ensemble du plan d'après son modèle et ses réglages : ses pièces, et ses articulations s'il en a.
 static func remplir(e: Dictionary, modele: String, r: Dictionary) -> void:
 	e["pieces"] = pieces(modele, r, String(e.get("id", "")))
+	(e["pieces"] as Array).append_array(appuis(modele, r))
 	var arts := articulations(modele, r)
 	if arts.is_empty():
 		e.erase("articulations")
