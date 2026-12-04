@@ -15,6 +15,10 @@ uniform float emission_luminance = 0.0;         // cd/m² (écran, voyant, tuyè
 uniform float lux_fond = 2.0e-4;                // étoiles lointaines et fond du ciel
 // Atmosphère : surface de la coque, dehors (elle peut rougeoyer de chaleur à la rentrée).
 uniform bool exterieur = false;
+// Fil « 20 i/s » : pièces immobiles FUSIONNÉES (scripts/fusion_statique.gd du jeu). Plusieurs pièces de
+// couleurs différentes sont dessinées d'un seul coup : chaque sommet porte alors la couleur, le métal
+// (CUSTOM0 = couleur linéaire, métal) et la rugosité (UV2.x) de sa pièce, au lieu des réglages ci-dessus.
+uniform bool par_sommet = false;
 
 // Étape 8 : « trou » dans l'ombre (repère du maillage). Une coque qui passe au-dessus du cockpit sous
 // la verrière ne doit pas lui faire d'ombre : dans la passe des ombres, ses points dans cette boîte
@@ -25,13 +29,21 @@ uniform vec3 trou_max = vec3(-1.0);
 varying vec3 pos_maillage;
 varying vec3 reste;          // tout sauf le Soleil (cd/m²), passé de fragment() à light()
 varying vec3 alb;
+varying vec4 sommet_matiere;   // couleur linéaire, métal (pièces fusionnées)
+varying float sommet_rugosite;
+varying float met;             // métal et rugosité de ce pixel, passés de fragment() à light()
+varying float rug;
 
 void vertex() {
 	pos_maillage = VERTEX;
+	sommet_matiere = CUSTOM0;
+	sommet_rugosite = UV2.x;
 }
 
 void fragment() {
-	vec3 a = albedo_lin * texture(tex_albedo, UV).rgb;
+	float m_metal = par_sommet ? sommet_matiere.w : metal;
+	float m_rug = par_sommet ? sommet_rugosite : rugosite;
+	vec3 a = (par_sommet ? sommet_matiere.rgb : albedo_lin) * texture(tex_albedo, UV).rgb;
 	vec3 p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 e = lux_fond + lumiere_planete(p, n) + lampes_eclairement(p, n);
@@ -59,15 +71,17 @@ void fragment() {
 	// et la compagne n'y sont pas : leur reflet est calculé dans light() (avec l'ombre).
 	vec3 vv = normalize(CAMERA_POSITION_WORLD - p);
 	float nv = max(dot(n, vv), 1e-4);
-	vec3 f0 = mix(vec3(0.04), a, metal);
-	float rg = clamp(rugosite, 0.03, 1.0);
+	vec3 f0 = mix(vec3(0.04), a, m_metal);
+	float rg = clamp(m_rug, 0.03, 1.0);
 	vec3 autour = vec3(0.0);
 	if (reflets_ici) {
 		autour = reflets_part(f0, rg, nv) * reflets_luminance(p, reflect(-vv, n), rg * rg * 1.2,
 			objets_soleil_visible, objets_compagnon_visible, 0.0);
 	}
-	reste = a * (1.0 - metal) * e / PI + emis + autour + oeil_voile(normalize(p - CAMERA_POSITION_WORLD), TIME);
+	reste = a * (1.0 - m_metal) * e / PI + emis + autour + oeil_voile(normalize(p - CAMERA_POSITION_WORLD), TIME);
 	alb = a;
+	met = m_metal;
+	rug = m_rug;
 	// Godot multiplie la lumière par ALBEDO : on lui donne 1, la vraie couleur est dans notre calcul.
 	ALBEDO = vec3(1.0);
 	METALLIC = 0.0;
@@ -88,13 +102,13 @@ void light() {
 	// Soleil : éclairement × cos × ombre (ATTENUATION) × part visible du disque.
 	float nl = max(dot(NORMAL, LIGHT), 0.0);
 	vec3 e = soleil_couleur * objets_soleil_filtre * (soleil_eclairement * objets_soleil_visible * ATTENUATION * nl);
-	vec3 diffus = alb * (1.0 - metal) * e / PI;
+	vec3 diffus = alb * (1.0 - met) * e / PI;
 	// Reflet du Soleil (loi de Blinn-Phong normalisée, reflet de Schlick) : métal et surfaces lisses.
 	vec3 h = normalize(LIGHT + VIEW);
-	float r = clamp(rugosite, 0.03, 1.0);
+	float r = clamp(rug, 0.03, 1.0);
 	float m = clamp(2.0 / (r * r * r * r) - 2.0, 1.0, 4096.0);
 	float nh = max(dot(NORMAL, h), 0.0);
-	vec3 f0 = mix(vec3(0.04), alb, metal);
+	vec3 f0 = mix(vec3(0.04), alb, met);
 	vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, VIEW), 0.0), 5.0);
 	vec3 reflet = f * ((m + 8.0) / (8.0 * PI)) * pow(nh, m) * e;
 	DIFFUSE_LIGHT = oeil_vers_lumiere_godot(reste + diffus + reflet, FRAGCOORD.xy, TIME);
