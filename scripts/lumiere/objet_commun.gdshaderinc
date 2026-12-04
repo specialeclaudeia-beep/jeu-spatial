@@ -42,8 +42,13 @@ void fragment() {
 	if (compagnon_eclairement > 0.0) {
 		e += compagnon_couleur * compagnon_eclairement * objets_compagnon_visible * max(dot(n, compagnon_direction), 0.0);
 	}
+	// Allègement : en vue pilote (reflets_mode 1), la coque dehors ne calcule ni le rebond du cockpit
+	// ni les reflets de ce qui l'entoure (le Soleil sur la coque, lui, reste calculé dans light()).
+	bool reflets_ici = !(exterieur && reflets_mode > 0.5 && reflets_mode < 1.5);
 	// Étape 9 : la lumière renvoyée par les autres surfaces du cockpit (rebond).
-	e += reflets_rebond_cockpit(p, n);
+	if (reflets_ici) {
+		e += reflets_rebond_cockpit(p, n);
+	}
 	vec3 emis = emission_couleur * texture(tex_emission, UV).rgb * emission_luminance;
 	// Atmosphère : à la rentrée, la coque chauffe et brille comme un corps noir (rouge, orange, puis
 	// jaune). Le nez, face à l'air, est le plus chaud ; les faces de côté beaucoup moins.
@@ -56,8 +61,11 @@ void fragment() {
 	float nv = max(dot(n, vv), 1e-4);
 	vec3 f0 = mix(vec3(0.04), a, metal);
 	float rg = clamp(rugosite, 0.03, 1.0);
-	vec3 autour = reflets_part(f0, rg, nv) * reflets_luminance(p, reflect(-vv, n), rg * rg * 1.2,
-		objets_soleil_visible, objets_compagnon_visible, 0.0);
+	vec3 autour = vec3(0.0);
+	if (reflets_ici) {
+		autour = reflets_part(f0, rg, nv) * reflets_luminance(p, reflect(-vv, n), rg * rg * 1.2,
+			objets_soleil_visible, objets_compagnon_visible, 0.0);
+	}
 	reste = a * (1.0 - metal) * e / PI + emis + autour + oeil_voile(normalize(p - CAMERA_POSITION_WORLD), TIME);
 	alb = a;
 	// Godot multiplie la lumière par ALBEDO : on lui donne 1, la vraie couleur est dans notre calcul.

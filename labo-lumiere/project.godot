@@ -178,6 +178,10 @@ reflets_actifs={
 "type": "float",
 "value": 0.0
 }
+reflets_mode={
+"type": "float",
+"value": 0.0
+}
 lampe_a_position={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

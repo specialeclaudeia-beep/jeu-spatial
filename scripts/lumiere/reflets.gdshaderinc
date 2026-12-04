@@ -11,6 +11,11 @@ global uniform sampler2D reflets_cockpit : filter_linear_mipmap, repeat_enable;
 global uniform mat3 reflets_base;            // repère du vaisseau → repère d'affichage
 global uniform float reflets_rayon_sonde;    // m : boule autour de la tête où l'on « pose » la sonde
 global uniform float reflets_actifs;         // 0 = pas de reflets (avant le premier calcul)
+// Allègement selon la caméra (jeu, 04/12/2026, idée de Gwenaël) : 0 = tout (labo) ; 1 = vue pilote : la
+// coque (dehors) ne calcule pas les reflets de ce qui l'entoure, seuls comptent ceux qui arrivent dans
+// les yeux (verrière, visière, cockpit) ; 2 = vue extérieure : la caméra n'est pas dans le cockpit, la
+// sonde du cockpit n'est plus calculée (ni lue).
+global uniform float reflets_mode;
 
 vec2 reflets_uv(vec3 d) {
 	return vec2(atan(d.x, -d.z) / (2.0 * PI) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
@@ -21,7 +26,7 @@ vec2 reflets_uv(vec3 d) {
 // sort de la boule de rayon reflets_rayon_sonde, et on lit la sonde dans cette direction (correction de
 // parallaxe). Rend rgb prémultiplié + part du rayon qui touche le cockpit.
 vec4 reflets_cockpit_vu(vec3 p, vec3 r, float flou) {
-	if (reflets_actifs <= 0.0) return vec4(0.0);
+	if (reflets_actifs <= 0.0 || reflets_mode > 1.5) return vec4(0.0);
 	mat3 inv = transpose(reflets_base);
 	vec3 q = inv * p;
 	vec3 rl = inv * r;

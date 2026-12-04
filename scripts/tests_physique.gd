@@ -893,6 +893,42 @@ func _tests_lumiere() -> void:
 	_resultat(ok33, "Lumière : reflets (sonde du cockpit et visière)",
 		"Sonde remplie en %d images (%.2f ms par image) : %d %% des directions touchent le cockpit, le reste passe par la verrière ; luminance moyenne %.0f cd/m². Voile de la visière au Soleil : claire %.0f cd/m², solaire (or) %.0f rouge / %.0f bleu, sans casque %.0f." % [
 			n_images, ms_sonde, roundi(part_touche * 100.0), l_ck, voile_claire, voile_or.x, voile_or.z, voile_sans])
+
+	# 33 bis. Allègement selon la caméra (idée de Gwenaël, 04/12/2026). Le pilote regarde le Soleil.
+	#   Vue pilote : effets de l'œil (halo) et reflets des yeux (visière), pas de reflets d'entourage sur
+	#   la coque (reflets_mode 1). Vue extérieure : ni halo, ni vision de nuit, ni visière, pas de sonde
+	#   du cockpit (reflets_mode 2), et le calcul des reflets coûte moins. alleger = false : comme avant.
+	cam.basis = Basis.looking_at(s)
+	var objets_avant = l.objets
+	l.objets = o     # le vrai vaisseau et son cockpit (sonde, posemètre)
+	l.visiere = 1
+	var mesures := {}
+	for cas in [[true, true], [false, true], [false, false]]:
+		l.vue_interieure = cas[0]
+		l.alleger = cas[1]
+		var ms := 0.0
+		for i in 20:
+			l.mettre_a_jour(1.0 / 60.0, jour, Vector3.ZERO, Basis.IDENTITY, oeil_p)
+			ms += l.ms_reflets
+		l.oeil.equilibrer(1.0e-4)   # œil déjà habitué au noir (sinon il lui faut des minutes)
+		l.mettre_a_jour(1.0 / 60.0, nuit, Vector3.ZERO, Basis.IDENTITY, oeil_p)
+		var nuit_oeil: float = l._globaux.get(&"oeil_nuit", -1.0)
+		l.mettre_a_jour(1.0 / 60.0, jour, Vector3.ZERO, Basis.IDENTITY, oeil_p)
+		mesures["%s/%s" % cas] = {"mode": l._globaux.get(&"reflets_mode", -1), "halo": l._globaux.get(&"soleil_eclairement_oeil", -1.0),
+			"visiere": l.reflet_visiere.length(), "nuit": nuit_oeil, "ms": ms / 20.0}
+	l.visiere = 0
+	l.vue_interieure = true
+	l.alleger = true
+	l.objets = objets_avant
+	var pil: Dictionary = mesures["true/true"]
+	var vext: Dictionary = mesures["false/true"]
+	var anc: Dictionary = mesures["false/false"]
+	var ok33b: bool = pil.mode == 1 and pil.halo > 0.0 and pil.visiere > 0.0 and pil.nuit > 0.0 \
+		and vext.mode == 2 and vext.halo == 0.0 and vext.visiere == 0.0 and vext.nuit == 0.0 \
+		and anc.mode == 0 and anc.halo > 0.0 and anc.nuit > 0.0 and vext.ms < anc.ms
+	_resultat(ok33b, "Lumière : allégée selon la caméra",
+		"Vue pilote : reflets %d, halo %.0f lux, visière %.0f cd/m², vision de nuit %d %%. Vue extérieure : reflets %d, halo %.0f, visière %.0f, nuit %d %%, reflets %.2f ms par image (ancien calcul %.2f ms)." % [
+			pil.mode, pil.halo, pil.visiere, roundi(pil.nuit * 100.0), vext.mode, vext.halo, vext.visiere, roundi(vext.nuit * 100.0), vext.ms, anc.ms])
 	o.liberer()
 	scene.queue_free()
 

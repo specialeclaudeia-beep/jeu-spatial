@@ -98,6 +98,12 @@ var ombre_relief := 1.0
 var eclairement_vaisseau := 0.0      # lux du Soleil reçus par le vaisseau, face à lui
 var visiere := 1                     # 0 sans casque, 1 claire, 2 solaire
 var vue_interieure := true           # vue extérieure : la caméra n'est pas dans le casque (pas de visière)
+## Allègement selon la caméra (04/12/2026, idée de Gwenaël) : on ne calcule que ce que la caméra peut voir.
+## Vue pilote : les effets de l'œil (halo, couronne, image fantôme, vision de nuit) et les reflets qui
+## arrivent dans les yeux (verrière, visière, cockpit) ; la coque, dehors, ne calcule pas les reflets de ce
+## qui l'entoure. Vue extérieure : c'est une caméra, pas un œil (ni halo, ni vision de nuit, ni visière),
+## et seulement les reflets sur la coque (pas de sonde du cockpit). false = tout, partout (ancien calcul).
+var alleger := true
 var projecteur := false
 var lampe_cockpit := false
 var _premier := true
@@ -464,7 +470,7 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 		_premier = false
 	oeil.avancer(luminance_vue, delta)
 	_g("oeil_gain", oeil.gain())
-	_g("oeil_nuit", oeil.nuit())
+	_g("oeil_nuit", oeil.nuit() if effets_oeil() else 0.0)
 	var b := camera.global_transform.basis
 	_g("oeil_droite", b.x)
 	_g("oeil_haut", b.y)
@@ -686,7 +692,7 @@ func _poser(rel: Vector3, s: Vector3, e: float, alpha: float, vis: float, ec_vis
 	var soleil_cache: bool = objets.nb_faces > 0 and not objets.toucher(oeil_local, s_local).is_empty()
 	_soleil_cache = soleil_cache
 	var e_oeil := 0.0
-	if oeil.halo and not soleil_cache:
+	if oeil.halo and not soleil_cache and effets_oeil():
 		var devant := -camera.global_transform.basis.z
 		e_oeil = e * AtmoLumiere.lum(soleil_filtre) * vis * Oeil.part_dans_le_champ(devant.dot(s))
 	_g("soleil_eclairement_oeil", e_oeil)
@@ -833,6 +839,14 @@ func _mettre_a_jour_reflets(s: Vector3, e: float, alpha: float, vis: float, base
 		else:
 			astres.append(a_lune)
 	reflets.mettre_a_jour_ciel(astres)
+	_g("reflets_mode", mode_reflets())
+	if not effets_oeil():
+		# Vue extérieure allégée : ni sonde du cockpit (il est caché), ni visage, ni visière.
+		reflet_visiere = Vector3.ZERO
+		_g("oeil_reflet_visiere", reflet_visiere)
+		_g("oeil_fantome", Vector4.ZERO)
+		ms_reflets = (Time.get_ticks_usec() - t0) / 1000.0
+		return
 	var s_local := base.inverse() * s
 	reflets.mettre_a_jour_cockpit(objets, oeil_local, s_local, e * vis * AtmoLumiere.lum(soleil_filtre), _e_autre)
 	# Le visage du pilote : Soleil (s'il n'est pas caché par la coque), lumière venue d'ailleurs et
@@ -849,6 +863,19 @@ func _mettre_a_jour_reflets(s: Vector3, e: float, alpha: float, vis: float, base
 	# L'œil voit aussi ce voile : il s'y habitue.
 	luminance_vue += 0.2126 * reflet_visiere.x + 0.7152 * reflet_visiere.y + 0.0722 * reflet_visiere.z
 	ms_reflets = (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## Allègement : les effets de l'œil ne sont calculés que si la caméra est l'œil du pilote.
+func effets_oeil() -> bool:
+	return vue_interieure or not alleger
+
+
+## Allègement : 0 = tous les reflets, 1 = vue pilote (pas de reflets d'entourage sur la coque),
+## 2 = vue extérieure (pas de sonde du cockpit). Voir reflets_mode dans reflets.gdshaderinc.
+func mode_reflets() -> int:
+	if not alleger:
+		return 0
+	return 1 if vue_interieure else 2
 
 
 ## Visière suivante : claire → solaire → sans casque → claire.
