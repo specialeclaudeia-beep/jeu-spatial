@@ -40,6 +40,12 @@ func _ready() -> void:
 	var catalogues_avant: String = OrdinateursBord.dossier_catalogues
 	OrdinateursBord.dossier_catalogues = DOSSIER_CATALOGUES
 	_vider(DOSSIER_CATALOGUES)
+	# le jeu des tests vole avec le chasseur de départ, quel que soit le dernier vaisseau ouvert du joueur
+	# (avant le 04/12, un vaisseau à 2 moteurs ouvert dans l'atelier faisait échouer les tests en vol) ;
+	# le dernier vaisseau du joueur est remis à la fin
+	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
+	var cfg_avant := FileAccess.get_file_as_string(Partie.FICHIER) if FileAccess.file_exists(Partie.FICHIER) else ""
+	Engine.set_meta("partie", {"plan": Plan.PLAN_PAR_DEFAUT, "depart": "", "plan_lu": true})
 	_tests_ordinateur_de_bord()
 	_tests_coloration()
 	_tests_mesures()
@@ -60,6 +66,14 @@ func _ready() -> void:
 	elif Engine.has_meta(EcranHelios9.CLE_ETAT):
 		Engine.remove_meta(EcranHelios9.CLE_ETAT)
 	_vider(DOSSIER)
+	if partie_avant != null:
+		Engine.set_meta("partie", partie_avant)
+	else:
+		Engine.remove_meta("partie")
+	if cfg_avant != "":
+		var fc := FileAccess.open(Partie.FICHIER, FileAccess.WRITE)
+		fc.store_string(cfg_avant)
+		fc.close()
 	_fin()
 
 
