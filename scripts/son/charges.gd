@@ -250,7 +250,7 @@ func cas_de_calcul(c: Capteurs) -> Dictionary:
 		if echelle_9g == 0.0:
 			echelle_9g = s
 		var ph := _copie(base)
-		for g in aero.prise_surfaces:
+		for g in mini(aero.prise_surfaces, ph.air_f.size()):   # vaisseau neuf de l'atelier : moins de surfaces
 			ph.air_f[g] = aero.prise_f[g] * s
 			ph.air_c[g] = aero.prise_c[g] * s
 		ph.acceleration = tot * s / m

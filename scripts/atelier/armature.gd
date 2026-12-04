@@ -476,7 +476,9 @@ static func _refaire_connecteur(e: Dictionary, t: Dictionary) -> void:
 	if paroi > 0.0:
 		dims.append(snappedf(paroi, 0.00001))
 	e["pieces"] = [{"id": "connecteur", "type": "bloc", "forme": "boule", "dimensions_m": dims, "position": [0.0, 0.0, 0.0],
-		"masse_kg": snappedf(m, 0.0001), "matiere": String(t["matiere"])}]
+		"masse_kg": snappedf(m, 0.0001), "matiere": String(t["matiere"])},
+		# 04/12/2026 : le bas de la boule peut toucher le sol (une armature sous le vaisseau ne passe plus au travers)
+		{"id": "appui", "type": "contact_coque", "point": [0.0, -snappedf(rr, 0.0001), 0.0]}]
 
 
 ## Base dont l'axe Z va dans la direction z ; X reste à l'horizontale (une face du tube regarde vers le haut).

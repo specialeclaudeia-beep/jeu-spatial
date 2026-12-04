@@ -2,6 +2,8 @@ extends Control
 ## Écran d'accueil (PROVISOIRE, réponse de Gwenaël Q1) : quatre boutons.
 ##   - Atelier : ouvre l'atelier avec le dernier vaisseau ;
 ##   - Jouer : lance le jeu tout de suite avec le dernier vaisseau, posé au sol devant le hangar ;
+##   - Nouveau vaisseau (04/12/2026) : un nom et un départ (vide = seulement le cockpit, ou la copie d'un
+##     vaisseau existant) ; il est enregistré tout de suite dans tes vaisseaux et s'ouvre dans l'atelier ;
 ##   - Charger un vaisseau : liste des plans de vaisseau (ceux du jeu, puis les tiens), ouvert dans l'atelier ;
 ##   - HELIOS-9 (étape F) : l'écran de programmation des ordinateurs du vaisseau, à part comme l'atelier. Le
 ##     vaisseau est au hangar : on écrit et on essaie (TEST) ; l'installation (UPLOAD) se fait en vol (F7).
@@ -14,6 +16,7 @@ const Partie = preload("res://scripts/partie.gd")
 const Style = preload("res://scripts/atelier/style.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
+const Edition = preload("res://scripts/atelier/edition.gd")
 
 var _etoiles := PackedVector3Array()   # x, y (0..1), éclat
 var liste_plans: ItemList
@@ -23,6 +26,13 @@ var _plans: Array = []
 var texte_vaisseau: Label
 var controle                           # dernier contrôle avant le vol (ControleVol)
 var fenetre_controle: Control          # sa fenêtre, ouverte par « Jouer » (ou null)
+var panneau_nouveau: PanelContainer    # fenêtre « Nouveau vaisseau »
+var champ_nom_nouveau: LineEdit
+var liste_bases: ItemList              # départ du nouveau vaisseau : vide, ou la copie d'un plan
+var _bases: Array = []                 # chemins des départs ("" = vide)
+var texte_nouveau: Label               # message d'erreur de la fenêtre
+var dossier_vaisseaux := Edition.DOSSIER   # où le nouveau vaisseau est enregistré (les tests en prennent un autre)
+var ouvrir_apres_creation := true      # les tests restent sur l'accueil
 
 
 func _ready() -> void:
@@ -77,6 +87,9 @@ func _creer_interface() -> void:
 	jouer.tooltip_text = "Le vaisseau part posé au sol, devant le hangar (F3 dans le jeu : retour à l'atelier)"
 	jouer.pressed.connect(jouer_maintenant)
 	centre.add_child(jouer)
+	var nouveau := _gros_bouton("NOUVEAU VAISSEAU", "Créer un vaisseau : vide (seulement le cockpit) ou copie d'un autre, puis le construire dans l'atelier")
+	nouveau.pressed.connect(montrer_nouveau)
+	centre.add_child(nouveau)
 	var charger := _gros_bouton("CHARGER UN VAISSEAU", "Choisir un autre plan de vaisseau")
 	charger.pressed.connect(montrer_plans)
 	centre.add_child(charger)
@@ -122,6 +135,7 @@ func _creer_interface() -> void:
 		if s.size() > 0:
 			ouvrir_plan(s[0]))
 	h.add_child(ouvrir)
+	_creer_fenetre_nouveau()
 	# écran de chargement
 	chargement = Style.label("Chargement…", 24, Color.WHITE)
 	chargement.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -130,6 +144,98 @@ func _creer_interface() -> void:
 	chargement.add_theme_stylebox_override("normal", Style.boite(Color(0.015, 0.02, 0.035, 0.94), Color(0, 0, 0, 0), 0))
 	chargement.visible = false
 	add_child(chargement)
+
+
+## La fenêtre « Nouveau vaisseau » : un nom, un départ, « Créer et ouvrir dans l'atelier ».
+func _creer_fenetre_nouveau() -> void:
+	panneau_nouveau = PanelContainer.new()
+	panneau_nouveau.set_anchors_preset(Control.PRESET_CENTER)
+	panneau_nouveau.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panneau_nouveau.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panneau_nouveau.custom_minimum_size = Vector2(580, 420)
+	panneau_nouveau.add_theme_stylebox_override("panel", Style.boite(Style.FOND_CLAIR, Style.ACCENT.darkened(0.4), 8, 16.0))
+	panneau_nouveau.visible = false
+	add_child(panneau_nouveau)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panneau_nouveau.add_child(v)
+	v.add_child(Style.label("NOUVEAU VAISSEAU", 13, Style.TEXTE_DOUX))
+	v.add_child(Style.label("Nom", 14))
+	champ_nom_nouveau = LineEdit.new()
+	champ_nom_nouveau.add_theme_font_size_override("font_size", 16)
+	champ_nom_nouveau.text_submitted.connect(func(_t): creer_nouveau())
+	v.add_child(champ_nom_nouveau)
+	v.add_child(Style.label("Partir de", 14))
+	liste_bases = ItemList.new()
+	liste_bases.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	liste_bases.add_theme_font_size_override("font_size", 15)
+	liste_bases.item_activated.connect(func(_i): creer_nouveau())
+	v.add_child(liste_bases)
+	texte_nouveau = Style.label("", 13, Style.ROUGE)
+	texte_nouveau.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texte_nouveau.visible = false
+	v.add_child(texte_nouveau)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(h)
+	var annuler := Style.bouton("Annuler")
+	annuler.pressed.connect(func(): panneau_nouveau.visible = false)
+	h.add_child(annuler)
+	var creer := Style.bouton_principal("Créer et ouvrir dans l'atelier", 15)
+	creer.pressed.connect(creer_nouveau)
+	h.add_child(creer)
+
+
+func montrer_nouveau() -> void:
+	fermer_fenetre_controle()
+	panneau_charger.visible = false
+	_bases = [""]
+	liste_bases.clear()
+	var i := liste_bases.add_item("Vide : seulement le cockpit (tu poses tout le reste)")
+	liste_bases.set_item_tooltip(i, "Le cockpit du chasseur reste (le pilote est dedans). Moteurs, ailes, train, armature : dans le catalogue de l'atelier.")
+	for p in Partie.plans_disponibles():
+		i = liste_bases.add_item("Copie de : %s%s" % [p["nom"], "   (tes vaisseaux)" if String(p["chemin"]).begins_with("user://") else ""])
+		liste_bases.set_item_tooltip(i, String(p["description"]))
+		_bases.append(String(p["chemin"]))
+	liste_bases.select(0)
+	champ_nom_nouveau.text = _nom_libre("Nouveau vaisseau")
+	texte_nouveau.visible = false
+	panneau_nouveau.visible = true
+	champ_nom_nouveau.grab_focus()
+	champ_nom_nouveau.select_all()
+
+
+## « Nouveau vaisseau », puis « Nouveau vaisseau 2 »… (un nom que tu n'as pas encore).
+func _nom_libre(base: String) -> String:
+	var pris := {}
+	for p in Partie.plans_disponibles():
+		pris[String(p["nom"])] = true
+	var nom := base
+	var k := 2
+	while pris.has(nom):
+		nom = "%s %d" % [base, k]
+		k += 1
+	return nom
+
+
+## Crée le vaisseau (enregistré tout de suite), le choisit et ouvre l'atelier. Rend le fichier ("" : raté).
+func creer_nouveau() -> String:
+	if chargement.visible:
+		return ""
+	var s := liste_bases.get_selected_items()
+	var base: String = _bases[s[0]] if s.size() > 0 else ""
+	var r := Edition.creer_nouveau(champ_nom_nouveau.text, base, dossier_vaisseaux)
+	if r.has("erreur"):
+		texte_nouveau.text = "Impossible de créer le vaisseau : " + String(r["erreur"])
+		texte_nouveau.visible = true
+		return ""
+	panneau_nouveau.visible = false
+	Partie.choisir_plan(String(r["chemin"]))
+	_maj_texte_vaisseau()
+	if ouvrir_apres_creation:
+		ouvrir_atelier()
+	return String(r["chemin"])
 
 
 func _gros_bouton(texte: String, aide: String) -> Button:
@@ -148,13 +254,14 @@ static func _espace(h: float) -> Control:
 func _maj_texte_vaisseau() -> void:
 	var chemin := Partie.plan_choisi()
 	var nom := chemin.get_file().trim_suffix(".plan.json")
-	for p in Partie.plans_disponibles():
-		if p["chemin"] == chemin:
-			nom = p["nom"]
+	var j = JSON.parse_string(FileAccess.get_file_as_string(chemin)) if FileAccess.file_exists(chemin) else null
+	if j is Dictionary and j.has("nom"):
+		nom = String(j["nom"])
 	texte_vaisseau.text = "Vaisseau : %s" % nom
 
 
 func montrer_plans() -> void:
+	panneau_nouveau.visible = false
 	_plans = Partie.plans_disponibles()
 	liste_plans.clear()
 	var choisi := Partie.plan_choisi()
