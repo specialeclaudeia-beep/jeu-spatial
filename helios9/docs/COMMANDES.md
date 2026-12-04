@@ -146,7 +146,7 @@ resume
 
 ### `ask <composant>`
 
-Lit un composant (temp, pressure, fuel, hull, o2, motion, voltage, x, y) ; garde aussi l'ancienne valeur dans last_<nom>.
+Lit un composant (temp, pressure, fuel, hull, o2, motion, voltage, x, y, et les capteurs posés dans l'atelier : radar1, accel1_x…) ; garde aussi l'ancienne valeur dans last_<nom>.
 
 ```
 ask temp

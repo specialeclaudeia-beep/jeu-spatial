@@ -293,7 +293,7 @@ int main() {
 
     /* ═══ 8. version ═══ */
     CHECK(std::string(hel_engine_version()) == HEL_ENGINE_VERSION);
-    CHECK(std::string(HEL_ENGINE_VERSION) == "hel-engine 0.16.0-cpp");
+    CHECK(std::string(HEL_ENGINE_VERSION) == "hel-engine 0.17.0-cpp");
 
     std::printf("test_mesures : %d vérifications, %d échec(s)\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

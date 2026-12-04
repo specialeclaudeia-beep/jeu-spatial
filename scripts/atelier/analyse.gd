@@ -23,6 +23,7 @@ const Armature = preload("res://scripts/atelier/armature.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
 const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 
 const G_SOL := 9.81   # m/s², gravité au sol de la planète du jeu (jeu.gd : GRAVITE_SURFACE)
 
@@ -74,6 +75,7 @@ var ajouts := {}    # id d'une pièce posée dans l'atelier → son ensemble dan
 var armature := {}  # les éléments de l'armature parmi eux (connecteurs, poutres, panneaux)
 var _symetrie = null # défauts de symétrie (calculés une fois, à la demande)
 var _vie := {}       # la cabine (étape 8), calculée une fois
+var vaisseau_hangar = null   # étape 10 : la physique posée au sol du hangar (atelier) : ce que lisent les capteurs
 
 
 func _init(p_plan = null) -> void:
@@ -517,6 +519,22 @@ func fiche_ajout(id: String) -> Dictionary:
 				lignes.append(["Adresse réseau", String(o["ip"])])
 		lignes.append(["Voit", "%d propulseurs (tous)" % n_prop])
 		lignes.append(["Programmes", "écran HELIOS-9 (F7)"])
+	if Capteurs.est_capteur(modele):
+		# étape 10 : ce qu'il mesure, son nom pour les programmes HELIOS-9, et ce qu'il lit au hangar
+		var lus := {}
+		var capteurs = Capteurs.new(plan.pieces)
+		if vaisseau_hangar != null:
+			lus = capteurs.lire(vaisseau_hangar, 0.0, false)
+		for c in capteurs.liste:
+			if String(c["id"]) != id:
+				continue
+			for k in c["canaux"]:
+				var hel := String(k["hel"])
+				var txt := "ask %s · %s (%s)" % [hel, String(k["nom"]), String(k["unite"])]
+				if lus.has(hel):
+					txt += " · au hangar : " + Capteurs.texte(float(lus[hel]), k)
+				lignes.append(["Mesure", txt])
+		lignes.append(["Lu par", "les ordinateurs HELIOS-9 du vaisseau (ask <nom>)"])
 	var support := String(e.get("fixe_a", ""))
 	var nom_support := nom_element(support)
 	lignes.append(["Posée sur", nom_support if nom_support != "" else "rien (elle flotte)"])

@@ -141,6 +141,11 @@ struct Executor::Impl {
         if (cfg.testMode) st.sensors = createSensorState();      // TEST : toutes les sondes simulées
         st.sensors.values["x"] = round2(clamp1000(cfg.joystickX));
         st.sensors.values["y"] = round2(clamp1000(cfg.joystickY));
+        for (const auto& [name, value] : cfg.sensors) {   // 0.17 : capteurs posés dans l'atelier
+            if (isSensorName(name)) continue;               // jamais à la place d'une sonde de base
+            st.gameSensors.insert(name);
+            st.sensors.values[name] = std::isfinite(value) ? value : 0.0;
+        }
         st.nominalPower = cfg.nominalPower;
         st.defaultNominalPower = (std::isfinite(cfg.defaultNominalPower) && cfg.defaultNominalPower > 0.0) ? cfg.defaultNominalPower : 2000.0;
         /* Appareils de cet ordinateur (étape D) : la table du jeu, ou la liste de démonstration d'Arena

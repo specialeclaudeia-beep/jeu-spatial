@@ -40,6 +40,7 @@ const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const Objets = preload("res://scripts/lumiere/objets.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const DOSSIER_ESSAI := "user://essais_atelier_etape3/"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
@@ -91,6 +92,7 @@ func _ready() -> void:
 	_tests_vie_a_bord()
 	_tests_ordinateurs()
 	_tests_nouveau_vaisseau()
+	_tests_capteurs()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -2979,3 +2981,94 @@ func _tests_ecran_nouveau() -> void:
 	at.queue_free()
 	await get_tree().process_frame
 	_vider_dossier(DOSSIER_ESSAI)
+
+
+# =====================================================================
+# 04/12/2026 — ÉTAPE 10 : LES CAPTEURS (scripts/physique/capteurs.gd)
+# =====================================================================
+func _tests_capteurs() -> void:
+	# 1. le catalogue : 8 capteurs (catégorie Capteurs), leur masse, une boîte pleine pour la physique
+	var props := []
+	var masses_ok := true
+	for pr in Pieces.PROPOSITIONS:
+		if pr[0] == "Capteurs":
+			props.append(String(pr[2]))
+			var m: float = Pieces.masse(String(pr[2]), {})
+			masses_ok = masses_ok and absf(m - float(Capteurs.TYPES[pr[2]]["masse_kg"])) < 0.001 \
+				and Pieces.pieces(String(pr[2]), {}).size() == 1 and Pieces.dessin(String(pr[2]), {}).size() >= 3
+	_resultat(props == Capteurs.ORDRE and masses_ok and Pieces.resume("accelerometre", {}) == "m/s² · 0,5 kg",
+		"Capteurs : les 8 pièces du catalogue", "%s ; « %s »" % [props, Pieces.resume("accelerometre", {})])
+
+	# 2. en poser sur le chasseur : accéléromètre et gyroscope droits (dans le fuselage), altimètre radar sous le
+	#    ventre (face vers le bas), baromètre, centrale de navigation ; leurs noms HEL
+	var ed = _ed_depart()
+	var droit := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.5))
+	ed.ajouter("accelerometre", {}, droit, "Fuselage")
+	ed.ajouter("gyroscope", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.7)), "Fuselage")
+	var b_radar := AtelierScript.orientation_pose("altimetre_radar", Vector3.DOWN, Vector3i.ZERO)
+	ed.ajouter("altimetre_radar", {}, Transform3D(b_radar, Vector3(0.0, -0.75, 0.5)), "Fuselage")
+	ed.ajouter("barometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.9)), "Fuselage")
+	ed.ajouter("centrale_navigation", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 2.2)), "Fuselage")
+	ed.ajouter("accelerometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -2.5)), "Fuselage")   # loin devant
+	var p = ed.plan()
+	var c = Capteurs.new(p.pieces)
+	var noms := c.noms()
+	_resultat(p.valide() and Array(noms) == ["accel1_x", "accel1_y", "accel1_z", "gyro1_x", "gyro1_y", "gyro1_z", "radar1",
+		"baro1", "nav1_alt", "nav1_vv", "nav1_v", "accel2_x", "accel2_y", "accel2_z"],
+		"Capteurs : leurs noms pour les programmes HELIOS-9", ", ".join(noms))
+
+	# 3. au hangar (posé sur ses roues, comme dans l'atelier) : l'accéléromètre sent le sol qui porte (+9,81 vers
+	#    le haut), le gyroscope rien, le radar la hauteur de sa face au-dessus du sol, le baromètre l'air du sol
+	var v = VaisseauPhysique.new(p)
+	v.gm = GRAVITE_SURFACE * RAYON_PLANETE * RAYON_PLANETE
+	v.rayon_planete = RAYON_PLANETE
+	v.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	var h: Dictionary = c.lire(v, 0.0, false)
+	_resultat(absf(float(h["accel1_y"]) - 9.81) < 0.05 and absf(float(h["accel1_x"])) < 0.05 and absf(float(h["gyro1_x"])) < 0.01
+		and float(h["radar1"]) > 0.3 and float(h["radar1"]) < 3.0 and absf(float(h["baro1"]) - 101.3) < 0.5
+		and absf(float(h["nav1_v"])) < 0.01,
+		"Capteurs : au hangar", "accel %s / %s / %s m/s², gyro %s °/s, radar %s m, baro %s kPa, alt %s m" % [h["accel1_x"], h["accel1_y"],
+			h["accel1_z"], h["gyro1_x"], h["radar1"], h["baro1"], h["nav1_alt"]])
+
+	# 4. en orbite (chute libre) : l'accéléromètre lit 0, le radar ne voit plus le sol, il n'y a plus d'air ; le
+	#    vaisseau tourne en tangage à 10 °/s : le gyroscope le lit, et l'accéléromètre posé 4 m plus loin sent la
+	#    force centrifuge ω²r (0,12 m/s² vers l'extérieur)
+	v.placer_en_orbite(250000.0)
+	v.acceleration_ressentie = Vector3.ZERO
+	v.omega = Vector3(deg_to_rad(10.0), 0.0, 0.0)
+	var o: Dictionary = c.lire(v, 0.0, false)
+	var w := deg_to_rad(10.0)
+	var r_z: float = (Vector3(0, 0, -2.5) - v.centre_gravite).z
+	var r_y: float = (Vector3(0, 0, -2.5) - v.centre_gravite).y
+	_resultat(absf(float(o["gyro1_x"]) - 10.0) < 0.01 and int(o["radar1"]) == -1 and float(o["baro1"]) < 0.01
+		and absf(float(o["accel2_z"]) + w * w * r_z) < 0.01 and absf(float(o["accel2_y"]) + w * w * r_y) < 0.01
+		and absf(float(o["nav1_alt"]) - 250000.0) < 5.0,
+		"Capteurs : en orbite, vaisseau qui tourne", "gyro %s °/s, radar %s, baro %s kPa, accel loin %s / %s m/s² (attendu %s / %s), alt %s m" % [
+			o["gyro1_x"], o["radar1"], o["baro1"], o["accel2_y"], o["accel2_z"], snappedf(-w * w * r_y, 0.01), snappedf(-w * w * r_z, 0.01), o["nav1_alt"]])
+
+	# 5. le bruit : petit (écart type de la fiche), et la mesure reste bornée à sa plage
+	var somme := 0.0
+	var somme2 := 0.0
+	for k in 200:
+		var x := float(c.lire(v, 0.0, true)["accel1_x"])
+		somme += x
+		somme2 += x * x
+	var ecart := sqrt(maxf(0.0, somme2 / 200.0 - pow(somme / 200.0, 2)))
+	v.omega = Vector3(0.0, 0.0, deg_to_rad(900.0))
+	var sature := float(c.lire(v, 0.0, false)["gyro1_z"])
+	_resultat(ecart > 0.01 and ecart < 0.03 and sature == 400.0,
+		"Capteurs : bruit et plage", "écart type %s m/s² (0,02 attendu) ; 900 °/s lu %s (plage ±400)" % [snappedf(ecart, 0.001), sature])
+
+	# 6. la fiche de la pièce : son nom HEL, ce qu'elle lit au hangar
+	var a = Analyse.new(p)
+	a.vaisseau_hangar = VaisseauPhysique.new(p)
+	a.vaisseau_hangar.gm = v.gm
+	a.vaisseau_hangar.rayon_planete = RAYON_PLANETE
+	a.vaisseau_hangar.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	var f: Dictionary = a.fiche_ajout(String(c.liste[2]["id"]))
+	var mesure := ""
+	for l in f["lignes"]:
+		if l[0] == "Mesure":
+			mesure = String(l[1])
+	_resultat(mesure.begins_with("ask radar1") and mesure.contains("au hangar : ") and mesure.contains(" m"),
+		"Capteurs : la fiche", "« %s »" % mesure)

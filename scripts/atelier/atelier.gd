@@ -748,6 +748,7 @@ func choisir(genre: String, id: String, garder_pose := false) -> void:
 				var cle := String(p["module"])
 				_bouton_fiche("Choisir tout le module « %s »" % analyse.nom_module(cle), func(): choisir("module", cle))
 		"ajout":
+			analyse.vaisseau_hangar = vaisseau_pose   # étape 10 : ce que lisent les capteurs au hangar
 			_afficher_fiche(_avec_analyse(analyse.fiche_ajout(id), ids))
 			_outils_ajout(id)
 		"module":
@@ -3290,7 +3291,8 @@ func remplir_catalogue() -> void:
 			cats[pr[0]] = c
 		var it := arbre.create_item(cats[pr[0]])
 		it.set_text(0, String(pr[1]))
-		it.set_text(1, "%s kg" % Analyse.nombre(Pieces.masse(pr[2], pr[3]), 0))
+		var m_prop: float = Pieces.masse(pr[2], pr[3])
+		it.set_text(1, "%s kg" % Analyse.nombre(m_prop, 0 if m_prop >= 10.0 else 1))   # capteurs : 0,5 kg, pas « 0 kg »
 		it.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
 		it.set_custom_color(1, Style.TEXTE_DOUX)
 		it.set_custom_color(0, Style.ACCENT)

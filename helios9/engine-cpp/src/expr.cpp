@@ -257,8 +257,9 @@ static Value getVar(const std::string& name, RuntimeState& st) {
     }
     auto m = st.machines.find(name);
     if (m != st.machines.end()) return Value{ m->second };
-    if (isSensorName(name) && name != "time") {
-        if (st.testMode) {
+    const bool gameSensor = st.gameSensors.count(name) != 0;   // 0.17 : capteur posé dans l'atelier
+    if ((isSensorName(name) || gameSensor) && name != "time") {
+        if (st.testMode && !gameSensor) {
             for (const auto& d : SENSORS) if (d.name == name) return Value{ round2(d.baseline) };
         } else {
             /* Mode réel : la valeur donnée par le jeu, jamais une valeur inventée. */

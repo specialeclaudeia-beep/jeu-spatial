@@ -354,7 +354,7 @@ int main() {
         const std::string s = j;
         hel_engine_free(j);
         CHECK(s == commandsJson());
-        CHECK(std::string(hel_engine_version()) == "hel-engine 0.16.0-cpp");
+        CHECK(std::string(hel_engine_version()) == "hel-engine 0.17.0-cpp");
     }
 
     std::printf("\n%d vérifications (vérification en C++ et table des commandes), %d échec(s)\n", g_checks, g_failures);

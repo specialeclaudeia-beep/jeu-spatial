@@ -21,6 +21,7 @@ extends RefCounted
 const TICKS_PAR_SECONDE := 60
 const Catalogue = preload("res://scripts/helios9/catalogue.gd")
 const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 const NOM_MACHINE := "ordinateur de bord"
 const IP_MACHINE := "166.016.900"
 const DOSSIER := "user://helios9/programmes"
@@ -66,6 +67,11 @@ var cede := false                    # vrai : le pilote automatique a pris tous 
 static var dossier_catalogues := Catalogue.DOSSIER   # (les tests en mettent un à eux)
 var catalogue = null                 # Catalogue des programmes de ce vaisseau (versions, sauvegarde) ; null = aucun
 var _noms_programme := {}            # ordinateur → [version, PackedStringArray des appareils de son programme]
+## Étape 10 de l'atelier (04/12/2026) : les CAPTEURS posés dans l'atelier (scripts/physique/capteurs.gd). Chaque
+## ordinateur peut les lire (ask radar1, ask accel1_y…) : le jeu donne leurs mesures au moteur avant chaque tick.
+var capteurs = null                  # Capteurs du plan (null : vaisseau sans plan)
+var valeurs_capteurs := {}           # nom HEL → dernière mesure (au départ : celle du moment, sans bruit)
+var _t_capteurs := -1.0              # temps de la dernière mesure (−1 : aucune)
 
 
 static func disponible() -> bool:
@@ -83,6 +89,7 @@ func _init(vaisseau, vol := true) -> void:
 	# boucle…) ne sont donc pas fabriqués du tout (c'était la moitié du temps du moteur avec 100 ordinateurs).
 	moteur.set_events_kept(false)
 	_lire_appareils(vaisseau)
+	_lire_capteurs(vaisseau)
 	machine = _creer_machine(NOM_MACHINE, IP_MACHINE)
 	_poser_ordinateurs(vaisseau)
 
@@ -105,7 +112,7 @@ func pose_dans_atelier(k := -1) -> bool:
 
 
 func _creer_machine(nom: String, ip: String) -> int:
-	var m: int = moteur.add_machine({"name": nom, "ip": ip, "devices": noms_appareils(), "nominal": nominales})
+	var m: int = moteur.add_machine({"name": nom, "ip": ip, "devices": noms_appareils(), "nominal": nominales, "sensors": valeurs_capteurs})
 	if not en_vol:
 		moteur.set_machine_online(m, false)
 	ordis.append({"nom": nom, "ip": ip, "machine": m})
@@ -183,6 +190,24 @@ func _lire_appareils(vaisseau) -> void:
 			continue
 		appareils[nom] = String(t["id"])
 		nominales[nom] = float(t["poussee_n"])
+
+
+## Les capteurs posés dans l'atelier : leurs noms HEL et leur mesure de départ (exacte, au moment où le vaisseau
+## est créé : au hangar, ou au début du vol).
+func _lire_capteurs(vaisseau) -> void:
+	valeurs_capteurs.clear()
+	if vaisseau == null or not ("plan" in vaisseau) or vaisseau.plan == null:
+		return
+	capteurs = Capteurs.new(vaisseau.plan.pieces)
+	if capteurs.liste.is_empty():
+		capteurs = null
+		return
+	valeurs_capteurs = capteurs.lire(vaisseau, 0.0, false)
+
+
+## Les noms des capteurs (pour les programmes : ask <nom>).
+func noms_capteurs() -> PackedStringArray:
+	return capteurs.noms() if capteurs != null else PackedStringArray()
 
 
 ## Le moteur dit lui-même si un nom d'appareil s'écrit en HEL-Lang (la règle est dans le C++ : isDeviceName).
@@ -463,7 +488,13 @@ func avancer(dt: float, vaisseau) -> void:
 	var dus := int(floor(temps * TICKS_PAR_SECONDE + 1e-9)) - ticks
 	if dus <= 0:
 		return
-	moteur.update_inputs(0, {"joystick": joystick, "keys": touches})
+	var entrees_jeu := {"joystick": joystick, "keys": touches}
+	if capteurs != null:
+		# mesures du moment, avec leur bruit (le temps depuis la dernière mesure sert à l'accélération angulaire)
+		valeurs_capteurs = capteurs.lire(vaisseau, temps - _t_capteurs if _t_capteurs >= 0.0 else 0.0)
+		_t_capteurs = temps
+		entrees_jeu["sensors"] = valeurs_capteurs
+	moteur.update_inputs(0, entrees_jeu)
 	moteur.tick(dus)
 	ticks += dus
 	for p in programmes:
@@ -608,6 +639,12 @@ func liste_appareils() -> String:
 	var l := PackedStringArray(["Appareils de l'%s (nom exact à écrire dans un programme, poussée max) :" % NOM_MACHINE])
 	for nom in appareils:
 		l.append("  %s   (%s N)" % [nom, String.num(float(nominales[nom]), 0)])
+	if capteurs != null:
+		l.append("")
+		l.append("Capteurs posés dans l'atelier (à lire avec ask <nom>, puis utiliser <nom>) :")
+		for c in capteurs.liste:
+			for k in c["canaux"]:
+				l.append("  %s   (%s, %s · %s)" % [k["hel"], k["nom"], k["unite"], c["nom"]])
 	if noms_refuses.size() > 0:
 		l.append("Laissés de côté (nom impossible à écrire en HEL-Lang, ou déjà pris) : " + ", ".join(noms_refuses))
 	return "\n".join(l) + "\n"

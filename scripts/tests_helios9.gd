@@ -58,6 +58,7 @@ func _ready() -> void:
 	await _tests_catalogue()
 	await _tests_plusieurs_ordinateurs()
 	await _tests_ordinateurs_poses()
+	await _tests_capteurs()
 	_vider(DOSSIER_CATALOGUES)
 	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
@@ -323,7 +324,7 @@ func _tests_ecran_au_hangar() -> void:
 	# le premier passage met le programme d'exemple dans le dossier, et il s'ouvre dans un onglet
 	var exemple := FileAccess.get_file_as_string(OrdinateursBord.EXEMPLES.path_join("tangage.program"))
 	_resultat(e.fichiers() == PackedStringArray(["tangage.program"]) and e.actif == "tangage.program" and e.ouverts.size() == 1
-		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.16.0-cpp",
+		and e.editeur.text == exemple and e.barre_onglets.get_child_count() == 1 and e.version_moteur == "hel-engine 0.17.0-cpp",
 		"Écran : ouvert au hangar",
 		"fichiers %s, onglet « %s », texte de l'exemple : %s, moteur %s." % [e.fichiers(), e.actif, e.editeur.text == exemple, e.version_moteur])
 
@@ -1144,3 +1145,68 @@ func _tests_ordinateurs_poses() -> void:
 	e.queue_free()
 	await _attendre(2)
 	_vider(DOSSIER_CATALOGUES)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# CAPTEURS POSÉS DANS L'ATELIER (étape 10, 04/12/2026)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_capteurs() -> void:
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	var base = Plan.par_defaut()
+	var ed = Edition.new(base.donnees, base.chemin)
+	var b_radar := Basis(Vector3.RIGHT, Vector3.DOWN, Vector3.FORWARD)   # sa face (+Y) vers le bas
+	ed.ajouter("altimetre_radar", {}, Transform3D(b_radar, Vector3(0.0, -0.75, 0.5)), "Fuselage")
+	ed.ajouter("accelerometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.5)), "Fuselage")
+	var v = VaisseauPhysique.new(ed.plan())
+	v.gm = 9.81 * 600000.0 * 600000.0
+	v.rayon_planete = 600000.0
+	v.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	var h = OrdinateursBord.new(v, true)
+	h.dossier = DOSSIER
+	h.brancher_catalogue("Essai capteurs")
+	var noms := h.noms_capteurs()
+	var ok_check: bool = bool(h.moteur.check("ask radar1\nshow radar1\n", h.noms_appareils(), true, OrdinateursBord.NOM_MACHINE, h.valeurs_capteurs)["ok"])
+	var refuse: bool = not bool(h.moteur.check("ask radar1\n", h.noms_appareils(), true, OrdinateursBord.NOM_MACHINE)["ok"])
+	_resultat(Array(noms) == ["radar1", "accel1_x", "accel1_y", "accel1_z"] and ok_check and refuse and h.liste_appareils().contains("radar1"),
+		"Capteurs : l'ordinateur de bord les connaît",
+		"%s ; ask radar1 accepté : %s, refusé sans les capteurs : %s." % [noms, ok_check, refuse])
+
+	# un petit automatisme : il lit le radar et l'accéléromètre, et dit s'il est posé
+	h.installer("capteurs.program", "always repeat\n    ask radar1\n    ask accel1_y\n    if accel1_y > 9\n        show \"POSE\"\n    else\n        show \"EN L'AIR\"\n    wait (30)\n")
+	h.avancer(0.3, v)
+	var au_sol := _journal_contient(h, "POSE")
+	# en orbite : plus de sol sous le radar, plus de poids sur l'accéléromètre
+	v.placer_en_orbite(250000.0)
+	v.acceleration_ressentie = Vector3.ZERO
+	h.avancer(1.0, v)
+	var en_vol := _journal_contient(h, "EN L'AIR")
+	_resultat(au_sol and en_vol and float(h.valeurs_capteurs["radar1"]) == -1.0 and absf(float(h.valeurs_capteurs["accel1_y"])) < 0.2,
+		"Capteurs : un programme les lit en vol",
+		"au sol « POSE » : %s ; en orbite « EN L'AIR » : %s ; radar %s, accel y %s." % [au_sol, en_vol,
+			h.valeurs_capteurs["radar1"], h.valeurs_capteurs["accel1_y"]])
+
+	# l'écran HELIOS-9 au hangar : les capteurs sont dans les composants, TEST les lit (valeur au hangar)
+	var v2 = VaisseauPhysique.new(ed.plan())
+	v2.gm = v.gm
+	v2.rayon_planete = v.rayon_planete
+	v2.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	var h2 = OrdinateursBord.new(v2, false)
+	h2.dossier = DOSSIER
+	var e = _ecran(h2, false)
+	await _attendre(3)
+	var dans_liste: bool = e.composants.has("radar1") and e.composants.has("accel1_z")
+	_resultat(dans_liste and int(e.compte_composants.text) == e.noms_appareils.size() + 4,
+		"Capteurs : dans la liste des composants de l'écran HELIOS-9",
+		"radar1 : %s ; %s composants ; radar1 affiche « %s »." % [dans_liste, e.compte_composants.text,
+			(e.composants["radar1"] as Label).text if dans_liste else "?"])
+	e.queue_free()
+	await _attendre(2)
+
+
+func _journal_contient(h, texte: String) -> bool:
+	for l in h.journal:
+		if String(l["text"]).contains(texte):
+			return true
+	return false

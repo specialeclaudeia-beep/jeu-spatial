@@ -31,6 +31,7 @@ static ComputerSpec specForMachine(const MachineSpec& m) {
     spec.exactDevices = true;
     spec.devices = m.devices;
     spec.nominalPower = m.nominalPower;
+    spec.sensors = m.sensors;
     spec.budget = m.budget;
     spec.seed = m.seed;
     return spec;

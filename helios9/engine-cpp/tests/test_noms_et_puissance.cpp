@@ -268,7 +268,7 @@ int main() {
     }
     {
         const char* v = hel_engine_version();
-        CHECK(std::string(v) == "hel-engine 0.16.0-cpp");
+        CHECK(std::string(v) == "hel-engine 0.17.0-cpp");
     }
 
     std::printf("\n%d vérifications (noms composés et puissance), %d échec(s)\n", g_checks, g_failures);

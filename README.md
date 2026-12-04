@@ -216,6 +216,25 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
   Le **son** des parois suit la vraie différence de pression, et les sons qui passent par l'air du
   cockpit s'éteignent quand la cabine se vide.
 - Plus tard : la température et la ventilation, les dégâts et les pannes.
+
+### Les capteurs (étape 10)
+- Catalogue **Capteurs** (8 pièces, `scripts/physique/capteurs.gd`) : **accéléromètre 3 axes**, **gyroscope
+  3 axes**, **altimètre radar**, **baromètre**, **sonde de Pitot**, **sonde de température de coque**,
+  **capteur d'air de la cabine**, **centrale de navigation**. Chacun est une vraie pièce (masse, place,
+  orientation) et mesure le vaisseau **là où il est posé**, avec un petit bruit, une plage et une résolution.
+  - L'accéléromètre sent ce qui pousse (moteurs, sol, air), pas la gravité : posé au sol il lit +9,81 m/s²
+    vers son haut, en orbite 0. Loin du centre de gravité, il sent aussi les rotations (force centrifuge).
+  - L'altimètre radar se pose **sous** le vaisseau : il mesure la distance du sol devant sa face (cône de
+    45°, 1 500 m), sinon −1. La sonde de Pitot regarde vers l'avant (vitesse indiquée, comme un badin).
+  - Axes d'un capteur posé droit : x vers sa droite, y vers son haut, z vers son arrière.
+- Chaque mesure a un **nom pour les programmes HELIOS-9** : le type + le numéro de la pièce (radar1, baro1,
+  accel1_x, accel1_y, accel1_z, gyro1_x…, pitot1, thermo1, cabine1_p, cabine1_o2, nav1_alt, nav1_vv,
+  nav1_v). Sa **fiche** le donne, avec ce qu'il lit au hangar.
+- Les **ordinateurs HELIOS-9** les lisent comme les sondes de base : `ask radar1`, puis `if radar1 < 50 …`
+  (moteur HEL-Lang 0.17). Ils sont dans la liste des **composants** de l'écran HELIOS-9 (F7) avec leur
+  dernière mesure, et dans `appareils.txt`. Le TEST de l'écran utilise ce qu'ils mesurent en ce moment.
+- Pas encore : l'électricité (les capteurs marchent sans courant), les blocs logiques (un programme HELIOS-9
+  fait ce travail), le capteur de pression de chaque soute.
 Le visuel (hangar, menus, couleurs, formes des pièces) est provisoire ; la physique est la vraie.
 
 ## Commandes
