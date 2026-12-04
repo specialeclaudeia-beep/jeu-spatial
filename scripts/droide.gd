@@ -50,6 +50,7 @@ var _bulle_reste := 0.0
 var saisie: LineEdit
 var resultats: PackedStringArray = []   # ce que les fonctions appelées ont répondu (la réponse donnée au pilote)
 var programme_propose := ""      # dernier programme HEL-Lang écrit par R-7 (vérifié), en attente de « installe-le »
+var fichier_propose := FICHIER_R7   # où l'installer (r7.program, ou le programme du joueur que R-7 a corrigé)
 var bulle: Label
 
 
@@ -502,14 +503,15 @@ func _noter(t: String) -> String:
 # =====================================================================
 # HEL-LANG : EXPLIQUER, ÉCRIRE, INSTALLER, LANCER
 # =====================================================================
-## Ce que le pilote demande à propos des programmes : "" (rien à voir), "expliquer", "ecrire",
-## "installer", "lancer" ou "arreter".
+## Ce que le pilote demande à propos des programmes : "" (rien à voir), "expliquer" (une commande du langage),
+## "expliquer_programme", "corriger", "ecrire", "installer", "lancer" ou "arreter".
 static func genre_hel(ordre: String) -> String:
 	var o := " " + DroideHel.normaliser(ordre) + " "
 	var parle_code := false
 	for m in [" hel", "helios", "programme", " code", " commande", " script", " boucle", " instruction"]:
 		if o.contains(m):
 			parle_code = true
+	parle_code = parle_code or ordre.contains("```") or ordre.contains("\n")
 	if not parle_code:
 		# « explique-moi always repeat », « que fait wait ? » : un mot du langage avec une question
 		var question_hel := false
@@ -522,9 +524,16 @@ static func genre_hel(ordre: String) -> String:
 					if mot.length() >= 3 and o.contains(" " + mot + " "):
 						return "expliquer"
 		return ""
+	for m in [" corrige", " repare", " debug", " pourquoi", " ne marche pas", " marche pas", " refuse", " erreur"]:
+		if o.contains(m):
+			return "corriger"
 	for m in [" installe", " envoie le", " envoie-le", " upload", " charge le", " mets le sur", " mets-le"]:
 		if o.contains(m):
 			return "installer"
+	var sur_un_programme := o.contains(" programme") or o.contains(" code") or o.contains(" script") or ordre.contains("\n")
+	for m in [" explique", " c est quoi", " que fait", " a quoi sert", " comment marche", " ca fait quoi", " comprends", " lis "]:
+		if o.contains(m) and sur_un_programme and not o.contains(" commande"):
+			return "expliquer_programme"
 	for m in [" ecri", " cree", " fais un", " fais-moi", " fais moi", " code moi", " code-moi", " programme qui", " programme pour"]:
 		if o.contains(m):
 			return "ecrire"
@@ -547,6 +556,10 @@ func hel(genre: String, ordre: String) -> String:
 			return e if e != "" else "Je ne vois pas de quelle commande HEL-Lang tu parles. Cite-moi un mot du langage (repeat, send, wait…)."
 		"ecrire":
 			return await ecrire_programme(ordre)
+		"expliquer_programme":
+			return await expliquer_programme(ordre)
+		"corriger":
+			return await corriger_programme(ordre)
 		"installer":
 			return installer_programme()
 		"lancer":
@@ -602,22 +615,10 @@ func ecrire_programme(demande: String) -> String:
 ## Écriture par le modèle entraîné : il connaît le langage, il lui faut seulement les noms des appareils.
 func _ecrire_avec_modele_hel(demande: String, noms: PackedStringArray) -> String:
 	occupe = true
-	if chat_hel == null:
-		_dire("R-7 charge son module HEL-Lang…")
-		chat_hel = await ClassDB.class_call_static("NobodyWhoChat", "create", ProjectSettings.globalize_path(MODELE_HEL), {
-			"system_prompt": DroideHel.consigne_courte(noms),
-			"n_ctx": 1024,
-			"n_threads": THREADS,
-			"use_gpu": false,
-			"sampler": ClassDB.class_call_static("NobodyWhoSamplerPresets", "greedy"),
-			"template_variables": {"enable_thinking": false},
-		})
-	if chat_hel == null:
+	if not await _preparer_module_hel(noms):
 		occupe = false
 		return "R-7 : échec du chargement du module HEL-Lang (%s)." % MODELE_HEL
 	_dire("R-7 écrit le programme…")
-	await chat_hel.set_system_prompt(DroideHel.consigne_courte(noms))
-	await chat_hel.reset_history()
 	var code := DroideHel.extraire_code(await _demander(demande, chat_hel))
 	var v := DroideHel.verifier(code, noms)
 	occupe = false
@@ -625,7 +626,133 @@ func _ecrire_avec_modele_hel(demande: String, noms: PackedStringArray) -> String
 		appels.append("hel_refuse")
 		return "Je n'ai pas réussi à écrire un programme correct (le moteur dit : %s)." % v["erreurs"]
 	programme_propose = code
+	fichier_propose = FICHIER_R7
 	return "Voici le programme, vérifié par le moteur :\n%s\nDis « installe le programme » pour l'envoyer à l'ordinateur de bord." % code
+
+
+## Charge le module entraîné (une seule fois), lui donne les noms des appareils et vide son historique.
+func _preparer_module_hel(noms: PackedStringArray) -> bool:
+	if chat_hel == null:
+		_dire("R-7 charge son module HEL-Lang…")
+		chat_hel = await ClassDB.class_call_static("NobodyWhoChat", "create", ProjectSettings.globalize_path(MODELE_HEL), {
+			"system_prompt": DroideHel.consigne_courte(noms),
+			"n_ctx": 2048,
+			"n_threads": THREADS,
+			"use_gpu": false,
+			"sampler": ClassDB.class_call_static("NobodyWhoSamplerPresets", "greedy"),
+			"template_variables": {"enable_thinking": false},
+		})
+	if chat_hel == null:
+		return false
+	await chat_hel.set_system_prompt(DroideHel.consigne_courte(noms))
+	await chat_hel.reset_history()
+	return true
+
+
+## Le programme dont parle le pilote : {"nom", "fichier", "texte"}, ou {"erreur": phrase}.
+## Dans l'ordre : du code écrit dans l'ordre (```…``` ou après un retour à la ligne), un programme nommé
+## (« le programme moteur », « r7 »), sinon le dernier programme écrit par R-7.
+func programme_cible(ordre: String) -> Dictionary:
+	var code := ""
+	if ordre.contains("```"):
+		code = DroideHel.extraire_code(ordre.substr(ordre.find("```")), false)   # le code du pilote tel quel
+	elif ordre.contains("\n"):
+		code = ordre.substr(ordre.find("\n") + 1).strip_edges()
+	if code != "":
+		return {"nom": "ce programme", "fichier": FICHIER_R7, "texte": code}
+	var o := " " + DroideHel.normaliser(ordre) + " "
+	if jeu != null and jeu.get("helios") != null:
+		var noms: PackedStringArray = jeu.helios.noms_programmes()
+		if not FICHIER_R7.get_basename() in noms:
+			noms.append(FICHIER_R7.get_basename())
+		for n in noms:
+			if o.contains(" " + DroideHel.normaliser(n).strip_edges() + " "):
+				var t: Dictionary = jeu.helios.texte_programme(n)
+				if not t.is_empty():
+					return {"nom": "le programme " + String(t["fichier"]), "fichier": String(t["fichier"]), "texte": String(t["texte"])}
+	if programme_propose != "":
+		return {"nom": "le programme que j'ai écrit", "fichier": fichier_propose, "texte": programme_propose}
+	var liste := ""
+	if jeu != null and jeu.get("helios") != null and not jeu.helios.noms_programmes().is_empty():
+		liste = " Programmes connus : " + ", ".join(jeu.helios.noms_programmes()) + "."
+	return {"erreur": "Je ne sais pas de quel programme tu parles : donne-moi son nom." + liste}
+
+
+## « Explique le programme moteur » : le module entraîné raconte ce que fait le programme, en français.
+## Sans le module : chaque ligne avec l'aide de la commande (table du moteur).
+func expliquer_programme(ordre: String) -> String:
+	appels.append("hel_expliquer_programme")
+	var c := programme_cible(ordre)
+	if c.has("erreur"):
+		return c["erreur"]
+	var code := String(c["texte"])
+	if not FileAccess.file_exists(MODELE_HEL) or not DroideHel.disponible():
+		return "%s, ligne par ligne :\n%s" % [String(c["nom"]).capitalize(), DroideHel.expliquer_lignes(code)]
+	occupe = true
+	if not await _preparer_module_hel(appareils()):
+		occupe = false
+		return "%s, ligne par ligne :\n%s" % [String(c["nom"]).capitalize(), DroideHel.expliquer_lignes(code)]
+	_dire("R-7 lit le programme…")
+	var t := (await _demander(DroideHel.demande_explication(code), chat_hel)).strip_edges()
+	occupe = false
+	if t.contains("</think>"):
+		t = t.substr(t.find("</think>") + 8).strip_edges()
+	var v := DroideHel.verifier(code, appareils())
+	if not bool(v["ok"]):
+		t += "\nAttention : le moteur refuse ce programme (%s). Dis « corrige-le »." % v["erreurs"]
+	return t
+
+
+## « Corrige le programme moteur » : le moteur dit ce qui ne va pas, le module entraîné corrige, le moteur
+## vérifie la correction (deux essais). Le programme corrigé n'est installé que sur demande.
+func corriger_programme(ordre: String) -> String:
+	appels.append("hel_corriger")
+	if not DroideHel.disponible():
+		return "Je n'ai pas accès au moteur HEL-Lang (extension « lumiere » absente)."
+	var c := programme_cible(ordre)
+	if c.has("erreur"):
+		return c["erreur"]
+	var noms := appareils()
+	var code := String(c["texte"])
+	var v := DroideHel.verifier(code, noms)
+	if bool(v["ok"]):
+		return "Le moteur accepte %s : il n'y a pas de faute de langage. Dis-moi ce qu'il devrait faire de plus, ou demande « explique-le »." % c["nom"]
+	var erreur_avant := String(v["erreurs"])
+	var essai := code
+	if FileAccess.file_exists(MODELE_HEL):
+		occupe = true
+		if not await _preparer_module_hel(noms):
+			occupe = false
+			return "R-7 : échec du chargement du module HEL-Lang (%s)." % MODELE_HEL
+		_dire("R-7 corrige le programme…")
+		for i in 2:
+			await chat_hel.reset_history()
+			essai = DroideHel.extraire_code(await _demander(DroideHel.demande_correction(essai, v["erreurs"]), chat_hel))
+			v = DroideHel.verifier(essai, noms)
+			if bool(v["ok"]):
+				break
+		occupe = false
+	elif chat != null:
+		occupe = true
+		_dire("R-7 corrige le programme…")
+		await chat.set_tools([])
+		await chat.set_system_prompt(DroideHel.consigne_code(code, noms))
+		await chat.reset_history()
+		essai = DroideHel.extraire_code(await _demander(DroideHel.demande_correction(code, v["erreurs"]) + "\nRéponds seulement avec le code corrigé."))
+		v = DroideHel.verifier(essai, noms)
+		await chat.set_system_prompt(CONSIGNE)
+		await chat.set_tools(outils())
+		await chat.reset_history()
+		occupe = false
+	else:
+		return "Le moteur refuse %s : %s. (R-7 hors ligne : je ne peux pas le corriger.)" % [c["nom"], erreur_avant]
+	if not bool(v["ok"]):
+		appels.append("hel_refuse")
+		return "Le moteur refuse %s (%s) et je n'ai pas réussi à le corriger (il dit encore : %s)." % [c["nom"], erreur_avant, v["erreurs"]]
+	programme_propose = essai
+	fichier_propose = String(c["fichier"])
+	return "Le moteur disait : %s.\nVoici %s corrigé, vérifié par le moteur :\n%s\nDis « installe le programme » pour l'envoyer (%s)." % [
+		erreur_avant, c["nom"], essai, fichier_propose]
 
 
 func _demander(texte: String, c = null) -> String:
@@ -644,10 +771,10 @@ func installer_programme() -> String:
 		return "Je n'ai pas encore écrit de programme. Demande-moi d'abord d'en écrire un."
 	if jeu.get("helios") == null:
 		return "Pas d'ordinateur HELIOS-9 à bord."
-	var r: Dictionary = jeu.helios.installer(FICHIER_R7, programme_propose, 0)
+	var r: Dictionary = jeu.helios.installer(fichier_propose, programme_propose, 0)
 	if not bool(r.get("ok", false)):
 		return "L'ordinateur de bord a refusé le programme."
-	return "Programme %s installé sur l'ordinateur de bord (version %s) : il tourne." % [FICHIER_R7, r.get("etiquette", r.get("version", "?"))]
+	return "Programme %s installé sur l'ordinateur de bord (version %s) : il tourne." % [fichier_propose, r.get("etiquette", r.get("version", "?"))]
 
 
 # =====================================================================

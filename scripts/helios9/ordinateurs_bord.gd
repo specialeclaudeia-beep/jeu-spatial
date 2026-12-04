@@ -407,6 +407,34 @@ func programme(fichier: String, k := -1) -> Dictionary:
 	return {}
 
 
+## Le texte d'un programme par son nom (« r7 », « r7.program »…) : la version installée du catalogue d'abord,
+## sinon le fichier du dossier des programmes. Renvoie {"fichier", "texte"} ou {} s'il n'existe pas.
+func texte_programme(nom: String, k := -1) -> Dictionary:
+	var f := nom.strip_edges().to_lower()
+	if f == "":
+		return {}
+	if f.get_extension() != "program":
+		f += ".program"
+	if catalogue != null:
+		var v := String(catalogue.installee(f, String(ordi(k)["nom"])))
+		if v != "":
+			var t := String(catalogue.texte(f, v))
+			if t != "":
+				return {"fichier": f, "texte": t}
+	for g in _fichiers():
+		if g.to_lower() == f:
+			return {"fichier": g, "texte": FileAccess.get_file_as_string(dossier.path_join(g))}
+	return {}
+
+
+## Les noms des programmes connus (dossier des programmes), sans « .program ».
+func noms_programmes() -> PackedStringArray:
+	var out := PackedStringArray()
+	for g in _fichiers():
+		out.append(g.get_basename())
+	return out
+
+
 ## État du programme installé de ce fichier, comme le moteur le dit (« en marche », « fini »…), « arrêté » après un
 ## STOP, ou "" s'il n'est pas installé.
 func statut(fichier: String, k := -1) -> String:

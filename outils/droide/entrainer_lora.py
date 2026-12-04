@@ -8,7 +8,8 @@ comme NobodyWho l'utilise dans le jeu ; seule la réponse (le programme) compte 
 import json, random, sys, time
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig, get_peft_model, set_peft_model_state_dict, get_peft_model_state_dict
+import os
 
 base, donnees, sortie = sys.argv[1], sys.argv[2], sys.argv[3]
 nb = int(sys.argv[4]) if len(sys.argv) > 4 else 1000
@@ -28,7 +29,7 @@ def encoder(e):
     messages = [{"role": "system", "content": e["systeme"]}, {"role": "user", "content": e["demande"]}]
     debut = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
     a = tok(debut, add_special_tokens=False)["input_ids"]
-    b = tok(e["programme"] + "<|im_end|>\n", add_special_tokens=False)["input_ids"]
+    b = tok(e["reponse"] + "<|im_end|>\n", add_special_tokens=False)["input_ids"]
     return a + b, [-100] * len(a) + b
 
 
@@ -39,19 +40,40 @@ TAILLE = 8
 nb_pas = min(pas_max, len(lots) // TAILLE)
 modele.train()
 t0 = time.time()
-for pas in range(nb_pas):
+# reprise : la machine peut redémarrer pendant l'entraînement (plusieurs heures sur processeur) ;
+# on garde l'état tous les 20 pas et on repart de là
+REPRISE = sortie + ".reprise.pt"
+debut = 0
+if os.path.exists(REPRISE):
+    etat = torch.load(REPRISE, weights_only=False)
+    set_peft_model_state_dict(modele, etat["lora"])
+    opt.load_state_dict(etat["opt"])
+    debut = etat["pas"]
+    print("reprise au pas", debut, flush=True)
+for pas in range(debut, nb_pas):
     groupe = lots[pas * TAILLE:(pas + 1) * TAILLE]
-    lmax = max(len(x[0]) for x in groupe)
-    ids = torch.tensor([x[0] + [tok.pad_token_id] * (lmax - len(x[0])) for x in groupe])
-    lab = torch.tensor([x[1] + [-100] * (lmax - len(x[1])) for x in groupe])
-    att = torch.tensor([[1] * len(x[0]) + [0] * (lmax - len(x[0])) for x in groupe])
     for g in opt.param_groups:   # montée puis descente douce du pas d'apprentissage
         g["lr"] = 2e-4 * min(1.0, (pas + 1) / 10) * (1.0 - 0.9 * pas / max(nb_pas, 1))
-    perte = modele(input_ids=ids, attention_mask=att, labels=lab).loss
-    perte.backward()
+    # paquets de 2 (la mémoire : 8 longs programmes d'un coup dépassent 12 Go) ; même résultat qu'un lot de 8
+    nb_rep = sum(sum(1 for v in x[1] if v != -100) for x in groupe)
+    perte_tot = 0.0
+    for i in range(0, len(groupe), 2):
+        petit = groupe[i:i + 2]
+        lmax = max(len(x[0]) for x in petit)
+        ids = torch.tensor([x[0] + [tok.pad_token_id] * (lmax - len(x[0])) for x in petit])
+        lab = torch.tensor([x[1] + [-100] * (lmax - len(x[1])) for x in petit])
+        att = torch.tensor([[1] * len(x[0]) + [0] * (lmax - len(x[0])) for x in petit])
+        n = sum(sum(1 for v in x[1] if v != -100) for x in petit)
+        perte = modele(input_ids=ids, attention_mask=att, labels=lab).loss * n / nb_rep
+        perte.backward()
+        perte_tot += perte.item()
+        del perte
     opt.step()
     opt.zero_grad()
-    print(f"pas {pas + 1}/{nb_pas}  erreur {perte.item():.4f}  {time.time() - t0:.0f} s", flush=True)
+    print(f"pas {pas + 1}/{nb_pas}  erreur {perte_tot:.4f}  {time.time() - t0:.0f} s", flush=True)
+    if (pas + 1) % 20 == 0:
+        torch.save({"lora": get_peft_model_state_dict(modele), "opt": opt.state_dict(), "pas": pas + 1}, REPRISE + ".tmp")
+        os.replace(REPRISE + ".tmp", REPRISE)
 fusion = modele.merge_and_unload()
 fusion.save_pretrained(sortie, safe_serialization=True)
 tok.save_pretrained(sortie)

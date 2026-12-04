@@ -1,0 +1,45 @@
+{
+ "appareils": ["haut gauche", "haut droit", "central", "nez bas", "nez haut", "queue haut", "queue bas", "levage gauche", "levage droit", "freinage gauche", "freinage droit"],
+ "ecrire": [
+  {"demande": "Écris un programme qui allume central 5 fois pendant 2 secondes, avec 1 seconde de pause, puis l'éteint.",
+   "attendu": "repeat (5)\n    start central\n    wait (120)\n    stop central\n    wait (60)"},
+  {"demande": "Écris un programme qui envoie le message « ALERTE » si l'oxygène descend sous 20.",
+   "attendu": "always repeat\n    ask o2\n    if o2 < 20\n    then send \"ALERTE\""},
+  {"demande": "Fais un programme qui allume levage gauche quand il reçoit le message « GO » et l'éteint quand il reçoit « STOP ».",
+   "attendu": "always repeat\n    receive\n    if message = \"GO\"\n    then start levage gauche\n    if message = \"STOP\"\n    then stop levage gauche"},
+  {"demande": "Écris un programme qui répond « OK » à chaque message reçu.",
+   "attendu": "always repeat\n    receive\n    if message\n    then reply \"OK\""},
+  {"demande": "Écris un programme qui envoie la température à 166.016.801.",
+   "attendu": "ask temp\nsend temp to 166.016.801"},
+  {"demande": "Écris un programme qui demande à l'ordinateur 166.016.802 d'allumer central et attend sa réponse 2 secondes au plus.",
+   "attendu": "approb central = on to 166.016.802\nconfirm (120)\nelse\n    send \"PAS DE REPONSE\""},
+  {"demande": "Crée un programme qui éteint central au-dessus de 700 degrés, allume queue bas entre 600 et 700, et éteint queue bas sinon.",
+   "attendu": "always repeat\n    ask temp\n    if temp > 700\n        stop central\n        send \"CHAUD\"\n    else if temp > 600\n        start queue bas\n    else\n        stop queue bas"},
+  {"demande": "Écris un programme qui coupe central si la température dépasse 650 et envoie « BAS » si le carburant passe sous 10.",
+   "attendu": "always repeat\n    ask temp\n    if temp > 650\n    then stop central\n    ask fuel\n    if fuel < 10\n    then send \"BAS\""},
+  {"demande": "Écris un programme qui allume nez bas et nez haut pendant 3 secondes, puis envoie la pression sur le réseau toutes les 2 secondes.",
+   "attendu": "start nez bas\nstart nez haut\nwait (180)\nstop nez bas\nstop nez haut\nalways repeat frequency (120)\n    ask pressure\n    send pressure"},
+  {"demande": "Crée une commande impulsion qui allume central pendant une durée donnée, puis l'utilise 3 fois avec 2 secondes.",
+   "attendu": "create command impulsion (duree)\n    start central\n    wait (duree)\n    stop central\nimpulsion (120)\nimpulsion (120)\nimpulsion (120)"},
+  {"demande": "Écris un programme qui compte jusqu'à 10 et affiche le résultat.",
+   "attendu": "compteur = 0\nrepeat (10)\n    compteur = compteur + 1\nshow compteur"},
+  {"demande": "Écris un programme qui éteint haut gauche si l'ordinateur 166.016.900 envoie une alerte.",
+   "attendu": "always repeat\n    receive\n    if alert from 166.016.900\n    then stop haut gauche"}
+ ],
+ "expliquer": [
+  {"code": "repeat (3)\n    start central\n    wait (240)\n    stop central\n    wait (60)", "mots": ["3 fois", "central", "4 secondes", "1 seconde"]},
+  {"code": "always repeat\n    ask temp\n    if temp > 700\n    then stop haut gauche", "mots": ["boucle", "température", "700", "haut gauche", "éteint"]},
+  {"code": "always repeat frequency (300)\n    ask fuel\n    send fuel", "mots": ["5 secondes", "carburant", "envoie"]},
+  {"code": "always repeat\n    receive\n    if message = \"GO\"\n    then start levage droit\n    if message = \"STOP\"\n    then stop levage droit", "mots": ["GO", "STOP", "levage droit", "allume", "éteint"]},
+  {"code": "approb central = on to 166.016.801\nconfirm (180)\nelse\n    send \"PAS DE REPONSE\"", "mots": ["166.016.801", "central", "3 secondes", "PAS DE REPONSE"]},
+  {"code": "start nez bas\nwait (600)\nstop nez bas\nalways repeat\n    ask o2\n    if o2 < 18\n    then send \"ALERTE\"", "mots": ["nez bas", "10 secondes", "oxygène", "18", "ALERTE"]}
+ ],
+ "corriger": [
+  {"faux": "always repeat (4)\n    start central\n    wait (60)\n    stop central", "attendu": "repeat (4)\n    start central\n    wait (60)\n    stop central"},
+  {"faux": "start centrale\nwait (120)\nstop central", "attendu": "start central\nwait (120)\nstop central"},
+  {"faux": "always repeat\n    ask temp\n    si temp > 600\n    then stop queue haut", "attendu": "always repeat\n    ask temp\n    if temp > 600\n    then stop queue haut"},
+  {"faux": "start levage gauche\nwait 180\nstop levage gauche", "attendu": "start levage gauche\nwait (180)\nstop levage gauche"},
+  {"faux": "always repeat\n    ask o2\n    if o2 < 15\n    then send ALERTE\"", "attendu": "always repeat\n    ask o2\n    if o2 < 15\n    then send \"ALERTE\""},
+  {"faux": "always repeat frequency 60)\n    ask pressure\n    send pressure", "attendu": "always repeat frequency (60)\n    ask pressure\n    send pressure"}
+ ]
+}

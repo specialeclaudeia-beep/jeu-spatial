@@ -1,6 +1,7 @@
 extends SceneTree
 ## Garde seulement les exemples que le VRAI moteur HEL-Lang accepte (Helios9.check, appareils exacts),
-## et leur ajoute la consigne courte du droïde. Usage :
+## et leur ajoute la consigne courte du droïde. Pour « corriger », la version abîmée doit être refusée :
+## l'erreur réelle du moteur est mise dans la demande. Usage :
 ##   godot --headless --path . -s outils/droide/verifier_exemples.gd -- brut.jsonl verifies.jsonl
 const DroideHel = preload("res://scripts/droide_hel.gd")
 
@@ -17,6 +18,14 @@ func _init() -> void:
 		var e: Dictionary = JSON.parse_string(l)
 		var apps := PackedStringArray(e["appareils"])
 		var v := DroideHel.verifier(String(e["programme"]), apps)
+		if bool(v["ok"]) and String(e.get("sorte", "ecrire")) == "corriger":
+			# la leçon « corriger » n'a de sens que si le moteur refuse VRAIMENT la version abîmée
+			var faux := DroideHel.verifier(String(e["programme_faux"]), apps)
+			if bool(faux["ok"]):
+				refuses += 1
+				continue
+			e["erreur"] = faux["erreurs"]
+			e["demande"] = DroideHel.demande_correction(String(e["programme_faux"]), String(faux["erreurs"]), String(e.get("consigne", "")))
 		if bool(v["ok"]):
 			e["systeme"] = DroideHel.consigne_courte(apps)
 			sortie.store_line(JSON.stringify(e))

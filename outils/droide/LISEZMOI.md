@@ -22,3 +22,24 @@ premier programme demandé) ; sinon le modèle de base, avec une longue consigne
 Ratés connus : « 5 fois » oublie de mettre le stop dans la boucle ; « une alerte » envoie `alert` au lieu d'un texte.
 Pour faire mieux : ajouter des sortes de demandes dans generer_exemples.py et recommencer.
 Paquets Python : torch (CPU), transformers, peft, safetensors, gguf.
+
+## Version 2 (04/12/2026, soir) : écrire, EXPLIQUER et CORRIGER
+
+1. `generer_exemples.py v2.jsonl 3600` : trois sortes de leçons. Écrire (60 %) : programmes faits de blocs
+   enchaînés (« …, puis … ») ou réunis dans une boucle, donc aussi des programmes longs (jusqu'à 18 lignes) ;
+   messages (receive, `if message = "GO"`, reply), alertes d'un autre ordinateur, `send … to 166.016.80x`,
+   approb / confirm / else, variables, while, commandes personnalisées, if / else if / else, check / dif.
+   Expliquer (25 %) : programme → phrase en français (durées en secondes et en ticks). Corriger (15 %) :
+   programme abîmé (parenthèse oubliée, `always repeat (n)`, nom d'appareil mal écrit, `si`, guillemet) → programme juste.
+2. `verifier_exemples.gd` : le moteur accepte chaque programme juste, et pour « corriger » il doit VRAIMENT
+   refuser la version abîmée ; son vrai message d'erreur est mis dans la demande (3 598 gardés sur 3 600).
+3. `entrainer_lora.py … 3598` : 449 pas, ~2 h sur 4 cœurs (paquets de 2 pour tenir en mémoire, reprise
+   automatique tous les 20 pas si la machine redémarre).
+4. Banc de mesure : `banc_hel.json` (24 demandes écrites à la main, jamais vues : écrire 12, expliquer 6,
+   corriger 6), `godot … -s outils/droide/banc_hel.gd -- preparer banc_hel.json demandes.jsonl`, puis
+   `python evaluer_banc.py <modele> demandes.jsonl sorties.jsonl`, puis `… banc_hel.gd -- noter demandes.jsonl sorties.jsonl`.
+   Résultat : AVANT (module v1) 4 / 24 (écrire 2, expliquer 0, corriger 2) ; APRÈS (v2) 24 / 24.
+   Attention : ces demandes ressemblent aux phrases d'entraînement. Sur 7 demandes tournées autrement, 4 justes :
+   ratés « coupe haut gauche ET haut droit si… » (le 2e stop sort du si), « quand on appuie sur g » (syntaxe
+   inventée, refusée par le moteur), « allume nez haut puis nez bas 3 fois » (oublie nez bas).
+   ia/r7-hel.gguf v2 : 371 Mo, sha256 f2daff466f168ad10479741fbc2f6fe080848d0e2847a27da10b4f4239576db6.
