@@ -578,6 +578,12 @@ ligne, terminal, TEST · UPLOAD · RUN · STOP).
 - **Plusieurs ordinateurs** (03/12, les bases) : la liste « Calculateur » de l'écran HELIOS-9 en ajoute
   (« ordinateur 2 » en 166.016.901…) et choisit celui où vont UPLOAD, RUN et STOP. Chacun voit tous les
   propulseurs ; leurs programmes se parlent avec `send … to <adresse>`.
+- **Ordinateurs posés dans l'atelier** (04/12) : catalogue de l'atelier, catégorie « Calculateurs » →
+  « Ordinateur HELIOS-9 » (12 kg, ou compact 4 kg ; masse réglable 2 à 80 kg). Il pèse sa masse dans le vaisseau,
+  a son adresse sur le réseau (ordinateur_1 → 166.016.801, ordinateur_2 → 166.016.802… : elle ne change pas quand
+  on en enlève un autre) et sa fiche la montre. Au vol, il est dans la liste « Calculateur » (marqué ▣) avec
+  l'ordinateur de bord, voit tous les propulseurs et parle aux autres. Pas encore relié à l'électricité (en pause).
+  Captures : `outils/captures_atelier_ordinateurs.gd`.
 - Les fautes sont marquées en rouge pendant qu'on écrit (vérifiées par le moteur C++). Ctrl+S enregistre,
   Ctrl+Entrée lance le TEST, Ctrl+/ commente. Choix provisoires : points 44 à 50 de `helios9/LISEZMOI.md`.
 - Tests : `godot --headless --path . res://scenes/tests_helios9.tscn`.

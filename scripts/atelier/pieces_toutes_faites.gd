@@ -118,6 +118,11 @@ const MODELES := {
 			{"cle": "charge_t", "nom": "Poids porté", "unite": "t", "min": 0.2, "max": 30.0, "pas": 0.1, "defaut": 3.0, "decimales": 1},
 			{"cle": "rentree", "nom": "Rentre vers", "choix": ["avant", "arriere"], "defaut": "avant"},
 			{"cle": "orientable", "nom": "Roue qui tourne", "choix": ["non", "oui"], "defaut": "non"}]},
+	# --- 04/12/2026 : les ordinateurs HELIOS-9 (langage HEL-Lang, scripts/helios9/) ---
+	"ordinateur": {"nom": "Ordinateur HELIOS-9", "attache": "y",
+		"description": "Ordinateur de bord qui fait tourner des programmes HEL-Lang (écran HELIOS-9 : F7 en vol, ou depuis l'accueil). Il a son adresse sur le réseau du vaisseau (send … to 166.016.8xx), voit tous les propulseurs et parle aux autres ordinateurs. Pas encore relié à l'électricité (en pause) : il marche tout seul.",
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 2.0, "max": 80.0, "pas": 1.0,
+			"defaut": 12.0, "decimales": 0}]},
 	"reservoir": {"nom": "Réservoir", "attache": "garde",
 		"description": "Réservoir d'eau ou d'air pour la vie à bord (pas de carburant : les moteurs n'en ont pas besoin).",
 		"reglages": [{"cle": "volume_l", "nom": "Volume", "unite": "L", "min": 20.0, "max": 5000.0, "pas": 10.0,
@@ -145,6 +150,8 @@ const PROPOSITIONS := [
 	["Équipements", "Boîte d'équipement", "boite", {}],
 	["Équipements", "Réservoir d'eau (400 L)", "reservoir", {}],
 	["Équipements", "Réservoir d'air (400 L)", "reservoir", {"contenu": "air"}],
+	["Calculateurs", "Ordinateur HELIOS-9 (12 kg)", "ordinateur", {}],
+	["Calculateurs", "Ordinateur HELIOS-9 compact (4 kg)", "ordinateur", {"masse_kg": 4.0}],
 	["Pièces mobiles", "Charnière motorisée (0° → 90°)", "charniere", {}],
 	["Pièces mobiles", "Vérin (50 cm)", "verin", {}],
 	["Pièces mobiles", "Aile repliable (2,5 × 1,4 m)", "aile_repliable", {}],
@@ -243,6 +250,44 @@ static func dimensions_reservoir(volume_l: float) -> Vector2:
 	var v := volume_l / 1000.0
 	var d := pow(v / (PI * (1.2 / 4.0 + 1.0 / 6.0)), 1.0 / 3.0)
 	return Vector2(d, 2.2 * d)
+
+
+## Ordinateur HELIOS-9 : sa taille suit sa masse (12 kg → 40 × 16 × 32 cm, comme un boîtier d'avionique).
+static func dimensions_ordinateur(masse_kg: float) -> Vector3:
+	return Vector3(0.40, 0.16, 0.32) * pow(masse_kg / 12.0, 1.0 / 3.0)
+
+
+## Première adresse des ordinateurs posés dans l'atelier : « ordinateur_1 » → 166.016.801 (l'ordinateur de bord
+## du chasseur est 166.016.900, ceux ajoutés dans l'écran HELIOS-9 166.016.901 et suivants).
+const ADRESSE_ORDINATEURS := 800
+
+
+## Les ordinateurs HELIOS-9 posés sur un vaisseau, d'après les pièces mises à plat de son plan (plan.gd :
+## chaque morceau sait de quelle pièce posée il vient) : [{"id", "nom", "ip"}] dans l'ordre du plan.
+## L'adresse vient du numéro de la pièce (ordinateur_3 → 166.016.803) : elle ne change pas quand on en enlève
+## un autre ; si elle est déjà prise, la suivante libre.
+static func ordinateurs_du_plan(pieces_plan: Array) -> Array:
+	var liste := []
+	var vus := {}
+	var prises := {}
+	for p in pieces_plan:
+		if not p is Dictionary or String(p.get("modele_ajout", "")) != "ordinateur":
+			continue
+		var id := String(p.get("ajout", ""))
+		if id == "" or vus.has(id):
+			continue
+		vus[id] = true
+		var n := 0
+		var fin := id.get_slice("/", id.get_slice_count("/") - 1)
+		if fin.begins_with("ordinateur_") and fin.trim_prefix("ordinateur_").is_valid_int():
+			n = int(fin.trim_prefix("ordinateur_"))
+		if n < 1 or n > 99 or prises.has(n):
+			n = 1
+			while prises.has(n) and n < 99:
+				n += 1
+		prises[n] = true
+		liste.append({"id": id, "nom": String(p.get("nom_ajout", id)), "ip": "166.016.%03d" % (ADRESSE_ORDINATEURS + n)})
+	return liste
 
 
 ## Charnière : longueur L → [largeur d'un battant, épaisseur, rayon de l'axe] (m).
@@ -417,6 +462,9 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 					"masse_kg": snappedf(KG_ROUE_PAR_M3 * PI * rr * rr * 0.6 * rr, 0.01), "articulation": "pivot"},
 				roue,
 			]
+		"ordinateur":
+			return [{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": _arr(dimensions_ordinateur(_f(r, "masse_kg"))),
+				"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "ordinateur HELIOS-9"}]
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			return [{"id": "reservoir", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dr.x, 0.0001), snappedf(dr.y, 0.0001)],
@@ -467,6 +515,9 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 		"boite":
 			var t2 := Vector3(_f(r, "largeur_m"), _f(r, "hauteur_m"), _f(r, "longueur_m"))
 			return AABB(-t2 * 0.5, t2)
+		"ordinateur":
+			var t3 := dimensions_ordinateur(_f(r, "masse_kg"))
+			return AABB(-t3 * 0.5, t3)
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			return AABB(Vector3(-dr.x * 0.5, -dr.x * 0.5, -dr.y * 0.5), Vector3(dr.x, dr.x, dr.y))
@@ -511,6 +562,8 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 			return "porte %s t · %s" % [_nombre(_f(r, "charge_t"), 1), kg]
 		"reservoir":
 			return "%s L · %s" % [_nombre(_f(r, "volume_l"), 0), kg]
+		"ordinateur":
+			return "HEL-Lang · %s" % kg
 	return kg
 
 
@@ -633,6 +686,15 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 				f["articulation"] = "pivot"
 			morceaux.append(_forme("boite", Vector3(2.2 * dj.x, 0.06, 2.2 * dj.x), Transform3D(Basis.IDENTITY, Vector3(0, -0.03, 0)), Color(0.85, 0.62, 0.1), 0.6, 0.45))
 			return morceaux
+		"ordinateur":
+			# boîtier gris sombre, face avant : bandeau d'écran vert (les couleurs de l'écran HELIOS-9) et un voyant
+			var t4 := dimensions_ordinateur(_f(r, "masse_kg"))
+			return [
+				_forme("boite", t4, Transform3D.IDENTITY, Color(0.16, 0.18, 0.21), 0.55, 0.5),
+				_forme("boite", Vector3(t4.x * 0.7, t4.y * 0.32, 0.01), Transform3D(Basis.IDENTITY, Vector3(-t4.x * 0.08, t4.y * 0.08, -t4.z * 0.5 - 0.004)), Color(0.18, 0.85, 0.45), 0.0, 0.3),
+				_forme("boite", Vector3(t4.x * 0.06, t4.x * 0.06, 0.01), Transform3D(Basis.IDENTITY, Vector3(t4.x * 0.38, t4.y * 0.08, -t4.z * 0.5 - 0.004)), Color(0.95, 0.7, 0.15), 0.0, 0.3),
+				_forme("boite", Vector3(t4.x + 0.01, 0.015, t4.z + 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -t4.y * 0.5 + 0.02, 0)), Color(0.85, 0.62, 0.1), 0.2, 0.6),
+			]
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			var blanc := Color(0.84, 0.84, 0.82) if String(r["contenu"]) == "eau" else Color(0.32, 0.5, 0.72)

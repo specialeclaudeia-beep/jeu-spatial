@@ -38,6 +38,7 @@ const TERMINAL_MIN := 90
 const VERSION_LANGAGE := "UTF-8"
 
 # ── ce qu'on donne avant d'ajouter l'écran à l'arbre (jeu.gd) ; sinon : ouvert depuis l'accueil ──
+var carte_role: Label = null          # « Posé dans l'atelier · tous les propulseurs »
 var bord = null                       # OrdinateursBord (celui du jeu en vol, ou un au hangar)
 var en_vol := false
 var nom_vaisseau := ""
@@ -397,9 +398,9 @@ func _bloc_ordinateur() -> Control:
 	haut.add_child(meta)
 	carte_nom = Style.label(OrdinateursBord.NOM_MACHINE.to_upper(), 14, Style.TITRE, true, true)
 	meta.add_child(Style.espace(carte_nom))
-	var role := Style.label("Calculateur de vol · tous les propulseurs" + (" · " + nom_vaisseau if nom_vaisseau != "" else ""), 10, Style.TEXT_DIM)
-	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	meta.add_child(role)
+	carte_role = Style.label(_texte_role(), 10, Style.TEXT_DIM)
+	carte_role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	meta.add_child(carte_role)
 	c.add_child(_espace(10))
 	var ip := PanelContainer.new()
 	ip.add_theme_stylebox_override("panel", Style.boite(Style.TERMINAL_BG, Style.LINE, 4, 9.0, 6.0))
@@ -425,7 +426,7 @@ func _bloc_ordinateur() -> Control:
 	choix_ordi.clip_text = true
 	choix_ordi.fit_to_longest_item = false
 	choix_ordi.custom_minimum_size = Vector2(0, 30)
-	choix_ordi.tooltip_text = "Les ordinateurs du vaisseau : UPLOAD, RUN et STOP vont sur celui choisi. Chacun voit tous les propulseurs ; ils se parlent avec send … to <adresse>. (Pas encore posés dans l'atelier.)"
+	choix_ordi.tooltip_text = "Les ordinateurs du vaisseau : UPLOAD, RUN et STOP vont sur celui choisi. Chacun voit tous les propulseurs ; ils se parlent avec send … to <adresse>. Marqués ▣ : posés dans l'atelier (pièce « Ordinateur HELIOS-9 »)."
 	choix_ordi.item_selected.connect(_choix_ordi_change)
 	choix_ordi.add_theme_font_override("font", Style.police_mono())
 	choix_ordi.add_theme_font_size_override("font_size", 11)
@@ -1836,7 +1837,7 @@ func _remplir_choix_ordi() -> void:
 	choix_ordi.clear()
 	var liste: Array = bord.ordis if (bord != null and not bord.ordis.is_empty()) else [{"nom": OrdinateursBord.NOM_MACHINE, "ip": OrdinateursBord.IP_MACHINE}]
 	for k in liste.size():
-		choix_ordi.add_item("●  %s — %s" % [String(liste[k]["nom"]).to_upper(), liste[k]["ip"]], k)
+		choix_ordi.add_item("%s  %s — %s" % ["▣" if (liste[k] as Dictionary).has("piece") else "●", String(liste[k]["nom"]).to_upper(), liste[k]["ip"]], k)
 	if bord != null and bord.moteur != null:
 		choix_ordi.add_item("+  AJOUTER UN ORDINATEUR", AJOUTER_ORDI)
 	choix_ordi.select(choix_ordi.get_item_index(bord.choisi if bord != null else 0))
@@ -1859,12 +1860,20 @@ func choisir_ordinateur(k: int) -> void:
 	if carte_nom != null:
 		carte_nom.text = String(o["nom"]).to_upper()
 		carte_ip.text = String(o["ip"])
+	if carte_role != null:
+		carte_role.text = _texte_role()
 	if sb_ordi != null:
 		sb_ordi.text = "%s · %s" % [String(o["nom"]).to_upper(), o["ip"]]
 	if choix_ordi != null and choix_ordi.get_selected_id() != k:
 		choix_ordi.select(choix_ordi.get_item_index(k))
 	_maj_lignes_fichiers()
 	_maj_tout()
+
+
+## La ligne sous le nom de l'ordinateur choisi : posé dans l'atelier ou non.
+func _texte_role() -> String:
+	var pose: bool = bord != null and bord.has_method("pose_dans_atelier") and bord.pose_dans_atelier()
+	return ("Posé dans l'atelier" if pose else "Calculateur de vol") + " · tous les propulseurs" + (" · " + nom_vaisseau if nom_vaisseau != "" else "")
 
 
 func ajouter_ordinateur(nom := "") -> bool:

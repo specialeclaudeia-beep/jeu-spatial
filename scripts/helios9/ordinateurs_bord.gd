@@ -20,6 +20,7 @@ extends RefCounted
 
 const TICKS_PAR_SECONDE := 60
 const Catalogue = preload("res://scripts/helios9/catalogue.gd")
+const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const NOM_MACHINE := "ordinateur de bord"
 const IP_MACHINE := "166.016.900"
 const DOSSIER := "user://helios9/programmes"
@@ -35,8 +36,10 @@ var moteur: Object = null           # Helios9 (C++), null si la partie C++ manqu
 var machine := 0                     # la machine de l'ordinateur de bord (dans le moteur)
 ## Étape 4 (Gwenaël, 02/12 : « plusieurs ordinateurs, les bases d'abord ») : les ordinateurs du vaisseau, le premier
 ## est l'ordinateur de bord ; chacun voit tous les propulseurs et a son adresse sur le réseau (send … to <ip>).
-## Ils ne sont pas encore posés dans l'atelier (ni reliés à l'électricité) : on les ajoute dans l'écran HELIOS-9.
-var ordis: Array[Dictionary] = []    # {"nom", "ip", "machine"}
+## 04/12 : on les POSE aussi dans l'atelier (pièce « Ordinateur HELIOS-9 », catégorie Calculateurs) : chacun pèse
+## sa masse, a son adresse (166.016.801…) et rejoint le réseau dès le début du vol. Ceux ajoutés dans l'écran
+## HELIOS-9 (166.016.901…) restent possibles. Pas encore reliés à l'électricité (en pause).
+var ordis: Array[Dictionary] = []    # {"nom", "ip", "machine"} (+ "piece" : id de la pièce posée dans l'atelier)
 var choisi := 0                      # l'ordinateur choisi dans l'écran HELIOS-9 (UPLOAD, RUN, STOP vont sur lui)
 var dossier := DOSSIER
 var appareils := {}                 # nom HEL → id du propulseur dans la physique
@@ -81,6 +84,24 @@ func _init(vaisseau, vol := true) -> void:
 	moteur.set_events_kept(false)
 	_lire_appareils(vaisseau)
 	machine = _creer_machine(NOM_MACHINE, IP_MACHINE)
+	_poser_ordinateurs(vaisseau)
+
+
+## Les ordinateurs posés dans l'atelier (pièces du plan du vaisseau) rejoignent le réseau.
+func _poser_ordinateurs(vaisseau) -> void:
+	if vaisseau == null or not ("plan" in vaisseau) or vaisseau.plan == null:
+		return
+	for o in Pieces.ordinateurs_du_plan(vaisseau.plan.pieces):
+		var nom := String(o["nom"]).strip_edges()
+		if nom == "" or index_ordi(nom) >= 0:
+			continue
+		_creer_machine(nom, String(o["ip"]))
+		ordis[ordis.size() - 1]["piece"] = String(o["id"])
+
+
+## Vrai si cet ordinateur est une pièce posée dans l'atelier (k = −1 : celui choisi).
+func pose_dans_atelier(k := -1) -> bool:
+	return ordi(k).has("piece")
 
 
 func _creer_machine(nom: String, ip: String) -> int:

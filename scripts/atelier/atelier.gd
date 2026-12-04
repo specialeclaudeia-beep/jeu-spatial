@@ -2700,10 +2700,14 @@ func _panneau_catalogue() -> Control:
 
 func _barre_vue() -> Control:
 	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.size_flags_horizontal = Control.SIZE_FILL
 	p.add_theme_stylebox_override("panel", Style.boite(Color(0.065, 0.075, 0.098, 0.82), Style.BORD, 6, 6.0))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 4)
+	# 04/12 : les cases passent à la ligne quand la place manque (sur une seule ligne, avec la case « Parois » de
+	# l'étape 8, la barre forçait l'écran à déborder à droite dès qu'une fiche était ouverte : LANCER coupé)
+	var h := HFlowContainer.new()
+	h.alignment = FlowContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("h_separation", 4)
+	h.add_theme_constant_override("v_separation", 4)
 	p.add_child(h)
 	h.add_child(Style.label("Vue ", 13, Style.TEXTE_DOUX))
 	for b in [["Face", "face", "pavé numérique 1"], ["Côté", "droite", "pavé numérique 3"], ["Dessus", "dessus", "pavé numérique 7"],
@@ -3038,7 +3042,7 @@ func _outils_ajout(id: String) -> void:
 			ligne.add_child(s)
 		fiche_outils.add_child(ligne)
 	if String(e.get("symetrique", "")) != "" and analyse.ajouts.has(String(e["symetrique"])):
-		_bouton_fiche("Séparer de sa jumelle (elles bougeront chacune de leur côté)", func(): edition.separer_symetrie(id))
+		_bouton_fiche("Séparer de sa jumelle", func(): edition.separer_symetrie(id)).tooltip_text = "Elles bougeront chacune de leur côté."
 	fiche_outils.add_child(HSeparator.new())
 
 

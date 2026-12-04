@@ -22,6 +22,7 @@ const MesureHelios9 = preload("res://scripts/helios9/mesure_helios9.gd")
 const DOSSIER := "user://tests_helios9_ecran"
 const DOSSIER_CATALOGUES := "user://tests_helios9_catalogues"
 const Catalogue = preload("res://scripts/helios9/catalogue.gd")
+const Edition = preload("res://scripts/atelier/edition.gd")
 
 var reussis := 0
 var rates := 0
@@ -50,6 +51,7 @@ func _ready() -> void:
 	await _tests_vol_02_12()
 	await _tests_catalogue()
 	await _tests_plusieurs_ordinateurs()
+	await _tests_ordinateurs_poses()
 	_vider(DOSSIER_CATALOGUES)
 	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
@@ -1076,3 +1078,55 @@ static func choix_items(o: OptionButton) -> Array:
 	for i in o.item_count:
 		out.append(o.get_item_text(i))
 	return out
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# ORDINATEURS POSÉS DANS L'ATELIER (04/12/2026)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_ordinateurs_poses() -> void:
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	# le chasseur de départ + deux ordinateurs posés dans l'atelier (symétrie)
+	var base = Plan.par_defaut()
+	var ed = Edition.new(base.donnees, base.chemin)
+	ed.ajouter("ordinateur", {}, Transform3D(Basis.IDENTITY, Vector3(0.6, 0.2, 1.0)), "Fuselage", "", true)
+	var v = VaisseauPhysique.new(ed.plan())
+	var h = OrdinateursBord.new(v, true)
+	h.dossier = DOSSIER
+	h.brancher_catalogue("Essai posés")
+	var noms: Array = h.ordis.map(func(o): return "%s %s" % [o["nom"], o["ip"]])
+	_resultat(h.ordis.size() == 3 and String(h.ordis[1]["ip"]) == "166.016.801" and String(h.ordis[2]["ip"]) == "166.016.802"
+		and h.pose_dans_atelier(1) and not h.pose_dans_atelier(0) and h.catalogue.ordinateurs.is_empty(),
+		"Ordinateurs posés : ils rejoignent le réseau au début du vol",
+		"%s ; rien recopié dans le catalogue : %s." % [noms, h.catalogue.ordinateurs.is_empty()])
+
+	# un programme sur l'ordinateur posé parle à l'ordinateur de bord ; un autre fait pousser un propulseur
+	h.choisi = 0
+	h.installer("ecoute.program", "always repeat\n    receive\n")
+	h.choisi = 1
+	h.installer("parle.program", "send \"POSE\" to 166.016.900\n")
+	h.avancer(0.5, v)
+	var recu := false
+	for l in h.journal:
+		if String(l["fichier"]) == "ecoute.program" and String(l["text"]).contains("POSE"):
+			recu = true
+	_resultat(recu and h.ligne_etat().contains("@ " + String(h.ordis[1]["nom"])),
+		"Ordinateurs posés : un programme dessus parle au réseau",
+		"reçu : %s ; « %s »." % [recu, h.ligne_etat()])
+
+	# l'écran HELIOS-9 au hangar : ils sont dans la liste (▣), la carte dit « posé dans l'atelier »
+	var h2 = OrdinateursBord.new(VaisseauPhysique.new(ed.plan()), false)
+	h2.dossier = DOSSIER
+	var e = _ecran(h2, false)
+	await _attendre(3)
+	var items := choix_items(e.choix_ordi)
+	e.choisir_ordinateur(2)
+	await _attendre(1)
+	_resultat(items.size() == 4 and String(items[1]).begins_with("▣") and String(items[0]).begins_with("●")
+		and e.carte_ip.text == "166.016.802" and e.carte_role.text.begins_with("Posé dans l'atelier"),
+		"Ordinateurs posés : l'écran HELIOS-9",
+		"liste %s ; carte « %s » %s." % [items, e.carte_role.text, e.carte_ip.text])
+	e.queue_free()
+	await _attendre(2)
+	_vider(DOSSIER_CATALOGUES)
