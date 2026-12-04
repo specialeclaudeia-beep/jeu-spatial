@@ -254,7 +254,10 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 
 19. **La liste des appareils** : dans le jeu, seuls les appareils donnés par le jeu existent. La liste
     d'exemple d'Arena (engine, cooler, alarm, generator, airlock, lights, shields, reactor) ne sert plus
-    qu'au TEST de démonstration sans jeu.
+    qu'au TEST de démonstration sans jeu. Gwenaël (02/12) : on en ajoutera d'autres plus tard. Pour ça, un
+    seul endroit à changer : `_lire_appareils` dans `scripts/helios9/ordinateurs_bord.gd` (la table nom →
+    appareil, avec sa puissance max) et `_mettre_a_jour_pilotes` (ce que l'appareil fait quand un programme
+    l'allume) ; Claude peut le faire sur simple demande.
 20. **Le délai du réseau** : un message envoyé pendant un tick est lu au tick suivant. Ordre de remise :
     l'ordre de création des ordinateurs, puis l'ordre des envois (toujours le même, rejouable).
 21. **À qui va un message** : jamais à celui qui l'envoie. Une diffusion va à tous les autres programmes
@@ -281,17 +284,31 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
     UPLOAD d'un programme partagé n'est pas visée ensuite (comme dans l'outil d'Arena).
 30. **Hors ligne** = « joignable ou non par le réseau » (le jeu décide : câble coupé, machine éteinte…).
     L'électricité (atelier, étape 9) est en pause : rien n'est relié à la batterie pour l'instant.
-31. **Garder les versions installées dans la sauvegarde de partie** : toujours pas fait. Le jeu n'a pas encore de
-    sauvegarde de partie (il ne garde que le dernier vaisseau ouvert), et reprendre une version demande un ajout
-    dans le moteur C++. Aujourd'hui : à chaque partie, l'ordinateur de bord repart vide (première installation =
-    v1).
+31. **Garder les versions installées** — TRANCHÉ par Gwenaël le 02/12 (fait le 03/12) : chaque UPLOAD réussi (en
+    vol aussi) est rangé tout de suite dans le **catalogue** du vaisseau (`user://helios9/catalogues/<nom du
+    vaisseau>.json` : le texte de chaque version et la version installée). À la partie suivante, l'ordinateur de
+    bord retrouve ses versions installées, **arrêtées** (rien ne pousse tout seul au départ) : RUN dans l'écran
+    HELIOS-9 ou F6 les lancent. Le numéro de version (« juste pour le style ») dépend de la part du code changé
+    depuis la version précédente : un quart au plus → + 0.25 (v1 → v1.25), la moitié au plus → + 0.5, plus →
+    version entière suivante. Un texte identique ne fait pas de nouvelle version. Dans l'écran HELIOS-9, un clic
+    sur le numéro de version d'un fichier ouvre son catalogue : en choisir une la réinstalle (en vol : elle tourne
+    tout de suite ; au hangar : au prochain vol) et remet son texte dans le fichier (Ctrl+Z dans l'éditeur
+    l'annule).
 
 Étape E (branchement dans le jeu) : choix provisoires, faits pour que l'essai marche, à confirmer ou changer.
-32. **Le joystick** = le stick gauche du jeu (les commandes de tangage et de roulis : manette ou flèches
-    du clavier), de −1000 à +1000, haut et droite = positif. Le stick gauche continue AUSSI de commander
-    le tangage et le roulis automatiques avec les propulseurs que le programme ne commande pas.
-33. **Un seul ordinateur**, « ordinateur de bord » (166.016.900), qui voit tous les propulseurs : il n'y a
-    pas encore d'ordinateurs à poser dans l'atelier (électricité en pause).
+32. **Le joystick** — TRANCHÉ par Gwenaël le 02/12 : deux modes. En **commandes normales**, le stick pilote le
+    vaisseau et les programmes ont un joystick à 0. En **commandes du code** (Options + Créer tenus 2 s sur la
+    manette, ou F8), la manette ne pilote plus le vaisseau : son stick gauche (et les commandes de tangage et de
+    roulis du clavier) est le joystick des programmes, de −1000 à +1000, haut et droite positifs. Le programme
+    décide ce que le joystick commande (un moteur, le roulis…).
+33. **Plusieurs ordinateurs** — TRANCHÉ par Gwenaël le 02/12 (les bases faites le 03/12) : l'« ordinateur de
+    bord » (166.016.900) est toujours là ; dans l'écran HELIOS-9, la liste « Calculateur » permet d'en ajouter
+    (« ordinateur 2 » en 166.016.901, puis 902…) et de choisir celui où vont UPLOAD, RUN, STOP et le catalogue.
+    Chacun voit tous les propulseurs ; leurs programmes se parlent avec `send … to <adresse>`. Le même fichier
+    peut tourner sur deux ordinateurs (deux programmes à part). Les ordinateurs ajoutés sont gardés dans le
+    catalogue du vaisseau. Pas encore : les poser dans l'atelier, les relier à l'électricité, choisir quels
+    propulseurs chacun voit, les renommer ou les enlever (à peaufiner après). F6 installe toujours le dossier
+    sur l'ordinateur de bord.
 34. **Nom d'un propulseur** = son nom dans le plan de l'atelier ; une pièce posée garde le nom qu'on lui
     a donné (avec le nom du morceau si elle a plusieurs propulseurs). Un nom que HEL-Lang ne sait pas
     écrire serait laissé de côté (aucun aujourd'hui, `appareils.txt` le dirait).
@@ -301,28 +318,36 @@ Ajoutés à l'étape D (appareils, réseau, UPLOAD ; ce que Claude a choisi quan
 36. **`put`** ne fait rien sur un propulseur dans le jeu (la règle ne dit pas ce qu'il change) ; mais un
     propulseur nommé dans un `put` est quand même pris par le programme (donc à 0 s'il n'est pas allumé).
 37. **Quand un propulseur est « pris »** : dès que le programme est lancé, s'il est nommé quelque part dans le
-    texte (même dans un `if` jamais pris). Il reste pris jusqu'au STOP (F6), même si le programme est fini
-    ou s'est arrêté sur une erreur : il garde alors son dernier état.
+    texte. Il reste pris jusqu'au STOP (F6), même si le programme est fini ou en erreur. **Pilote automatique**
+    (TRANCHÉ le 02/12) : quand il est en marche (K, N, L), il est PRIORITAIRE sur tous les propulseurs ; les
+    programmes continuent de tourner et reprennent leurs propulseurs quand il s'arrête. Réglable plus tard
+    (`priorite_pilote_auto` dans `ordinateurs_bord.gd`).
 38. **Deux programmes sur le même propulseur** : le dernier lancé l'emporte, et l'écran le signale.
 39. **Temps accéléré** limité à x100 quand un programme tourne (2 ticks par petit pas de physique).
 40. **Sondes** : le jeu n'en donne pas encore (capteurs en pause) : `ask temp` arrête le programme avec « Composant « temp » indisponible : le jeu ne donne pas sa valeur ».
-41. **Touches** = les lettres et les chiffres tenus au clavier (pas encore les boutons de la manette).
+41. **Touches** = les lettres et les chiffres tenus au clavier, et (TRANCHÉ le 02/12) en commandes du code,
+    les boutons de la manette sous leur vrai nom : `croix`, `rond`, `carré`, `triangle`, `l1`, `r1`, `l2`, `r2`,
+    `l3`, `r3`, `haut`, `bas`, `gauche`, `droite` (croix directionnelle), `options`, `créer`, `ps`, `micro`,
+    `pavé tactile` (exemple : `while "croix" pressed`).
 42. **Stick au centre** : `y% power` met la puissance à 0 (le propulseur reste allumé mais ne pousse plus).
-43. **Affichage du jeu** : les lignes « machine » et grises de chaque tick ne sont pas montrées (trop
-    nombreuses) ; l'écran HELIOS-9 (étape F) les montre.
+43. **Affichage du jeu** — TRANCHÉ le 02/12 : plus de cadre en vol. Le détail se voit dans l'écran HELIOS-9 (F7)
+    et à l'atelier ; en vol, seulement une ligne dans les infos (vue extérieure) et un message de quelques
+    secondes après F6 ou un changement de mode.
 
 Étape F (l'écran HELIOS-9) : choix provisoires, à confirmer ou changer.
-44. **Ouvrir l'écran** : F7 en vol (le vol est FIGÉ pendant qu'on écrit, comme avec F2 : un programme installé
-    ne tourne qu'au retour au vol) ; bouton « HELIOS-9 · PROGRAMMES » à l'accueil (vaisseau au hangar,
-    ordinateur hors ligne).
+44. **Ouvrir l'écran** — TRANCHÉ le 02/12 : F7 en vol ne fige PLUS le vol : le vaisseau continue de voler et
+    les programmes de tourner pendant qu'on écrit (le clavier sert à écrire). L'ancienne version tourne tant
+    qu'on n'a pas fait UPLOAD. Il vaut mieux écrire à l'atelier (bouton « HELIOS-9 · PROGRAMMES » de l'accueil).
 45. **Joystick du TEST** = le stick gauche de la manette seulement : le clavier sert à écrire, ses flèches
     déplacent le curseur. Pas de touches tenues pendant un TEST, pour la même raison.
 46. **RUN** (pas dans l'interface d'Arena, prévu au programme) relance la version installée depuis le début,
     sans nouvelle version. **STOP** dans l'écran = le fichier ouvert seulement (F6 en vol arrête tout).
-47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Un seul calculateur dans la liste
-    (l'ordinateur de bord), et tous les fichiers sont « locaux » à lui (pas de dossiers ni de fichiers
-    partagés : il n'y a qu'un ordinateur).
-48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas).
+47. **Pas de bouton « ATELIER 3D »** d'Arena : à sa place, FERMER (Échap). Depuis le 03/12, la liste des
+    calculateurs a tous les ordinateurs du vaisseau (point 33). Les fichiers restent dans un seul dossier,
+    commun à tous : on choisit l'ordinateur, puis UPLOAD (pas encore de fichiers « partagés » installés d'un
+    coup sur plusieurs ordinateurs).
+48. **Renommer** un fichier installé : la version installée garde l'ancien nom (le moteur ne renomme pas). Son
+    catalogue aussi : le fichier renommé repart à la v1.
     **Supprimer** un fichier : son programme installé continue (STOP pour l'arrêter).
 49. **Terminal** : 1500 lignes au plus ; le journal de l'ordinateur de bord garde ses 400 à 500 dernières lignes.
 50. **Polices** : celles qu'Arena demande sous Windows (Segoe UI, Cascadia Mono), sinon les plus proches. Les

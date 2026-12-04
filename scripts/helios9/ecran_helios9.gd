@@ -13,7 +13,7 @@ extends Control
 ## installer, lancer, arrêter. Cet écran ne fait que montrer et transmettre.
 ##
 ## Deux façons de l'ouvrir :
-##   - dans le jeu, touche F7 : l'écran se pose par-dessus le vol, qui est figé pendant qu'on écrit (comme l'écran
+##   - dans le jeu, touche F7 : l'écran se pose par-dessus le vol, qui CONTINUE pendant qu'on écrit (02/12 ; avant : figé, comme l'écran
 ##     des commandes F2). UPLOAD / RUN / STOP agissent sur le VRAI ordinateur de bord (le même que F6) ;
 ##   - depuis l'accueil (bouton HELIOS-9) : le vaisseau choisi est au hangar, son ordinateur de bord est hors
 ##     ligne. On écrit et on essaie (TEST) ; UPLOAD est refusé par le moteur (« hors ligne »), comme dans Arena.
@@ -116,6 +116,8 @@ var sb_ordi: Label
 var sb_chemin: Label
 var sb_etat: Label
 var sb_installe: Label
+var carte_nom: Label
+var carte_ip: Label
 var sb_curseur: Label
 var sb_moteur: Label
 var fenetre: Control = null           # fenêtre (modale) ouverte, ou null
@@ -164,6 +166,8 @@ func _ready() -> void:
 			_charger(f)
 		ouvrir(garde if ouverts.has(garde) else ouverts[0])
 	_ecrire_accueil()
+	if bord != null and bord.choisi > 0:
+		choisir_ordinateur(bord.choisi)
 	_maj_tout()
 
 
@@ -179,6 +183,7 @@ func _preparer_au_hangar() -> void:
 			plan = autre
 	nom_vaisseau = String(plan.donnees.get("nom", ""))
 	bord = OrdinateursBord.new(VaisseauPhysique.new(plan), false)
+	bord.brancher_catalogue(nom_vaisseau)
 	en_vol = false
 
 
@@ -390,7 +395,8 @@ func _bloc_ordinateur() -> Control:
 	meta.add_theme_constant_override("separation", 2)
 	meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	haut.add_child(meta)
-	meta.add_child(Style.espace(Style.label(OrdinateursBord.NOM_MACHINE.to_upper(), 14, Style.TITRE, true, true)))
+	carte_nom = Style.label(OrdinateursBord.NOM_MACHINE.to_upper(), 14, Style.TITRE, true, true)
+	meta.add_child(Style.espace(carte_nom))
 	var role := Style.label("Calculateur de vol · tous les propulseurs" + (" · " + nom_vaisseau if nom_vaisseau != "" else ""), 10, Style.TEXT_DIM)
 	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	meta.add_child(role)
@@ -398,7 +404,8 @@ func _bloc_ordinateur() -> Control:
 	var ip := PanelContainer.new()
 	ip.add_theme_stylebox_override("panel", Style.boite(Style.TERMINAL_BG, Style.LINE, 4, 9.0, 6.0))
 	c.add_child(ip)
-	ip.add_child(Style.label(OrdinateursBord.IP_MACHINE, 13, Style.GREEN, true))
+	carte_ip = Style.label(OrdinateursBord.IP_MACHINE, 13, Style.GREEN, true)
+	ip.add_child(carte_ip)
 	c.add_child(_espace(8))
 	var etat := HBoxContainer.new()
 	etat.add_theme_constant_override("separation", 8)
@@ -418,8 +425,8 @@ func _bloc_ordinateur() -> Control:
 	choix_ordi.clip_text = true
 	choix_ordi.fit_to_longest_item = false
 	choix_ordi.custom_minimum_size = Vector2(0, 30)
-	choix_ordi.add_item("●  %s — %s" % [OrdinateursBord.NOM_MACHINE.to_upper(), OrdinateursBord.IP_MACHINE])
-	choix_ordi.tooltip_text = "Un seul ordinateur pour l'instant : l'ordinateur de bord (les ordinateurs à poser dans l'atelier viendront avec l'électricité)"
+	choix_ordi.tooltip_text = "Les ordinateurs du vaisseau : UPLOAD, RUN et STOP vont sur celui choisi. Chacun voit tous les propulseurs ; ils se parlent avec send … to <adresse>. (Pas encore posés dans l'atelier.)"
+	choix_ordi.item_selected.connect(_choix_ordi_change)
 	choix_ordi.add_theme_font_override("font", Style.police_mono())
 	choix_ordi.add_theme_font_size_override("font_size", 11)
 	for e in ["normal", "hover", "pressed", "focus", "disabled"]:
@@ -427,6 +434,7 @@ func _bloc_ordinateur() -> Control:
 	choix_ordi.add_theme_color_override("font_color", Style.TEXT)
 	choix_ordi.add_theme_color_override("font_hover_color", Style.TEXT)
 	c.add_child(choix_ordi)
+	_remplir_choix_ordi()
 	# composants (les appareils de l'ordinateur : les propulseurs)
 	v.add_child(_espace(8))
 	var tete := HBoxContainer.new()
@@ -1089,7 +1097,12 @@ func _ligne_fichier(f: String) -> Control:
 	badge.add_theme_stylebox_override("panel", Style.boite(Color(0, 0, 0, 0), Style.LINE_STRONG, 3, 3.0, 0.0))
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.name = "Badge"
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	badge.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	badge.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			montrer_catalogue(f)
+			badge.accept_event())
 	var bl := Style.label("", 8, Style.TEXT_FAINT, true)
 	bl.name = "Texte"
 	badge.add_child(bl)
@@ -1141,13 +1154,14 @@ func _maj_lignes_fichiers() -> void:
 	for f in lignes_fichiers:
 		var ligne: Control = lignes_fichiers[f]
 		_style_ligne_fichier(ligne, f, false)
-		var p: Dictionary = bord.programme(f) if bord != null else {}
 		var badge: Control = ligne.find_child("Badge", true, false)
 		var t: Label = ligne.find_child("Texte", true, false)
-		badge.visible = not p.is_empty()
-		if not p.is_empty():
-			t.text = "v%d" % int(p["version"])
-			badge.tooltip_text = "installé : version %d (%s)" % [int(p["version"]), bord.statut(f)]
+		var v: String = bord.etiquette(f) if bord != null else ""
+		badge.visible = v != ""
+		if v != "":
+			t.text = v
+			var s: String = bord.statut(f)
+			badge.tooltip_text = "installé : %s (%s)" % [v, s if s != "" else "au prochain vol"] + "\nClic : le catalogue de ses versions (réinstaller une ancienne)"
 
 
 func _rafraichir_onglets() -> void:
@@ -1645,7 +1659,7 @@ func _ecrire_accueil() -> void:
 		return
 	ecrire("dim", "Moteur : %s (C++, extension « lumiere ») — la seule source de vérité du langage." % version_moteur)
 	if en_vol:
-		ecrire("info", "En vol : le vol est figé pendant que cet écran est ouvert. UPLOAD installe sur le vrai ordinateur de bord ; le programme tournera dès que tu reviens au vol (Échap ou F7).")
+		ecrire("info", "En vol : le vaisseau continue de voler pendant que cet écran est ouvert. UPLOAD installe sur le vrai ordinateur de bord et le programme tourne tout de suite ; l'ancienne version tourne tant que tu n'as pas fait UPLOAD.")
 	else:
 		ecrire("info", "Au hangar : l'ordinateur de bord est hors ligne (le vaisseau ne vole pas). TEST marche ; pour installer (UPLOAD), ouvre cet écran dans le jeu avec F7, ou appuie sur F6 en vol.")
 	ecrire("dim", "%d appareils : les propulseurs du vaisseau, sous leur nom de l'atelier (clic sur un composant = écrire son nom)." % noms_appareils.size())
@@ -1780,7 +1794,7 @@ func upload() -> void:
 	if not bool(r["ok"]) and not en_vol:
 		ecrire("info", "(Au hangar, l'ordinateur de bord est éteint : ouvre cet écran dans le jeu avec F7 pour installer.)")
 	elif bool(r["ok"]) and en_vol:
-		ecrire("info", "Il commandera ses propulseurs dès que tu reviens au vol (le vol est figé pendant que cet écran est ouvert).")
+		ecrire("info", "Il commande ses propulseurs tout de suite (le vol continue pendant que cet écran est ouvert).")
 	verifier()
 	_maj_lignes_fichiers()
 	_maj_tout()
@@ -1809,6 +1823,123 @@ func stop() -> void:
 	ecrire("warn", txt)
 	_maj_lignes_fichiers()
 	_maj_tout()
+
+
+# ═══ Plusieurs ordinateurs (étape 4, les bases) ═══
+
+const AJOUTER_ORDI := 1000   # l'entrée « + Ajouter un ordinateur » de la liste
+
+
+func _remplir_choix_ordi() -> void:
+	if choix_ordi == null:
+		return
+	choix_ordi.clear()
+	var liste: Array = bord.ordis if (bord != null and not bord.ordis.is_empty()) else [{"nom": OrdinateursBord.NOM_MACHINE, "ip": OrdinateursBord.IP_MACHINE}]
+	for k in liste.size():
+		choix_ordi.add_item("●  %s — %s" % [String(liste[k]["nom"]).to_upper(), liste[k]["ip"]], k)
+	if bord != null and bord.moteur != null:
+		choix_ordi.add_item("+  AJOUTER UN ORDINATEUR", AJOUTER_ORDI)
+	choix_ordi.select(choix_ordi.get_item_index(bord.choisi if bord != null else 0))
+
+
+func _choix_ordi_change(i: int) -> void:
+	var id := choix_ordi.get_item_id(i)
+	if id == AJOUTER_ORDI:
+		ajouter_ordinateur()
+	else:
+		choisir_ordinateur(id)
+
+
+## L'ordinateur choisi : UPLOAD, RUN, STOP et le catalogue vont sur lui.
+func choisir_ordinateur(k: int) -> void:
+	if bord == null or k < 0 or k >= bord.ordis.size():
+		return
+	bord.choisi = k
+	var o: Dictionary = bord.ordi()
+	if carte_nom != null:
+		carte_nom.text = String(o["nom"]).to_upper()
+		carte_ip.text = String(o["ip"])
+	if sb_ordi != null:
+		sb_ordi.text = "%s · %s" % [String(o["nom"]).to_upper(), o["ip"]]
+	if choix_ordi != null and choix_ordi.get_selected_id() != k:
+		choix_ordi.select(choix_ordi.get_item_index(k))
+	_maj_lignes_fichiers()
+	_maj_tout()
+
+
+func ajouter_ordinateur(nom := "") -> bool:
+	var o: Dictionary = bord.ajouter_ordinateur(nom) if bord != null else {}
+	if o.is_empty():
+		ecrire("warn", "Impossible d'ajouter un ordinateur%s." % (" (le nom « %s » est déjà pris)" % nom if nom != "" else ""))
+		_remplir_choix_ordi()
+		return false
+	ecrire("ok", "Ordinateur ajouté : %s (%s). Il voit tous les propulseurs ; ses programmes parlent aux autres avec send … to <adresse>." % [o["nom"], o["ip"]])
+	_remplir_choix_ordi()
+	choisir_ordinateur(bord.ordis.size() - 1)
+	return true
+
+
+# ═══ Catalogue des versions (Gwenaël, 02/12) ═══
+
+## Les versions de ce fichier dans le catalogue du vaisseau : [{"v", "date", "installee"}], de la plus ancienne à la
+## plus récente.
+func versions_catalogue(f: String) -> Array:
+	var out := []
+	if bord == null or bord.catalogue == null:
+		return out
+	var inst: String = bord.catalogue.installee(f, String(bord.ordi()["nom"]))
+	for e in bord.catalogue.versions(f):
+		out.append({"v": String(e["v"]), "date": String(e.get("date", "")), "installee": String(e["v"]) == inst})
+	return out
+
+
+## Clic sur le numéro de version d'un fichier : la liste de ses versions ; en choisir une la réinstalle.
+func montrer_catalogue(f: String) -> void:
+	var vs := versions_catalogue(f)
+	if vs.is_empty():
+		ecrire("info", "%s n'a encore aucune version dans le catalogue : chaque UPLOAD en range une." % f)
+		return
+	var menu := PopupMenu.new()
+	menu.add_theme_font_size_override("font_size", 12)
+	menu.add_separator("Catalogue · " + f)
+	for k in range(vs.size() - 1, -1, -1):   # la plus récente en haut
+		var e: Dictionary = vs[k]
+		menu.add_radio_check_item("v%s   %s%s" % [e["v"], String(e["date"]).replace("T", " ").left(16), "   (installée)" if bool(e["installee"]) else ""], k)
+		menu.set_item_checked(menu.get_item_count() - 1, bool(e["installee"]))
+	menu.id_pressed.connect(func(k: int):
+		choisir_version(f, String(vs[k]["v"])))
+	menu.popup_hide.connect(menu.queue_free)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
+
+
+## Réinstalle la version v de ce fichier (en vol : elle tourne tout de suite ; au hangar : au prochain vol). Son texte
+## revient aussi dans le fichier, pour la relire ou repartir d'elle (Ctrl+Z dans l'éditeur annule ce retour).
+func choisir_version(f: String, v: String) -> bool:
+	if bord == null:
+		return false
+	var r: Dictionary = bord.reinstaller(f, v)
+	_lire_journal()
+	ecrire("ok" if bool(r["ok"]) else "warn", String(r["text"]))
+	var txt := String(r.get("texte", ""))
+	if bool(r["ok"]) and txt != "":
+		var w := FileAccess.open(dossier.path_join(f), FileAccess.WRITE)
+		if w != null:
+			w.store_string(txt)
+			w.close()
+		enregistres[f] = txt
+		if tampons.has(f):
+			tampons[f] = txt
+			if f == actif:
+				editeur.begin_complex_operation()   # (Ctrl+Z ramène le texte d'avant)
+				editeur.select_all()
+				editeur.insert_text_at_caret(txt)
+				editeur.end_complex_operation()
+				verifier()
+	_rafraichir_onglets()
+	_maj_lignes_fichiers()
+	_maj_tout()
+	return bool(r["ok"])
 
 
 func _lire_journal() -> void:
@@ -1952,7 +2083,7 @@ func _maj_barre_etat() -> void:
 		sb_installe.text = "—"
 		sb_curseur.text = "Ln –, Col –"
 		return
-	sb_chemin.text = "local/%s/%s" % [OrdinateursBord.IP_MACHINE, actif]
+	sb_chemin.text = "local/%s/%s" % [bord.ordi()["ip"] if bord != null else OrdinateursBord.IP_MACHINE, actif]
 	var d: Dictionary = diagnostics.get(editeur.get_caret_line(), {})
 	if not test_en_cours():
 		if not d.is_empty():
@@ -1964,8 +2095,9 @@ func _maj_barre_etat() -> void:
 		else:
 			sb_etat.text = "enregistré"
 			sb_etat.add_theme_color_override("font_color", Style.TEXT_FAINT)
-	var p: Dictionary = bord.programme(actif) if bord != null else {}
-	sb_installe.text = "pas installé" if p.is_empty() else "installé v%d (local) · %s" % [int(p["version"]), bord.statut(actif)]
+	var v: String = bord.etiquette(actif) if bord != null else ""
+	var st: String = bord.statut(actif) if bord != null else ""
+	sb_installe.text = "pas installé" if v == "" else "installé %s (local) · %s" % [v, st if st != "" else "au prochain vol"]
 	sb_curseur.text = "Ln %d, Col %d" % [editeur.get_caret_line() + 1, editeur.get_caret_column() + 1]
 
 

@@ -20,6 +20,8 @@ const Plan = preload("res://scripts/atelier/plan.gd")
 const Partie = preload("res://scripts/partie.gd")
 const MesureHelios9 = preload("res://scripts/helios9/mesure_helios9.gd")
 const DOSSIER := "user://tests_helios9_ecran"
+const DOSSIER_CATALOGUES := "user://tests_helios9_catalogues"
+const Catalogue = preload("res://scripts/helios9/catalogue.gd")
 
 var reussis := 0
 var rates := 0
@@ -33,6 +35,10 @@ func _ready() -> void:
 		_fin()
 		return
 	var etat_avant = Engine.get_meta(EcranHelios9.CLE_ETAT) if Engine.has_meta(EcranHelios9.CLE_ETAT) else null
+	# (les catalogues des tests ne vont jamais avec ceux des vaisseaux du joueur)
+	var catalogues_avant: String = OrdinateursBord.dossier_catalogues
+	OrdinateursBord.dossier_catalogues = DOSSIER_CATALOGUES
+	_vider(DOSSIER_CATALOGUES)
 	_tests_ordinateur_de_bord()
 	_tests_coloration()
 	_tests_mesures()
@@ -41,6 +47,11 @@ func _ready() -> void:
 	await _tests_ecran_fichiers()
 	await _tests_ecran_en_vol()
 	await _tests_accueil_et_jeu()
+	await _tests_vol_02_12()
+	await _tests_catalogue()
+	await _tests_plusieurs_ordinateurs()
+	_vider(DOSSIER_CATALOGUES)
+	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
 		Engine.set_meta(EcranHelios9.CLE_ETAT, etat_avant)
 	elif Engine.has_meta(EcranHelios9.CLE_ETAT):
@@ -758,10 +769,10 @@ func _tests_accueil_et_jeu() -> void:
 	Input.action_release("gaz_plus")
 	var apres := Vector3(jeu.vaisseau.px, jeu.vaisseau.py, jeu.vaisseau.pz)
 	_resultat(e.bord == jeu.helios and e.en_vol and e.statut_texte.text == "CONNECTÉ" and get_viewport().disable_3d
-		and apres == avant and jeu.gaz == gaz_avant and e.actif == "tangage.program" and e.nom_vaisseau != "",
+		and apres != avant and jeu.gaz == gaz_avant and e.actif == "tangage.program" and e.nom_vaisseau != "",
 		"Jeu : F7 ouvre l'écran HELIOS-9",
-		"le vrai ordinateur de bord, « %s », vaisseau « %s » ; image 3D coupée : %s ; vol figé (position inchangée : %s, gaz inchangés : %s)." % [
-		e.statut_texte.text, e.nom_vaisseau, get_viewport().disable_3d, apres == avant, jeu.gaz == gaz_avant])
+		"le vrai ordinateur de bord, « %s », vaisseau « %s » ; image 3D coupée : %s ; le vol CONTINUE (02/12 : le vaisseau a bougé : %s) mais le clavier écrit (gaz inchangés : %s)." % [
+		e.statut_texte.text, e.nom_vaisseau, get_viewport().disable_3d, apres != avant, jeu.gaz == gaz_avant])
 
 	# UPLOAD, puis Échap : le vol reprend, le programme installé commande ses propulseurs (stick gauche = joystick)
 	e.upload()
@@ -799,3 +810,269 @@ func _tests_accueil_et_jeu() -> void:
 		journal.contains("NEZ BAS"), rendu, jeu.helios.statut("tangage.program")])
 	jeu.queue_free()
 	await _attendre(3)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# RÉPONSES DE GWENAËL (02/12) : pilote automatique prioritaire, commandes du code, plus de cadre, F7 sans figer
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_vol_02_12() -> void:
+	# le pilote automatique a la priorité sur les propulseurs ; le programme continue de tourner
+	_vider(DOSSIER)
+	var vh := _bord(true)
+	var v = vh[0]
+	var h = vh[1]
+	h.installer("nez.program", "always repeat\n    start nez bas\n")
+	h.avancer(0.1, v)
+	var pris_avant := bool(_propulseur(v, "nez bas").get("programme", false))
+	h.ceder(true, v)
+	h.avancer(0.1, v)
+	var pris_auto := bool(_propulseur(v, "nez bas").get("programme", false))
+	var tourne: String = h.statut("nez.program")
+	h.ceder(false, v)
+	var pris_apres := bool(_propulseur(v, "nez bas").get("programme", false))
+	_resultat(pris_avant and not pris_auto and tourne == "en marche" and pris_apres and h.priorite_pilote_auto,
+		"Vol : pilote automatique prioritaire",
+		"nez bas au programme : %s ; pilote auto en marche → rendu : %s, le programme est « %s » ; pilote auto arrêté → repris : %s." % [
+		pris_avant, not pris_auto, tourne, pris_apres])
+	h.arreter()
+
+	# commandes du code : la manette quitte le pilotage (sauf le bouton du mode), le clavier reste
+	var Commandes = load("res://scripts/commandes.gd")
+	_vider(DOSSIER)
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	jeu.helios.dossier = DOSSIER
+	jeu.basculer_mode_code()
+	var manette_tangage := false
+	var clavier_tangage := false
+	for ev in InputMap.action_get_events("tangage_haut"):
+		if ev is InputEventJoypadMotion or ev is InputEventJoypadButton:
+			manette_tangage = true
+		if ev is InputEventKey:
+			clavier_tangage = true
+	Input.action_press("tangage_haut", 0.8)
+	await _attendre(4)
+	var ordre_code: float = jeu.ordres_pilote.x
+	var joy_code: float = jeu.helios.joystick.y
+	jeu.basculer_mode_code()
+	Input.action_press("tangage_haut", 0.8)   # (changer les liaisons relâche les actions : on appuie à nouveau)
+	await _attendre(4)
+	var ordre_normal: float = jeu.ordres_pilote.x
+	var joy_normal: float = jeu.helios.joystick.y
+	Input.action_release("tangage_haut")
+	var manette_rendue := false
+	for ev in InputMap.action_get_events("tangage_haut"):
+		if ev is InputEventJoypadMotion:
+			manette_rendue = true
+	_resultat(not manette_tangage and clavier_tangage and manette_rendue and ordre_code == 0.0 and joy_code > 700.0
+		and ordre_normal > 0.7 and joy_normal == 0.0,
+		"Vol : commandes du code / commandes normales",
+		"code : manette retirée du tangage %s, clavier gardé %s, ordre au vaisseau %.2f, joystick des programmes %.0f ; normal : ordre %.2f, joystick %.0f, manette rendue %s." % [
+		not manette_tangage, clavier_tangage, ordre_code, joy_code, ordre_normal, joy_normal, manette_rendue])
+
+	var nom_mode := ""
+	for a in Commandes.ACTIONS:
+		if String(a[0]) == "mode_code":
+			nom_mode = String(a[2])
+	_resultat(nom_mode == "p:%d" % KEY_F8 and Commandes.COMBO_BOUTONS == [6, 4] and Commandes.COMBO_DUREE == 2.0
+		and Commandes.NOMS_PROGRAMME[0] == "croix" and Commandes.NOMS_PROGRAMME[2] == "carré" and Commandes.NOMS_PROGRAMME[9] == "l1",
+		"Vol : bouton du mode et noms des boutons",
+		"F8 ou Options + Créer tenus %.0f s ; boutons : %s, %s, %s…" % [Commandes.COMBO_DUREE, Commandes.NOMS_PROGRAMME[0], Commandes.NOMS_PROGRAMME[2], Commandes.NOMS_PROGRAMME[9]])
+
+	# plus de cadre en vol : une ligne dans les infos
+	jeu.helios.installer("nez.program", "always repeat\n    start nez bas\n")
+	await _attendre(5)
+	jeu._mettre_a_jour_hud()   # (les infos du vol ne sont recalculées qu'en vue extérieure)
+	jeu.basculer_mode_code()
+	await _attendre(2)
+	var msg := String(jeu.message.text)
+	jeu.basculer_mode_code()
+	_resultat(not jeu.helios_hud.visible and String(jeu.hud.text).contains("HELIOS-9") and String(jeu.hud.text).contains("nez.program")
+		and msg.contains("COMMANDES DU CODE"),
+		"Vol : plus de cadre HELIOS-9",
+		"cadre visible : %s ; ligne dans les infos du vol : %s ; message du changement de mode : « %s »." % [
+		jeu.helios_hud.visible, String(jeu.hud.text).contains("nez.program"), msg])
+	jeu.helios.arreter()
+	jeu.queue_free()
+	await _attendre(3)
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# CATALOGUE DES VERSIONS (réponses de Gwenaël du 02/12, points 29, 31 et 48)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_catalogue() -> void:
+	# le numéro « de style » : moins d'un quart changé → +0.25, jusqu'à la moitié → +0.5, sinon version entière suivante
+	var n := [Catalogue.suivante("1", 0.1), Catalogue.suivante("1", 0.25), Catalogue.suivante("1", 0.4),
+		Catalogue.suivante("1.25", 0.5), Catalogue.suivante("1.75", 0.8), Catalogue.suivante("2", 1.0)]
+	var dix := ""
+	for k in 10:
+		dix += "# note %d\n" % k
+	var part1: float = Catalogue.part_changee(dix, dix.replace("note 3", "remarque 3"))
+	var part0: float = Catalogue.part_changee(dix, dix)
+	_resultat(n == ["1.25", "1.25", "1.5", "1.75", "2", "3"] and is_equal_approx(part1, 0.1) and part0 == 0.0
+		and Catalogue.nom_fichier("Mon vaisseau/2") == "Mon_vaisseau_2.json",
+		"Catalogue : numéros de version",
+		"%s ; 1 ligne sur 10 changée = %.2f ; texte identique = %.2f ; fichier « %s »." % [n, part1, part0, Catalogue.nom_fichier("Mon vaisseau/2")])
+
+	# chaque UPLOAD est rangé (en vol) ; un texte identique ne fait pas de nouvelle version ; le catalogue est sur le disque
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	var vh := _bord(true)
+	var h = vh[1]
+	h.brancher_catalogue("Essai catalogue")
+	var t1 := "always repeat\n    ask y\n" + dix.substr(0, dix.find("# note 8"))   # 10 lignes
+	var t2 := t1.replace("note 3", "remarque 3")
+	var t3 := "always repeat\n    ask x\n"
+	h.installer("cat.program", t1)
+	var e1: String = h.etiquette("cat.program")
+	h.installer("cat.program", t1)
+	var e1b: String = h.etiquette("cat.program")
+	h.installer("cat.program", t2)
+	var e2: String = h.etiquette("cat.program")
+	h.installer("cat.program", t3)
+	var e3: String = h.etiquette("cat.program")
+	var relu = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	var vs: Array = relu.versions("cat.program")
+	var txt_journal := ""
+	for l in h.journal:
+		txt_journal += String(l["text"]) + "\n"
+	_resultat(e1 == "v1" and e1b == "v1" and e2 == "v1.25" and e3 == "v2" and vs.size() == 3 and relu.installee("cat.program") == "2"
+		and relu.texte("cat.program", "1.25") == t2 and txt_journal.contains("rangé comme v1.25") and h.ligne_etat().contains("cat.program v2"),
+		"Catalogue : chaque UPLOAD est rangé",
+		"%s, %s (même texte), %s, %s ; %d versions sur le disque, installée %s ; ligne d'état « %s »." % [e1, e1b, e2, e3, vs.size(), relu.installee("cat.program"), h.ligne_etat()])
+
+	# réinstaller une ancienne version en vol : elle tourne tout de suite, sans nouvelle version
+	var r: Dictionary = h.reinstaller("cat.program", "1")
+	var relu2 = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	_resultat(bool(r["ok"]) and h.etiquette("cat.program") == "v1" and h.statut("cat.program") == "en marche"
+		and relu2.installee("cat.program") == "1" and relu2.versions("cat.program").size() == 3 and String(r["texte"]) == t1,
+		"Catalogue : réinstaller une ancienne version en vol",
+		"%s ; %s, %s ; installée %s, %d versions." % [r["text"], h.etiquette("cat.program"), h.statut("cat.program"), relu2.installee("cat.program"), relu2.versions("cat.program").size()])
+
+	# partie suivante : l'ordinateur de bord retrouve la version installée, arrêtée ; RUN la lance
+	var vh2 := _bord(true)
+	var h2 = vh2[1]
+	h2.brancher_catalogue("Essai catalogue")
+	var dit: String = h2.restaurer()
+	var st_avant: String = h2.statut("cat.program")
+	var pilotes_avant: int = h2.pilotes.size()
+	var run: Dictionary = h2.relancer("cat.program")
+	_resultat(dit.contains("cat.program v1") and h2.etiquette("cat.program") == "v1" and st_avant == "arrêté" and pilotes_avant == 0
+		and bool(run["ok"]) and h2.statut("cat.program") == "en marche" and String(run["text"]).contains("v1"),
+		"Catalogue : retrouvé à la partie suivante (arrêté)",
+		"« %s » ; statut %s, %d propulseurs pris ; RUN : %s → %s." % [dit, st_avant, pilotes_avant, run["text"], h2.statut("cat.program")])
+
+	# un autre vaisseau a son propre catalogue
+	var vh3 := _bord(true)
+	var h3 = vh3[1]
+	h3.brancher_catalogue("Autre vaisseau")
+	_resultat(h3.restaurer() == "" and h3.programmes.is_empty() and h3.etiquette("cat.program") == "",
+		"Catalogue : un par vaisseau", "le vaisseau « Autre vaisseau » ne retrouve rien de « Essai catalogue ».")
+
+	# au hangar : choisir une version la prépare pour le prochain vol ; l'écran la remet dans le fichier
+	_ecrire_fichier("cat.program", t3)
+	var vh4 := _bord(false)
+	var h4 = vh4[1]
+	h4.brancher_catalogue("Essai catalogue")
+	var e = _ecran(h4, false)
+	await _attendre(3)
+	e.ouvrir("cat.program")
+	await _attendre(2)
+	var liste: Array = e.versions_catalogue("cat.program")
+	var ok_choix: bool = e.choisir_version("cat.program", "1.25")
+	await _attendre(2)
+	var relu3 = Catalogue.new("Essai catalogue", DOSSIER_CATALOGUES)
+	var fichier_disque := FileAccess.get_file_as_string(DOSSIER.path_join("cat.program"))
+	var badge: Label = null
+	if e.lignes_fichiers.has("cat.program"):
+		badge = (e.lignes_fichiers["cat.program"] as Control).find_child("Texte", true, false)
+	_resultat(liste.size() == 3 and ok_choix and relu3.installee("cat.program") == "1.25" and h4.etiquette("cat.program") == "v1.25"
+		and fichier_disque == t2 and e.editeur.text == t2 and not e.modifie("cat.program") and badge != null and badge.text == "v1.25"
+		and String(e.sb_installe.text).contains("v1.25"),
+		"Catalogue : choisir une version au hangar (écran)",
+		"%d versions listées ; installée %s ; fichier remis à la v1.25 : %s ; badge « %s » ; barre « %s »." % [
+			liste.size(), relu3.installee("cat.program"), fichier_disque == t2, badge.text if badge != null else "?", e.sb_installe.text])
+	# Ctrl+Z dans l'éditeur ramène le texte d'avant le retour de version
+	e.editeur.undo()
+	_resultat(e.editeur.text == t3, "Catalogue : Ctrl+Z annule le retour de version", "texte après Ctrl+Z = la v2 : %s." % (e.editeur.text == t3))
+	e.queue_free()
+	await _attendre(2)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+# PLUSIEURS ORDINATEURS (étape 4, les bases ; point 33)
+# ═══════════════════════════════════════════════════════════════════════════════════════════
+
+func _tests_plusieurs_ordinateurs() -> void:
+	_vider(DOSSIER)
+	_vider(DOSSIER_CATALOGUES)
+	var vh := _bord(true)
+	var h = vh[1]
+	h.brancher_catalogue("Essai réseau")
+	var o2: Dictionary = h.ajouter_ordinateur()
+	var o3: Dictionary = h.ajouter_ordinateur("navigation")
+	var refuse: Dictionary = h.ajouter_ordinateur("navigation")
+	_resultat(h.ordis.size() == 3 and String(o2.get("nom", "")) == "ordinateur 2" and String(o2.get("ip", "")) == "166.016.901"
+		and String(o3.get("ip", "")) == "166.016.902" and refuse.is_empty() and h.catalogue.ordinateurs.size() == 2,
+		"Plusieurs ordinateurs : en ajouter",
+		"%s ; nom déjà pris refusé : %s ; %d gardés dans le catalogue." % [h.ordis.map(func(o): return "%s %s" % [o["nom"], o["ip"]]), refuse.is_empty(), h.catalogue.ordinateurs.size()])
+
+	# le même fichier sur deux ordinateurs : deux programmes à part ; un message va de l'un à l'autre par son adresse
+	h.choisi = 0
+	h.installer("ecoute.program", "always repeat\n    receive\n")
+	h.choisi = 1
+	h.installer("parle.program", "send \"BONJOUR\" to 166.016.900\n")
+	h.installer("ecoute.program", "always repeat\n    receive\n")
+	h.avancer(0.5, vh[0])
+	var recu := false
+	var tout := ""
+	for l in h.journal:
+		tout += "[%s %s] %s\n" % [l["fichier"], l["type"], l["text"]]
+		if String(l["fichier"]) == "ecoute.program" and String(l["text"]).contains("BONJOUR"):
+			recu = true
+	var sur_bord: Dictionary = h.programme("ecoute.program", 0)
+	var sur_2: Dictionary = h.programme("ecoute.program", 1)
+	_resultat(recu and not sur_bord.is_empty() and not sur_2.is_empty() and int(sur_bord["ordinateur"]) != int(sur_2["ordinateur"])
+		and h.programme("parle.program", 0).is_empty() and h.ligne_etat().contains("@ ordinateur 2"),
+		"Plusieurs ordinateurs : un programme chacun, messages par adresse",
+		"reçu : %s ; ligne d'état « %s »%s" % [recu, h.ligne_etat(), "" if recu else "\n" + tout])
+
+	# le catalogue garde la version installée sur chaque ordinateur, et les ordinateurs reviennent à la partie suivante
+	var vh2 := _bord(true)
+	var h2 = vh2[1]
+	h2.brancher_catalogue("Essai réseau")
+	var dit: String = h2.restaurer()
+	_resultat(h2.ordis.size() == 3 and String(h2.ordis[2]["nom"]) == "navigation" and String(h2.ordis[2]["ip"]) == "166.016.902"
+		and h2.statut("ecoute.program", 0) == "arrêté" and h2.statut("ecoute.program", 1) == "arrêté" and h2.etiquette("parle.program", 1) == "v1"
+		and dit.contains("(ordinateur 2)"),
+		"Plusieurs ordinateurs : retrouvés à la partie suivante",
+		"%d ordinateurs ; « %s »." % [h2.ordis.size(), dit])
+
+	# l'écran : la liste des ordinateurs, en choisir un, en ajouter un
+	var e = _ecran(h2, true)
+	await _attendre(3)
+	var items := choix_items(e.choix_ordi)
+	e.choisir_ordinateur(1)
+	await _attendre(1)
+	var carte_ok: bool = e.carte_ip.text == "166.016.901" and String(e.sb_ordi.text).contains("ORDINATEUR 2")
+	var ajoute: bool = e.ajouter_ordinateur()
+	await _attendre(1)
+	var items2 := choix_items(e.choix_ordi)
+	_resultat(items.size() == 4 and items[3].contains("AJOUTER") and carte_ok and ajoute and h2.ordis.size() == 4 and h2.choisi == 3
+		and items2.size() == 5 and e.carte_ip.text == "166.016.903",
+		"Plusieurs ordinateurs : l'écran HELIOS-9",
+		"liste %s ; choisi l'ordinateur 2 : %s ; ajouté : %s (choisi : %d, adresse %s)." % [items, carte_ok, ajoute, h2.choisi, e.carte_ip.text])
+	e.queue_free()
+	await _attendre(2)
+	_vider(DOSSIER_CATALOGUES)
+
+
+static func choix_items(o: OptionButton) -> Array:
+	var out := []
+	for i in o.item_count:
+		out.append(o.get_item_text(i))
+	return out

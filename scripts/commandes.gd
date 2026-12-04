@@ -51,6 +51,7 @@ const ACTIONS := [
 	["vanne_cabine", "Vanne de la cabine : vider l'air / refermer", "p:4194335", ""],   # F4 (atelier, étape 8)
 	["helios9", "HELIOS-9 : lancer / arrêter les programmes", "p:4194337", ""],   # F6 (HELIOS-9, étape E)
 	["helios9_ecran", "HELIOS-9 : écran de programmation", "p:4194338", ""],   # F7 (HELIOS-9, étape F)
+	["mode_code", "HELIOS-9 : commandes normales / du code (manette : Options + Créer tenus 2 s)", "p:4194339", ""],   # F8 (02/12)
 	["temps_x1", "Temps x1", "p:49", ""],                             # 1
 	["temps_x10", "Temps x10", "p:50", ""],                           # 2
 	["temps_x100", "Temps x100", "p:51", ""],                         # 3
@@ -91,6 +92,17 @@ const NOMS_BOUTONS := {
 	13: "Croix dir. ←", 14: "Croix dir. →",
 	15: "Micro", 20: "Pavé tactile",
 }
+
+## HELIOS-9 (Gwenaël, 02/12) : en « commandes du code », les boutons de la manette vont aux programmes, sous leur
+## vrai nom (while "croix" pressed). Gâchettes L2 / R2 : enfoncées à plus de la moitié.
+const NOMS_PROGRAMME := {
+	0: "croix", 1: "rond", 2: "carré", 3: "triangle", 4: "créer", 5: "ps", 6: "options",
+	7: "l3", 8: "r3", 9: "l1", 10: "r1", 11: "haut", 12: "bas", 13: "gauche", 14: "droite",
+	15: "micro", 20: "pavé tactile",
+}
+## Le mélange de boutons qui passe d'un mode à l'autre (tenus ensemble COMBO_DUREE secondes).
+const COMBO_BOUTONS := [6, 4]   # Options + Créer
+const COMBO_DUREE := 2.0
 
 ## liaisons[nom] = {"clavier": "...", "manette": "..."}
 var liaisons: Dictionary = {}
@@ -237,7 +249,9 @@ static func _nom_touche(k: int) -> String:
 # =====================================================================
 
 ## Donne toutes les liaisons à Godot (à refaire après chaque changement).
-func appliquer() -> void:
+## sans_manette : « commandes du code » (HELIOS-9) : la manette ne commande plus le vaisseau, ses boutons et son
+## stick vont aux programmes ; le clavier garde ses touches.
+func appliquer(sans_manette := false) -> void:
 	for a in ACTIONS:
 		var nom: String = a[0]
 		if InputMap.has_action(nom):
@@ -246,6 +260,8 @@ func appliquer() -> void:
 			InputMap.add_action(nom, ZONE_MORTE)
 		InputMap.action_set_deadzone(nom, ZONE_MORTE)
 		for genre in ["clavier", "manette"]:
+			if sans_manette and genre == "manette" and nom != "mode_code":
+				continue
 			var e := evenement_depuis_code(liaisons[nom][genre])
 			if e != null:
 				InputMap.action_add_event(nom, e)
