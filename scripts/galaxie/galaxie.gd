@@ -49,8 +49,15 @@ const NIVEAU_MAX := 6
 const TRANCHES := [0.08, 0.5, 1.0, 2.0, 4.0, 8.0, 20.0, 50.0, 120.0]
 ## Voie lactée : pas d'étoile inventée plus brillante que ça vue de la maison (le catalogue de Yale s'en charge),
 ## ni plus près que 4,3 années-lumière.
-const MAGNITUDE_YALE := 6.5
+const MAGNITUDE_YALE := 7.0
 const VIDE_AUTOUR_DU_SOLEIL := 4.3 * ANNEE_LUMIERE_PC
+## Les vraies étoiles (catalogue HYG d'astronexus, CC BY-SA 4.0 : Hipparcos, Yale, Gliese) : toutes celles qu'on voit
+## à l'œil nu depuis la Terre (magnitude ≤ 7) et toutes celles à moins de 25 pc, avec leur distance et leur vitesse.
+## Converti par outils/convertir_hyg.py. Dans les 25 pc, le catalogue manque surtout des naines rouges très faibles :
+## seules celles-là (magnitude absolue > 13) sont encore inventées.
+const CATALOGUE_HYG := "res://scripts/galaxie/etoiles_hyg.bin"
+const RAYON_HYG_COMPLET := 25.0
+const MAGNITUDE_ABS_MANQUANTE := 13.0
 
 ## Composantes (pour chaque étoile : à quelle population elle appartient).
 enum { DISQUE_MINCE, DISQUE_EPAIS, BULBE, HALO }
@@ -97,6 +104,11 @@ static var _masse_moyenne := 0.0
 static var _table_eff: PackedFloat64Array = PackedFloat64Array()
 
 var _cache := {}             # cubes déjà fabriqués : clé → Array d'étoiles (toutes masses)
+## Voie lactée : les vraies étoiles, rangées par cube de niveau 0 (clé "ix/iy/iz").
+var _reelles := {}
+var nombre_reelles := 0
+var _reelles_pretes := false
+static var _hyg_brut: Array = []    # lu une seule fois : [ad, dec, d, mabs, bv, vx, vy, vz, nom]
 
 
 # =====================================================================
@@ -159,6 +171,7 @@ func _regler_voie_lactee() -> void:
 	n_halo_soleil = 1.5e-4
 	n_bulbe = 0.9 * m_bulbe / _masse_moyenne
 	_regler_ciel_voie_lactee()
+	_reelles_pretes = false   # (le catalogue n'est lu qu'au premier besoin)
 
 
 func _regler_inventee() -> void:
@@ -496,7 +509,7 @@ static func evoluer(m: float, age: float, r: RandomNumberGenerator) -> Dictionar
 		var type := "naine rouge"
 		if t >= 30000.0:
 			type = "étoile bleue (O)"
-		elif t >= 10000.0:
+		elif t >= 10500.0:
 			type = "étoile bleue-blanche (B)"
 		elif t >= 7500.0:
 			type = "étoile blanche (A)"
@@ -599,10 +612,26 @@ static func _poisson(r: RandomNumberGenerator, lam: float) -> int:
 func etoiles_cube(ix: int, iy: int, iz: int, masse_min := 0.0, boule := []) -> Array:
 	var tout := []
 	_cube(0, ix, iy, iz, masse_min, tout, boule)
+	if voie_lactee:
+		if not _reelles_pretes:
+			_charger_reelles()
+		var r = _reelles.get("%d/%d/%d" % [ix, iy, iz])
+		if r != null:
+			for e in r:
+				if e["masse_initiale"] >= masse_min or float(e["magnitude_absolue"]) < 2.0:
+					tout.append(e)
 	return tout
 
 
 func _cube(niveau: int, ix: int, iy: int, iz: int, masse_min: float, sortie: Array, boule := []) -> void:
+	for b in TRANCHES.size() - 1:
+		if float(TRANCHES[b + 1]) > masse_min:
+			_tranche(b, niveau, ix, iy, iz, masse_min, sortie, boule)
+
+
+## Les étoiles d'une tranche de masse dans un cube. Chaque tranche est coupée en 8 petits cubes seulement si ELLE
+## est trop nombreuse : les grosses étoiles (rares) restent dans les grands cubes, ce qui va bien plus vite pour le ciel.
+func _tranche(b: int, niveau: int, ix: int, iy: int, iz: int, masse_min: float, sortie: Array, boule: Array) -> void:
 	var taille := CUBE / pow(2.0, niveau)
 	if not boule.is_empty():
 		# distance du centre de la boule au cube
@@ -614,46 +643,41 @@ func _cube(niveau: int, ix: int, iy: int, iz: int, masse_min: float, sortie: Arr
 			d2 += e * e
 		if d2 > float(boule[1]) * float(boule[1]):
 			return
-	var centre := PackedFloat64Array([(ix + 0.5) * taille, (iy + 0.5) * taille, (iz + 0.5) * taille])
-	var dens := densites(centre)
-	var n_tot := (dens[0] + dens[1] + dens[2] + dens[3]) * taille * taille * taille
-	if n_tot > ETOILES_PAR_CUBE_MAX and niveau < NIVEAU_MAX:
-		for k in 8:
-			_cube(niveau + 1, ix * 2 + (k & 1), iy * 2 + ((k >> 1) & 1), iz * 2 + ((k >> 2) & 1), masse_min, sortie, boule)
-		return
-	if n_tot <= 0.0:
-		return
-	var cle := "%d/%d/%d/%d" % [niveau, ix, iy, iz]
+	var cle := "%d/%d/%d/%d/%d" % [niveau, ix, iy, iz, b]
 	var deja = _cache.get(cle)
-	if deja != null and deja[0] <= masse_min:
-		for e in deja[1]:
-			if e["masse_initiale"] >= masse_min:
-				sortie.append(e)
+	if deja == null:
+		var centre := PackedFloat64Array([(ix + 0.5) * taille, (iy + 0.5) * taille, (iz + 0.5) * taille])
+		var dens := densites(centre)
+		var dens_tot := dens[0] + dens[1] + dens[2] + dens[3]
+		var n_b := dens_tot * taille * taille * taille * _parts[b]
+		if n_b > ETOILES_PAR_CUBE_MAX and niveau < NIVEAU_MAX:
+			deja = "coupé"
+		else:
+			var liste := []
+			var lo: float = TRANCHES[b]
+			var hi: float = TRANCHES[b + 1]
+			var r := RandomNumberGenerator.new()
+			r.seed = _melange([graine, niveau, ix, iy, iz, b])
+			var n := _poisson(r, n_b)
+			for k in n:
+				var e := _etoile(r, lo, hi, taille, ix, iy, iz, dens, dens_tot)
+				e["id"] = "%s/%d" % [cle, k]
+				if _gardee(e):
+					liste.append(e)
+			deja = liste
+		if _cache.size() > 60000:
+			_cache.clear()
+		_cache[cle] = deja
+	if deja is String:
+		for k in 8:
+			_tranche(b, niveau + 1, ix * 2 + (k & 1), iy * 2 + ((k >> 1) & 1), iz * 2 + ((k >> 2) & 1), masse_min, sortie, boule)
 		return
-	var liste := []
-	var dens_tot := dens[0] + dens[1] + dens[2] + dens[3]
-	for b in TRANCHES.size() - 1:
-		var lo: float = TRANCHES[b]
-		var hi: float = TRANCHES[b + 1]
-		if hi <= masse_min:
-			continue
-		var r := RandomNumberGenerator.new()
-		r.seed = _melange([graine, niveau, ix, iy, iz, b])
-		var n := _poisson(r, n_tot * _parts[b])
-		for k in n:
-			var e := _etoile(r, lo, hi, taille, ix, iy, iz, dens, dens_tot)
-			e["id"] = "%s/%d/%d" % [cle, b, k]
-			if _gardee(e):
-				liste.append(e)
-	if _cache.size() > 20000:
-		_cache.clear()
-	_cache[cle] = [masse_min, liste]
-	for e in liste:
+	for e in deja:
 		if e["masse_initiale"] >= masse_min:
 			sortie.append(e)
 
 
-## La Voie lactée garde ses vraies étoiles proches (catalogue de Yale, Alpha du Centaure…).
+## La Voie lactée garde ses vraies étoiles (catalogue HYG) : pas d'étoile inventée là où le catalogue est complet.
 func _gardee(e: Dictionary) -> bool:
 	if not voie_lactee:
 		return true
@@ -664,7 +688,88 @@ func _gardee(e: Dictionary) -> bool:
 	var d := sqrt(dx * dx + dy * dy + dz * dz)
 	if d < VIDE_AUTOUR_DU_SOLEIL:
 		return false
+	if d < RAYON_HYG_COMPLET and float(e["magnitude_absolue"]) <= MAGNITUDE_ABS_MANQUANTE:
+		return false
 	return float(e["magnitude_absolue"]) + 5.0 * log(d / 10.0) / log(10.0) > MAGNITUDE_YALE
+
+
+# =====================================================================
+# LES VRAIES ÉTOILES (Voie lactée)
+# =====================================================================
+static func _lire_hyg() -> Array:
+	if not _hyg_brut.is_empty():
+		return _hyg_brut
+	var f := FileAccess.open(CATALOGUE_HYG, FileAccess.READ)
+	if f == null or f.get_buffer(4).get_string_from_ascii() != "HYG1":
+		return []
+	var n := f.get_32()
+	var nombres := f.get_buffer(n * 32).to_float32_array()
+	var noms := f.get_buffer(f.get_length() - f.get_position()).get_string_from_utf8().split("\n")
+	f.close()
+	var liste := []
+	for i in n:
+		var k := i * 8
+		liste.append([nombres[k], nombres[k + 1], nombres[k + 2], nombres[k + 3], nombres[k + 4],
+			nombres[k + 5], nombres[k + 6], nombres[k + 7], noms[i] if i < noms.size() else "HYG"])
+	_hyg_brut = liste
+	return liste
+
+
+func _charger_reelles() -> void:
+	_reelles_pretes = true
+	_reelles.clear()
+	nombre_reelles = 0
+	var brut := _lire_hyg()
+	for i in brut.size():
+		var b: Array = brut[i]
+		var ad: float = b[0]
+		var dec: float = b[1]
+		var d: float = b[2]
+		var n := _dir64(rad_to_deg(ad), rad_to_deg(dec))
+		var pg := ciel_vers_g(PackedFloat64Array([n[0] * d, n[1] * d, n[2] * d]))
+		# vitesse : axes du catalogue (x vers 0 h, y vers 6 h, z vers le nord) → ciel du jeu (x, z, −y)
+		var vg := ciel_vers_g(PackedFloat64Array([b[5], b[7], -float(b[6])]))
+		var t := Etoiles.temperature(b[4])
+		var mabs: float = b[3]
+		var l := pow(10.0, -0.4 * (mabs - 4.83)) * efficacite(T_SOLEIL) / maxf(efficacite(t), 1e-6)
+		var rayon := sqrt(l) * pow(T_SOLEIL / t, 2.0)
+		var masse := pow(l, 0.25) if l > 0.03 else pow(l / 0.23, 1.0 / 2.3)
+		var type := _type_mesure(t, rayon)
+		if type.begins_with("géante") or type.begins_with("supergéante") or type == "naine blanche":
+			masse = clampf(masse, 0.6, 15.0) if type != "naine blanche" else 0.6
+		var e := {"id": "reel/%d" % i, "nom": String(b[8]), "reelle": true, "type": type, "masse": masse,
+			"masse_initiale": masse, "age": -1.0, "population": DISQUE_MINCE, "temperature": t, "rayon": rayon,
+			"luminosite": l, "magnitude_absolue": mabs,
+			"p": PackedFloat64Array([maison[0] + pg[0], maison[1] + pg[1], maison[2] + pg[2]]),
+			"v": PackedFloat64Array([vitesse_maison[0] + vg[0], vitesse_maison[1] + vg[1], vitesse_maison[2] + vg[2]])}
+		var p: PackedFloat64Array = e["p"]
+		var cle := "%d/%d/%d" % [int(floor(p[0] / CUBE)), int(floor(p[1] / CUBE)), int(floor(p[2] / CUBE))]
+		if not _reelles.has(cle):
+			_reelles[cle] = []
+		_reelles[cle].append(e)
+		nombre_reelles += 1
+
+
+static func _type_mesure(t: float, rayon: float) -> String:
+	if rayon < 0.05 and t > 4000.0:
+		return "naine blanche"
+	if rayon > 100.0:
+		return "supergéante"
+	if rayon > 8.0 and t < 6000.0:
+		return "géante rouge" if t < 4500.0 else "géante"
+	if t >= 30000.0:
+		return "étoile bleue (O)"
+	if t >= 10500.0:
+		return "étoile bleue-blanche (B)"
+	if t >= 7500.0:
+		return "étoile blanche (A)"
+	if t >= 6000.0:
+		return "étoile jaune-blanche (F)"
+	if t >= 5200.0:
+		return "naine jaune (G)"
+	if t >= 3700.0:
+		return "naine orange (K)"
+	return "naine rouge"
 
 
 func _etoile(r: RandomNumberGenerator, lo: float, hi: float, taille: float, ix: int, iy: int, iz: int,
@@ -731,6 +836,18 @@ func _etoile(r: RandomNumberGenerator, lo: float, hi: float, taille: float, ix: 
 	return e
 
 
+## Reprend les cubes déjà fabriqués par une autre copie de la même galaxie (préparés dans un fil de calcul à part).
+func fusionner_cache(autre) -> int:
+	if autre == null or autre.graine != graine:
+		return 0
+	var n := 0
+	for cle in autre._cache:
+		if not _cache.has(cle):
+			_cache[cle] = autre._cache[cle]
+			n += 1
+	return n
+
+
 ## Les étoiles à moins de rayon (pc) du point c (G), de masse initiale ≥ masse_min, au temps 0.
 func etoiles_autour(c: PackedFloat64Array, rayon: float, masse_min := 0.0) -> Array:
 	var sortie := []
@@ -754,6 +871,14 @@ func etoiles_autour(c: PackedFloat64Array, rayon: float, masse_min := 0.0) -> Ar
 
 ## Retrouve une étoile par son identifiant (« niveau/ix/iy/iz/tranche/rang »), ou {} si elle n'existe pas.
 func etoile_par_id(id: String) -> Dictionary:
+	if id.begins_with("reel/"):
+		if not _reelles_pretes:
+			_charger_reelles()
+		for liste in _reelles.values():
+			for e in liste:
+				if e["id"] == id:
+					return e
+		return {}
 	var m := id.split("/")
 	if m.size() != 6:
 		return {}

@@ -219,6 +219,7 @@ func _draw() -> void:
 	draw_texture_rect(_texture, Rect2(a, b - a), false, Color(1, 1, 1, voile))
 	# les étoiles
 	var e := _echelle()
+	var etiquettes: Array = []   # noms des vraies étoiles : les plus brillantes d'abord, sans se chevaucher
 	for s in etoiles_vues:
 		var et: Dictionary = s["e"]
 		var p: PackedFloat64Array = s["p"]
@@ -228,11 +229,29 @@ func _draw() -> void:
 		var lum := clampf((12.0 - float(et["magnitude_absolue"])) / 14.0, 0.15, 1.0)
 		var col: Color = Galaxie.couleur_temperature(float(et["temperature"]))
 		draw_circle(q, 1.0 + 2.5 * lum, Color(col, 0.35 + 0.65 * lum))
+		var choisie_ici: bool = not choisie.is_empty() and et["id"] == choisie["id"]
+		var proche := sqrt(pow(p[0] - vaisseau[0], 2) + pow(p[1] - vaisseau[1], 2) + pow(p[2] - vaisseau[2], 2)) < 3.5
+		if et.get("reelle", false) and not choisie_ici and (float(et["magnitude_absolue"]) < 3.0 or proche) and demi < 3.0 * VUE_ETOILES:
+			etiquettes.append([float(et["magnitude_absolue"]), q, String(et["nom"]), col])
 		if et["id"] == destination:
 			draw_arc(q, 9.0, 0.0, TAU, 24, Style.VERT, 2.0)
 		if not choisie.is_empty() and et["id"] == choisie["id"]:
 			draw_arc(q, 7.0, 0.0, TAU, 24, Style.SELECTION, 2.0)
 			draw_string(get_theme_default_font(), q + Vector2(10, -8), String(et["nom"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Style.SELECTION)
+	etiquettes.sort_custom(func(a, b): return a[0] < b[0])
+	var places: Array[Rect2] = []
+	var police := get_theme_default_font()
+	for et in etiquettes:
+		var taille := police.get_string_size(et[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+		var r := Rect2(et[1] + Vector2(6, 4 - taille.y * 0.8), taille)
+		var libre := true
+		for autre in places:
+			if autre.intersects(r):
+				libre = false
+				break
+		if libre:
+			places.append(r)
+			draw_string(police, et[1] + Vector2(6, 4), et[2], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(et[3], 0.8))
 	# la maison et le vaisseau
 	var m := g_vers_ecran(maison[0], maison[1])
 	draw_circle(m, 4.0, Color(1.0, 0.95, 0.6))
@@ -333,13 +352,17 @@ func _maj_fiche() -> void:
 	var e := choisie
 	var p: PackedFloat64Array = galaxie.position_etoile(e, t_annees)
 	var d := sqrt(pow(p[0] - vaisseau[0], 2) + pow(p[1] - vaisseau[1], 2) + pow(p[2] - vaisseau[2], 2))
-	var txt := "%s\n%s, %s Soleil, %.0f K\néclat : %s fois le Soleil · %s millions d'années\nà %s du vaisseau" % [
-		e["nom"], e["type"], _nombre(float(e["masse"])), float(e["temperature"]), _nombre(float(e["luminosite"])),
-		str(int(round(float(e["age"]) * 1000.0))), _distance(d)]
+	var age := "âge inconnu" if float(e["age"]) < 0.0 else "%s millions d'années" % str(int(round(float(e["age"]) * 1000.0)))
+	var txt := "%s%s\n%s, %s Soleil, %.0f K\néclat : %s fois le Soleil · %s\nà %s du vaisseau" % [
+		e["nom"], "  (vraie étoile)" if e.get("reelle", false) else "", e["type"], _nombre(float(e["masse"])),
+		float(e["temperature"]), _nombre(float(e["luminosite"])), age, _distance(d)]
 	if e.has("compagnon"):
 		var c: Dictionary = e["compagnon"]
 		txt += "\nÉtoile double : %s de %s Soleil à %s UA" % [c["type"], _nombre(float(c["masse"])), _nombre(float(c["separation_ua"]))]
-	txt += "\npopulation : %s" % Galaxie.NOMS_POPULATIONS[int(e["population"])]
+	if e.get("reelle", false):
+		txt += "\ncatalogue HYG (Hipparcos, Yale, Gliese)"
+	else:
+		txt += "\npopulation : %s · inventée par la graine" % Galaxie.NOMS_POPULATIONS[int(e["population"])]
 	if e["id"] == destination:
 		txt += "\n\n✔ C'est ta destination."
 	fiche.text = txt

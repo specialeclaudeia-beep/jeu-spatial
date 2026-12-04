@@ -52,6 +52,8 @@ var _omega_maison := 0.0
 ## Catalogue d'étoiles (ciel) : les étoiles de nos systèmes, à redessiner selon où l'on est.
 var _yale: Array = []        # {systeme, etoile, indice, donnee (Color d'origine), m0, d0}
 var _compagne_maison := {}
+## Galaxie (étape 4) : le ciel vient de la galaxie (ciel_jeu.gd) : ne plus toucher aux étoiles de Yale.
+var ciel_galaxie := false
 ## Grandes distances : le Soleil, la compagne et la planète bougent (repère B, voir systeme_solaire.gd).
 var solaire = SystemeSolaire.new()
 
@@ -533,7 +535,7 @@ func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float) -> void:
 		lumiere.compagne.nom = e2["nom"]
 		dans_emplacement[str(courant) + ":" + str(i_c)] = true
 	# étoiles du catalogue (ciel) qui appartiennent à nos systèmes
-	if lumiere.noeud_etoiles == null:
+	if lumiere.noeud_etoiles == null or ciel_galaxie:
 		return
 	var mm: MultiMesh = lumiere.noeud_etoiles.multimesh
 	for y in _yale:
@@ -612,6 +614,15 @@ func ajouter_etoile_galaxie(galaxie, e: Dictionary) -> int:
 	var vm: PackedFloat64Array = galaxie.vitesse_maison
 	var dv: PackedFloat64Array = galaxie.g_vers_ciel(PackedFloat64Array([ve[0] - vm[0], ve[1] - vm[1], ve[2] - vm[2]]))
 	var o := PackedFloat64Array([s_b[0] + d[0], s_b[1] + d[1], s_b[2] + d[2]])
+	# une vraie étoile qui est déjà un de nos systèmes (Alpha du Centaure A ou B, Proxima…) : ce système-là
+	for i in systemes.size():
+		var si: Dictionary = systemes[i]
+		if si["maison"] or si.has("galaxie"):
+			continue
+		var oi: PackedFloat64Array = si["o"]
+		if sqrt((oi[0] - o[0]) ** 2 + (oi[1] - o[1]) ** 2 + (oi[2] - o[2]) ** 2) < 0.05 * PARSEC:
+			_systemes_galaxie[id] = i
+			return i
 	var v := PackedFloat64Array([vs_b[0] + dv[0] * 1000.0, vs_b[1] + dv[1] * 1000.0, vs_b[2] + dv[2] * 1000.0])
 	var sys := _systeme(String(e["nom"]), false, o, v)
 	sys["galaxie"] = id

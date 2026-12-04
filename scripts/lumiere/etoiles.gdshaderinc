@@ -6,6 +6,7 @@
 global uniform vec3 oeil_vitesse;           // vitesse de l'œil, en fraction de la vitesse de la lumière
 global uniform vec3 ciel_pole_galaxie;      // pôle nord de la galaxie (repère d'affichage)
 global uniform vec3 ciel_centre_galaxie;    // centre de la galaxie (repère d'affichage)
+global uniform vec4 ciel_galaxie_fond;      // lueur vue d'ici : fond, bande, bulbe (cd/m²), largeur de la bande (rad)
 
 // Table des corps noirs (etoiles.gd) : couleur (luminance 1) et efficacité relative (1 pour le Soleil),
 // de 500 K à 2 millions de K.
@@ -40,9 +41,9 @@ vec4 aberration(vec3 n, vec3 b) {
 float fond_galaxie(vec3 n) {
 	float b = asin(clamp(dot(n, ciel_pole_galaxie), -1.0, 1.0));
 	float vers_centre = acos(clamp(dot(n, ciel_centre_galaxie), -1.0, 1.0));
-	float bande = exp(-pow(b / 0.14, 2.0)) * (0.35 + 0.65 * exp(-pow(vers_centre / 1.3, 2.0)));
+	float bande = exp(-pow(b / ciel_galaxie_fond.w, 2.0)) * (0.35 + 0.65 * exp(-pow(vers_centre / 1.3, 2.0)));
 	float bulbe = exp(-pow(vers_centre / 0.22, 2.0));
-	return 7.0e-5 + 3.6e-4 * bande + 7.0e-4 * bulbe;
+	return ciel_galaxie_fond.x + ciel_galaxie_fond.y * bande + ciel_galaxie_fond.z * bulbe;
 }
 
 // Couleur et luminance d'une surface de température t vue avec le facteur Doppler d :
