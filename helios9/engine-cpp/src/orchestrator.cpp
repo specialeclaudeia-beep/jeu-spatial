@@ -29,6 +29,7 @@ AnalyzeContext analyzeContextFor(const ComputerSpec& spec, bool exactDevices) {
     }
     actx.exactDevices = exactDevices;
     actx.computerName = spec.name;
+    actx.sensors = spec.sensors;
     return actx;
 }
 
@@ -88,6 +89,7 @@ bool Orchestrator::start(int id) {
     cfg.defaultNominalPower = c->spec.defaultNominalPower;
     cfg.devices = c->spec.devices;
     cfg.exactDevices = c->exactDevices();
+    cfg.sensors = c->spec.sensors;
     cfg.localIp = c->ip();
     c->exec = std::make_unique<Executor>(c->parsed.program, cfg);
     c->testLimit = false;

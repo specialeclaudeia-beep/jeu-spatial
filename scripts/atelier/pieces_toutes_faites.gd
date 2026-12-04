@@ -27,6 +27,7 @@ extends RefCounted
 ## aile ouverte, train sorti) : « angle_pose_deg » / « progression_pose ».
 
 const Catalogue = preload("res://scripts/atelier/catalogue.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 
 ## Masse par kilonewton de poussée (moteur ionique) : 200 kN → 900 kg (les moteurs du chasseur pèsent
 ## 400 à 2 000 kg chacun avec leur carénage). Puissance électrique d'un jet ionique à 3 000 m/s :
@@ -123,6 +124,39 @@ const MODELES := {
 		"description": "Ordinateur de bord qui fait tourner des programmes HEL-Lang (écran HELIOS-9 : F7 en vol, ou depuis l'accueil). Il a son adresse sur le réseau du vaisseau (send … to 166.016.8xx), voit tous les propulseurs et parle aux autres ordinateurs. Pas encore relié à l'électricité (en pause) : il marche tout seul.",
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 2.0, "max": 80.0, "pas": 1.0,
 			"defaut": 12.0, "decimales": 0}]},
+	# --- 04/12/2026, étape 10 : les CAPTEURS (scripts/physique/capteurs.gd : ce qu'ils mesurent, leurs noms HEL) ---
+	"accelerometre": {"nom": Capteurs.TYPES["accelerometre"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["accelerometre"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 5.0, "pas": 0.05,
+			"defaut": 0.5, "decimales": 2}]},
+	"gyroscope": {"nom": Capteurs.TYPES["gyroscope"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["gyroscope"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 5.0, "pas": 0.05,
+			"defaut": 0.6, "decimales": 2}]},
+	"altimetre_radar": {"nom": Capteurs.TYPES["altimetre_radar"]["nom"], "attache": "y", "capteur": true,
+		"description": Capteurs.TYPES["altimetre_radar"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 1.0, "max": 15.0, "pas": 0.5,
+			"defaut": 4.0, "decimales": 1}]},
+	"barometre": {"nom": Capteurs.TYPES["barometre"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["barometre"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.05, "max": 2.0, "pas": 0.05,
+			"defaut": 0.3, "decimales": 2}]},
+	"pitot": {"nom": Capteurs.TYPES["pitot"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["pitot"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.3, "max": 5.0, "pas": 0.5,
+			"defaut": 1.2, "decimales": 1}]},
+	"thermometre": {"nom": Capteurs.TYPES["thermometre"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["thermometre"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.02, "max": 1.0, "pas": 0.05,
+			"defaut": 0.1, "decimales": 2}]},
+	"capteur_cabine": {"nom": Capteurs.TYPES["capteur_cabine"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["capteur_cabine"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 2.0, "pas": 0.05,
+			"defaut": 0.4, "decimales": 2}]},
+	"centrale_navigation": {"nom": Capteurs.TYPES["centrale_navigation"]["nom"], "attache": "garde", "capteur": true,
+		"description": Capteurs.TYPES["centrale_navigation"]["description"],
+		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 2.0, "max": 30.0, "pas": 0.5,
+			"defaut": 9.0, "decimales": 1}]},
 	"reservoir": {"nom": "Réservoir", "attache": "garde",
 		"description": "Réservoir d'eau ou d'air pour la vie à bord (pas de carburant : les moteurs n'en ont pas besoin).",
 		"reglages": [{"cle": "volume_l", "nom": "Volume", "unite": "L", "min": 20.0, "max": 5000.0, "pas": 10.0,
@@ -152,6 +186,14 @@ const PROPOSITIONS := [
 	["Équipements", "Réservoir d'air (400 L)", "reservoir", {"contenu": "air"}],
 	["Calculateurs", "Ordinateur HELIOS-9 (12 kg)", "ordinateur", {}],
 	["Calculateurs", "Ordinateur HELIOS-9 compact (4 kg)", "ordinateur", {"masse_kg": 4.0}],
+	["Capteurs", "Accéléromètre 3 axes", "accelerometre", {}],
+	["Capteurs", "Gyroscope 3 axes", "gyroscope", {}],
+	["Capteurs", "Altimètre radar (sous le vaisseau)", "altimetre_radar", {}],
+	["Capteurs", "Baromètre", "barometre", {}],
+	["Capteurs", "Sonde de Pitot (vers l'avant)", "pitot", {}],
+	["Capteurs", "Sonde de température de coque", "thermometre", {}],
+	["Capteurs", "Capteur d'air de la cabine", "capteur_cabine", {}],
+	["Capteurs", "Centrale de navigation", "centrale_navigation", {}],
 	["Pièces mobiles", "Charnière motorisée (0° → 90°)", "charniere", {}],
 	["Pièces mobiles", "Vérin (50 cm)", "verin", {}],
 	["Pièces mobiles", "Aile repliable (2,5 × 1,4 m)", "aile_repliable", {}],
@@ -290,6 +332,12 @@ static func ordinateurs_du_plan(pieces_plan: Array) -> Array:
 	return liste
 
 
+## Capteur : son boîtier suit sa masse (celle du type → ses dimensions de catalogue).
+static func dimensions_capteur(modele: String, masse_kg: float) -> Vector3:
+	var t: Dictionary = Capteurs.TYPES[modele]
+	return (t["dimensions"] as Vector3) * pow(maxf(masse_kg, 0.001) / float(t["masse_kg"]), 1.0 / 3.0)
+
+
 ## Charnière : longueur L → [largeur d'un battant, épaisseur, rayon de l'axe] (m).
 static func dimensions_charniere(l: float) -> Vector3:
 	return Vector3(0.12 + 0.2 * l, 0.02 + 0.01 * l, 0.03 + 0.03 * l)
@@ -343,6 +391,9 @@ static func articulations(modele: String, reglages: Dictionary) -> Array:
 ## a son groupe).
 static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> Array:
 	var r := reglages_complets(modele, reglages)
+	if Capteurs.est_capteur(modele):
+		return [{"id": "capteur", "type": "bloc", "forme": "boite", "dimensions_m": _arr(dimensions_capteur(modele, _f(r, "masse_kg"))),
+			"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "capteur"}]
 	match modele:
 		"moteur_ionique":
 			var p := _f(r, "poussee_kn")
@@ -491,6 +542,9 @@ static func masse(modele: String, reglages: Dictionary) -> float:
 ## Boîte (repère de la pièce) qui contient tout son dessin : sert à la poser contre une surface.
 static func boite(modele: String, reglages: Dictionary) -> AABB:
 	var r := reglages_complets(modele, reglages)
+	if Capteurs.est_capteur(modele):
+		var tc := dimensions_capteur(modele, _f(r, "masse_kg"))
+		return AABB(-tc * 0.5, tc)
 	match modele:
 		"moteur_ionique":
 			var dl := dimensions_ionique(_f(r, "poussee_kn"))
@@ -549,6 +603,12 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 	var r := reglages_complets(modele, reglages)
 	var m := masse(modele, r)
 	var kg := "%s kg" % _nombre(m, 0 if m >= 10.0 else 1)
+	if Capteurs.est_capteur(modele):
+		var unites := PackedStringArray()
+		for c in Capteurs.TYPES[modele]["canaux"]:
+			if not unites.has(String(c["unite"])):
+				unites.append(String(c["unite"]))
+		return "%s · %s" % [", ".join(unites), kg]
 	match modele:
 		"moteur_ionique", "moteur_levage", "propulseur":
 			return "%s kN · %s" % [_nombre(_f(r, "poussee_kn"), 1 if fmod(_f(r, "poussee_kn"), 1.0) != 0.0 else 0), kg]
@@ -587,6 +647,8 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 	var sombre := Color(0.2, 0.205, 0.22)   # (albédo 3 % : métal noirci ; plus sombre n'existe pas, étape 5)
 	var vers_z := Basis(Vector3.RIGHT, PI * 0.5)    # axe Y du cylindre → axe +Z de la pièce
 	var vers_bas := Basis(Vector3.RIGHT, PI)        # axe Y → −Y
+	if Capteurs.est_capteur(modele):
+		return _dessin_capteur(modele, dimensions_capteur(modele, _f(r, "masse_kg")))
 	match modele:
 		"moteur_ionique":
 			var dl := dimensions_ionique(_f(r, "poussee_kn"))
@@ -704,6 +766,29 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 				_forme("cylindre", Vector3(dr.x * 0.51, dr.x * 0.51, 0.05), Transform3D(vers_z, Vector3(0, 0, dr.y * 0.22)), sombre, 0.6, 0.5),
 			]
 	return [_forme("boite", Vector3(0.5, 0.5, 0.5), Transform3D.IDENTITY, Color(0.8, 0.3, 0.8), 0.0, 0.8)]
+
+
+## Capteur : boîtier gris bleu, une pastille cyan sur sa face qui mesure (radar : dessus = face qui émet ; Pitot :
+## un tube vers l'avant), et une flèche jaune vers l'avant (−Z) pour voir ses axes.
+static func _dessin_capteur(modele: String, t: Vector3) -> Array:
+	var corps := Color(0.28, 0.34, 0.42)
+	var cyan := Color(0.2, 0.78, 0.9)
+	var jaune := Color(0.92, 0.72, 0.15)
+	var m := []
+	if modele == "pitot":
+		var d := t.x
+		m.append(_forme("boite", Vector3(d * 1.6, d * 1.6, t.z * 0.25), Transform3D(Basis.IDENTITY, Vector3(0, 0, t.z * 0.375)), corps, 0.6, 0.4))
+		m.append(_forme("cylindre", Vector3(d * 0.25, d * 0.25, t.z * 0.75), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, -t.z * 0.125)), Color(0.75, 0.76, 0.78), 0.9, 0.25))
+		m.append(_forme("boite", Vector3(d * 0.6, d * 0.6, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, 0, -t.z * 0.5)), cyan, 0.0, 0.3))
+		return m
+	m.append(_forme("boite", t, Transform3D.IDENTITY, corps, 0.5, 0.45))
+	var s := minf(t.x, t.z)
+	if modele == "altimetre_radar":
+		m.append(_forme("boite", Vector3(t.x * 0.8, 0.01, t.z * 0.8), Transform3D(Basis.IDENTITY, Vector3(0, t.y * 0.5 + 0.004, 0)), cyan, 0.0, 0.3))
+	else:
+		m.append(_forme("boite", Vector3(s * 0.4, 0.01, s * 0.4), Transform3D(Basis.IDENTITY, Vector3(0, t.y * 0.5 + 0.004, 0)), cyan, 0.0, 0.3))
+	m.append(_forme("boite", Vector3(s * 0.12, t.y * 0.3, t.z * 0.5), Transform3D(Basis.IDENTITY, Vector3(0, t.y * 0.5 + t.y * 0.15, -t.z * 0.2)), jaune, 0.2, 0.5))
+	return m
 
 
 static func _forme(forme: String, taille: Vector3, xf: Transform3D, couleur: Color, metal: float, rugosite: float, role := "") -> Dictionary:

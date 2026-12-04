@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "parser.hpp"
+#include "sensors.hpp"
 
 namespace hel {
 
@@ -37,6 +38,9 @@ struct AnalyzeContext {
     bool hasInstalled = false;
     std::vector<std::string> installed;
     std::string computerName;
+    /** 0.17 (04/12/2026) : les capteurs posés dans l'atelier (nom → valeur au hangar). Ce sont des sondes
+        comme temp ou o2 : « ask radar1 » les lit. */
+    std::unordered_map<std::string, double> sensors;
 };
 
 struct Analysis {
@@ -63,6 +67,8 @@ struct CheckCtx {
     CheckCtx(const AnalyzeContext& c, Analysis& o) : ctx(c), out(o) {}
     void error(int line, std::string msg) { out.errors.push_back({ line, std::move(msg) }); }
     void warn(int line, std::string msg)  { out.warnings.push_back({ line, std::move(msg) }); }
+    /** Une sonde lisible : celles de base (temp, o2, x, y…) ou un capteur donné par le jeu. */
+    bool sensor(const std::string& name) const { return isSensorName(name) || ctx.sensors.count(name) != 0; }
     bool insideLoop() const;
     bool insideCommand() const;
     /** Vérifie une expression : caractères invalides, variables inconnues, parenthèses. */

@@ -326,6 +326,7 @@ const _TRACES := {
 	"crayon": ['<path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M10.9 2.6a1.35 1.35 0 0 1 1.9 1.9L5.6 12.7l-2.6.7.7-2.6L10.9 2.6z"/>', 16],
 	"croix": ['<path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/>', 16],
 	"moteur": ['<path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3 9.5a5 5 0 0 1 5-5h3l2.5 2v3l-2.5 2H8a5 5 0 0 1-5-5z"/><path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" d="M6.5 12.5v2M11 12.5v2M3 8h-1.5M3 11h-1.5"/>', 16],
+	"capteur": ['<path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" d="M2.5 11.5a5.5 5.5 0 0 1 11 0"/><path stroke="C" stroke-width="1.6" stroke-linecap="round" d="M8 11.5l3-4"/><circle cx="8" cy="11.5" r="1.2" fill="C"/>', 16],
 	"vent": ['<path fill="none" stroke="C" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M2 6h7.5a1.8 1.8 0 1 0-1.8-1.8M2 9.3h10.5a1.8 1.8 0 1 1-1.8 1.8M2 12.6h5"/>', 16],
 	"filigrane": ['<path fill="none" stroke="#38D66B" stroke-width="2" opacity=".8" d="M48 6l36.4 21v42L48 90 11.6 69V27L48 6z"/><path fill="none" stroke="#176B3A" stroke-width="1.6" d="M48 22l22.5 13v26L48 74 25.5 61V35L48 22z"/><circle cx="48" cy="48" r="5.5" fill="#38D66B"/>', 96],
 }

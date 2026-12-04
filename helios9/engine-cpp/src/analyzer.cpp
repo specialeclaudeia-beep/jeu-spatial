@@ -35,7 +35,7 @@ void CheckCtx::checkExpr(const std::string& expr, int line) {
         const std::string& v = tok.value;
         if (std::find(keywords.begin(), keywords.end(), v) != keywords.end()) continue;
         if (std::find(constants.begin(), constants.end(), v) != constants.end()) continue;   // valeurs écrites en dur
-        const bool isSensor = isSensorName(v);
+        const bool isSensor = sensor(v);
         const bool isDefined = defined.count(v) != 0 || knownMachineSet.count(v) != 0;
         if (!isDefined && !isSensor && v != "dif")
             warn(line, "Variable « " + v + " » utilisée avant d'être définie");

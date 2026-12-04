@@ -196,7 +196,7 @@ int main() {
 
     /* ═══ 3. ABI C ═══ */
     {
-        CHECK(std::string(hel_engine_version()) == "hel-engine 0.16.0-cpp");
+        CHECK(std::string(hel_engine_version()) == "hel-engine 0.17.0-cpp");
         const int orch = hel_orch_new();
         const int id = hel_orch_create_ex(orch, "start nez bas\ny% power queue haut (y')\n", "ordinateur de bord", "",
                                           0, 0, 42, 2000.0, "nez bas=6000;queue haut=6000", 1);

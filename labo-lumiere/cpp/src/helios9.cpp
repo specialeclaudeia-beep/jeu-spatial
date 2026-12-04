@@ -111,11 +111,12 @@ String Helios9::version() {
 	return String::utf8(hel_engine_version());
 }
 
-Dictionary Helios9::check(const String &source, const PackedStringArray &devices, bool exact, const String &computer_name) {
+Dictionary Helios9::check(const String &source, const PackedStringArray &devices, bool exact, const String &computer_name, const Dictionary &sensors) {
 	hel::AnalyzeContext ctx;
 	ctx.devices = noms(devices);
 	ctx.exactDevices = exact;
 	ctx.computerName = texte(computer_name);
+	ctx.sensors = nombres(sensors);   // 0.17 : capteurs posés dans l'atelier
 	const hel::Analysis a = hel::analyzeSource(texte(source), ctx);
 	Dictionary d;
 	d["ok"] = a.ok();
@@ -141,6 +142,7 @@ int Helios9::create(const String &source, const Dictionary &spec) {
 	s.nominalPower = nombres(spec.get("nominal", Variant()));
 	s.defaultNominalPower = double(spec.get("default_nominal", 2000.0));
 	s.exactDevices = bool(spec.get("exact_devices", false));
+	s.sensors = nombres(spec.get("sensors", Variant()));   // 0.17 : capteurs (nom → valeur au hangar)
 	return orch_->create(texte(source), s);
 }
 
@@ -293,6 +295,7 @@ int Helios9::add_machine(const Dictionary &spec) {
 	m.ip = texte(String(spec.get("ip", "")));
 	m.devices = noms(spec.get("devices", Variant()));
 	m.nominalPower = nombres(spec.get("nominal", Variant()));
+	m.sensors = nombres(spec.get("sensors", Variant()));   // 0.17 : capteurs posés dans l'atelier
 	m.budget = int(spec.get("budget", hel::DEFAULT_BUDGET));
 	m.seed = static_cast<uint64_t>(int64_t(spec.get("seed", 42)));
 	return orch_->addMachine(m);
@@ -329,7 +332,7 @@ Dictionary Helios9::installations() const {
 
 void Helios9::_bind_methods() {
 	ClassDB::bind_static_method("Helios9", D_METHOD("version"), &Helios9::version);
-	ClassDB::bind_static_method("Helios9", D_METHOD("check", "source", "devices", "exact", "computer_name"), &Helios9::check);
+	ClassDB::bind_static_method("Helios9", D_METHOD("check", "source", "devices", "exact", "computer_name", "sensors"), &Helios9::check, DEFVAL(Dictionary()));
 	ClassDB::bind_static_method("Helios9", D_METHOD("commands_json"), &Helios9::commands_json);
 	ClassDB::bind_method(D_METHOD("create", "source", "spec"), &Helios9::create);
 	ClassDB::bind_method(D_METHOD("start", "id"), &Helios9::start);

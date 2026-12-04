@@ -446,7 +446,7 @@ func _bloc_ordinateur() -> Control:
 	var badge := PanelContainer.new()
 	badge.add_theme_stylebox_override("panel", Style.boite(Style.GREEN_SOFT, Style.GREEN_DIM, 999, 8.0, 1.0))
 	tete.add_child(badge)
-	compte_composants = Style.label(str(noms_appareils.size()), 9, Style.GREEN, true)
+	compte_composants = Style.label(str(noms_appareils.size() + _noms_capteurs().size()), 9, Style.GREEN, true)
 	badge.add_child(compte_composants)
 	v.add_child(_espace(6))
 	var defile := ScrollContainer.new()
@@ -459,6 +459,8 @@ func _bloc_ordinateur() -> Control:
 	liste_composants.add_theme_constant_override("separation", 2)
 	defile.add_child(liste_composants)
 	for nom in noms_appareils:
+		liste_composants.add_child(_ligne_composant(nom))
+	for nom in _noms_capteurs():   # étape 10 : les capteurs posés dans l'atelier (ask <nom>)
 		liste_composants.add_child(_ligne_composant(nom))
 	if noms_appareils.is_empty():
 		liste_composants.add_child(Style.label("aucun appareil (la partie C++ n'est pas chargée)", 10, Style.TEXT_FAINT))
@@ -475,7 +477,10 @@ func _ligne_composant(nom: String) -> Control:
 	ligne.add_theme_stylebox_override("pressed", Style.boite(Style.PANEL_3, Style.LINE, 4))
 	ligne.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	var poussee := float(bord.nominales.get(nom, 0.0)) if bord != null else 0.0
+	var capteur := _est_capteur(nom)
 	ligne.tooltip_text = "%s : poussée max %s N (sa puissance nominale)\nClic = écrire ce nom dans le programme" % [nom, _nombre(poussee)]
+	if capteur:
+		ligne.tooltip_text = "%s : capteur posé dans l'atelier (à lire : ask %s)\nClic = écrire ce nom dans le programme" % [nom, nom]
 	ligne.pressed.connect(func(): inserer(nom))
 	ligne.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var h := HBoxContainer.new()
@@ -486,7 +491,7 @@ func _ligne_composant(nom: String) -> Control:
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ligne.add_child(h)
 	var ic := TextureRect.new()
-	ic.texture = Style.icone("moteur" if poussee >= 50000.0 else "vent", Color("#59C98B"), 15)
+	ic.texture = Style.icone("capteur" if capteur else ("moteur" if poussee >= 50000.0 else "vent"), Color("#59C98B"), 15)
 	ic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	ic.custom_minimum_size = Vector2(15, 15)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -801,6 +806,8 @@ func _creer_editeur() -> CodeEdit:
 	e.add_theme_color_override("word_highlighted_color", Color(Style.GREEN, 0.10))
 	coloration = Coloration.new()
 	coloration.preparer(table, noms_appareils)
+	for nom in _noms_capteurs():   # étape 10 : les capteurs ont la couleur des sondes
+		coloration.sondes[nom] = true
 	e.syntax_highlighter = coloration
 	# la gouttière d'Arena : numéros à droite, un trait, puis une petite marque rouge (erreur) ou verte (ligne active)
 	for i in e.get_gutter_count():
@@ -1469,7 +1476,7 @@ func verifier() -> void:
 	_verif_dans = -1.0
 	diagnostics.clear()
 	if actif != "" and bord != null and bord.moteur != null:
-		var r: Dictionary = bord.moteur.check(editeur.text, noms_appareils, true, OrdinateursBord.NOM_MACHINE)
+		var r: Dictionary = bord.moteur.check(editeur.text, noms_appareils, true, OrdinateursBord.NOM_MACHINE, _capteurs_valeurs())
 		for w in r["warnings"]:
 			var l := int(w["line"]) - 1
 			if l >= 0:
@@ -1664,6 +1671,8 @@ func _ecrire_accueil() -> void:
 	else:
 		ecrire("info", "Au hangar : l'ordinateur de bord est hors ligne (le vaisseau ne vole pas). TEST marche ; pour installer (UPLOAD), ouvre cet écran dans le jeu avec F7, ou appuie sur F6 en vol.")
 	ecrire("dim", "%d appareils : les propulseurs du vaisseau, sous leur nom de l'atelier (clic sur un composant = écrire son nom)." % noms_appareils.size())
+	if not _noms_capteurs().is_empty():
+		ecrire("dim", "%d mesures de capteurs posés dans l'atelier, à lire avec ask : %s." % [_noms_capteurs().size(), ", ".join(_noms_capteurs())])
 	# ce que les programmes de l'ordinateur de bord ont écrit en vol
 	var anciennes: Array[Dictionary] = bord.journal_depuis(maxi(0, bord.journal_total - 60))
 	if anciennes.size() > 0:
@@ -1696,7 +1705,7 @@ func lancer_test() -> void:
 	ecrire("cmd", "test %s @ %s · %s (simulation — rien ne sera installé)" % [actif, OrdinateursBord.NOM_MACHINE, OrdinateursBord.IP_MACHINE])
 	ecrire("dim", "─".repeat(58))
 	var t0 := Time.get_ticks_usec()
-	var r: Dictionary = moteur_test.check(source, noms_appareils, true, OrdinateursBord.NOM_MACHINE)
+	var r: Dictionary = moteur_test.check(source, noms_appareils, true, OrdinateursBord.NOM_MACHINE, _capteurs_valeurs())
 	test_analyse_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	ecrire("dim", "Analyse %.1f ms — grammaire, types, sondes et machines." % test_analyse_ms)
 	for w in r["warnings"]:
@@ -1712,7 +1721,8 @@ func lancer_test() -> void:
 		return
 	ecrire("ok", "Analyse statique — OK (grammaire, types, sondes et machines reconnues).")
 	test_id = moteur_test.create(source, {"name": OrdinateursBord.NOM_MACHINE, "ip": OrdinateursBord.IP_MACHINE, "test": true,
-		"test_ticks": TEST_TICKS, "devices": noms_appareils, "nominal": bord.nominales, "exact_devices": true, "seed": 42})
+		"test_ticks": TEST_TICKS, "devices": noms_appareils, "nominal": bord.nominales, "exact_devices": true, "seed": 42,
+		"sensors": _capteurs_valeurs()})   # étape 10 : les capteurs lisent ce qu'ils mesurent en ce moment
 	test_fichier = actif
 	test_temps = 0.0
 	test_ticks = 0
@@ -2074,13 +2084,29 @@ func _maj_composants() -> void:
 		pris[String(bord.pilotes[id])] = float(bord.niveaux.get(id, 0.0))
 	for nom in composants:
 		var e: Label = composants[nom]
-		if pris.has(nom):
+		if _est_capteur(nom):
+			e.text = String.num(float(bord.valeurs_capteurs[nom]), 2).replace(".", ",")   # sa dernière mesure
+			e.add_theme_color_override("font_color", Style.TEXT_DIM)
+		elif pris.has(nom):
 			var w := float(pris[nom]) * float(bord.nominales.get(nom, 0.0))
 			e.text = "PROGRAMME %s N" % _nombre(w)
 			e.add_theme_color_override("font_color", Style.GREEN)
 		else:
 			e.text = "AUTO" if en_vol else _nombre(float(bord.nominales.get(nom, 0.0))) + " N"
 			e.add_theme_color_override("font_color", Style.TEXT_FAINT)
+
+
+## Étape 10 : les noms des capteurs posés dans l'atelier (lus par ask), et si un composant en est un.
+func _noms_capteurs() -> PackedStringArray:
+	return bord.noms_capteurs() if bord != null and bord.has_method("noms_capteurs") else PackedStringArray()
+
+
+func _est_capteur(nom: String) -> bool:
+	return bord != null and "valeurs_capteurs" in bord and (bord.valeurs_capteurs as Dictionary).has(nom)
+
+
+func _capteurs_valeurs() -> Dictionary:
+	return bord.valeurs_capteurs if bord != null and "valeurs_capteurs" in bord else {}
 
 
 func _maj_barre_etat() -> void:

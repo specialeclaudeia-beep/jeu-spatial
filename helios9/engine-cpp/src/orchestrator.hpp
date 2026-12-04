@@ -53,6 +53,7 @@ struct ComputerSpec {
     /* Étape D : vrai = devices + nominalPower forment LA table du jeu (rien d'autre n'existe).
        Le mode réel l'est toujours ; en TEST, l'éditeur le demande pour tester avec les vrais appareils. */
     bool exactDevices = false;
+    std::unordered_map<std::string, double> sensors;        // 0.17 : capteurs du jeu (nom → valeur au hangar)
 };
 
 struct OutputLine { std::string type; std::string text; long long tick = 0; };
@@ -67,6 +68,7 @@ struct MachineSpec {
     std::string ip;                                        // son adresse sur le réseau
     std::vector<std::string> devices;                      // SES appareils (table du jeu)
     std::unordered_map<std::string, double> nominalPower;  // leurs nominales (N)
+    std::unordered_map<std::string, double> sensors;       // 0.17 : SES capteurs (nom → valeur au hangar)
     int budget = DEFAULT_BUDGET;
     uint64_t seed = 42;
 };

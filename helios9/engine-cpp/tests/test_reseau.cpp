@@ -702,7 +702,7 @@ int main() {
     /* ═══════════ 6. L'ABI C de l'étape D ═══════════ */
     {
         const char* v = hel_engine_version();
-        CHECK(std::string(v) == "hel-engine 0.16.0-cpp");
+        CHECK(std::string(v) == "hel-engine 0.17.0-cpp");
         const char* j = hel_engine_check_ex("start engine\n", "engine 2=4000;alarm", 1, "bord");
         CHECK(contains(j, "Appareil « engine » inconnu sur bord — appareils donnés par le jeu : engine 2, alarm"));
         hel_engine_free(j);
@@ -762,6 +762,59 @@ int main() {
         CHECK(hel_orch_add_machine(orch, "X", "", "") == 0 && hel_orch_installed(orch, 1, "m.program") == 0);
     }
 
-    std::printf("\n%d vérifications (appareils du jeu, réseau, confirm, UPLOAD), %d échec(s)\n", g_checks, g_failures);
+    /* 0.17 (04/12/2026) : les capteurs posés dans l'atelier sont des sondes données par le jeu. */
+    {
+        AnalyzeContext c;
+        c.exactDevices = true;
+        c.sensors = { { "radar1", 2.4 }, { "accel1_y", 9.81 } };
+        CHECK(analyzeSource("ask radar1\nif radar1 < 10\n    show radar1\n", c).ok());
+        CHECK(hasError(analyzeSource("ask radar2\n", c), "radar1"));          // inconnu : la liste donne les capteurs
+        CHECK(!analyzeSource("ask radar1\n", AnalyzeContext{}).ok());         // sans le jeu, il n'existe pas
+        Orchestrator o;
+        o.setEventsKept(false);
+        MachineSpec m;
+        m.name = "bord";
+        m.ip = "166.016.900";
+        m.sensors = c.sensors;
+        const int mid = o.addMachine(m);
+        UploadRequest r;
+        r.file = "c.program";
+        r.source = "ask radar1\nshow radar1\nwait (1)\nask radar1\nshow radar1\nshow last_radar1\n";
+        r.owner = mid;
+        const UploadReport rep = o.upload(r);
+        CHECK(rep.ok && rep.computers.size() == 1);
+        const int id = rep.computers.empty() ? 0 : rep.computers[0];
+        o.start(id);   // UPLOAD le lance déjà (start renvoie alors faux)
+        o.tick();
+        Inputs in;
+        in.sensors["radar1"] = 812.5;
+        CHECK(o.updateInputs(0, in));
+        for (int k = 0; k < 4; ++k) o.tick();
+        const Output out = o.takeOutput(id);
+        CHECK(outputHas(out, "radar1 = 2.4"));       // départ : la valeur au hangar
+        CHECK(outputHas(out, "radar1 = 812.5"));     // puis celle du jeu
+        CHECK(outputCount(out, "= 2.4") == 2);       // last_radar1 garde l'ancienne
+        /* TEST avec la table du jeu : la valeur au hangar, jamais une dérive inventée. */
+        ComputerSpec t;
+        t.testMode = true;
+        t.testTicks = 10;
+        t.exactDevices = true;
+        t.sensors = c.sensors;
+        const int tid = o.create("ask accel1_y\nshow accel1_y\n", t);
+        CHECK(o.start(tid));
+        for (int k = 0; k < 3; ++k) o.tick();
+        const Output tout = o.takeOutput(tid);
+        CHECK(outputHas(tout, "accel1_y = 9.81"));
+        CHECK(outputHas(tout, "(au hangar)"));
+        /* une sonde de base n'est jamais remplacée par un capteur du même nom */
+        ComputerSpec t2 = t;
+        t2.sensors = { { "temp", 1.0 } };
+        const int tid2 = o.create("ask temp\nshow temp\n", t2);
+        CHECK(o.start(tid2));
+        for (int k = 0; k < 3; ++k) o.tick();
+        CHECK(outputHas(o.takeOutput(tid2), "(simulée)"));
+    }
+
+    std::printf("\n%d vérifications (appareils du jeu, réseau, confirm, UPLOAD, capteurs), %d échec(s)\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

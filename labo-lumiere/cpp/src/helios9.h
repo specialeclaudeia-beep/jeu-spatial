@@ -42,7 +42,7 @@ public:
 	static String version();
 	// Vérifie un programme sans le lancer : {"ok", "errors": [{"line", "message"}], "warnings": [...]}.
 	// devices = la table des appareils du jeu ; exact = rien d'autre n'existe (mode réel).
-	static Dictionary check(const String &source, const PackedStringArray &devices, bool exact, const String &computer_name);
+	static Dictionary check(const String &source, const PackedStringArray &devices, bool exact, const String &computer_name, const Dictionary &sensors = Dictionary());
 	// LA table des commandes (forme, aide, mots colorés), pour l'éditeur (étape F) : texte JSON.
 	static String commands_json();
 

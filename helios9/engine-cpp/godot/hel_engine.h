@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Version du moteur, ex. "hel-engine 0.16.0-cpp". Chaîne statique — ne pas libérer. */
+/* Version du moteur, ex. "hel-engine 0.17.0-cpp". Chaîne statique — ne pas libérer. */
 const char* hel_engine_version(void);
 
 /* Vérifie puis (si aucune erreur) simule un programme. Retourne un JSON :

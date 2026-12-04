@@ -168,6 +168,19 @@ static std::string sensorList() {
     return out;
 }
 
+/* 0.17 : la liste, avec les capteurs posés dans l'atelier (triés, pour un message stable). */
+static const std::string& sensorKey(const std::string& k) { return k; }
+template <class V> static const std::string& sensorKey(const std::pair<const std::string, V>& kv) { return kv.first; }
+template <class Map>
+static std::string sensorList(const Map& game) {
+    std::vector<std::string> names;
+    for (const auto& kv : game) names.push_back(sensorKey(kv));
+    std::sort(names.begin(), names.end());
+    std::string out = sensorList();
+    for (const auto& n : names) out += ", " + n;
+    return out;
+}
+
 static bool isIpLike(const std::string& s) {
     static const std::regex ip(R"(^[\d]+(\.[\d]+){0,2}$)");
     return s == "computer" || std::regex_match(s, ip);
@@ -341,12 +354,12 @@ static bool isCommandWord(const std::string& w) {
 }
 
 static void checkAsk(const Stmt& s, CheckCtx& c) {
-    if (isSensorName(s.name)) { c.defined.insert(s.name); c.defined.insert("last_" + s.name); return; }
+    if (c.sensor(s.name)) { c.defined.insert(s.name); c.defined.insert("last_" + s.name); return; }
     /* « ask start » (exemple Notion § 6) : Gwenaël ne l'a pas défini → erreur claire, rien d'inventé */
     if (isCommandWord(s.name))
-        c.error(s.line, "« ask " + s.name + " » n'est pas défini : « " + s.name + " » est un mot du langage, pas un composant à lire — composants lisibles : " + sensorList());
+        c.error(s.line, "« ask " + s.name + " » n'est pas défini : « " + s.name + " » est un mot du langage, pas un composant à lire — composants lisibles : " + sensorList(c.ctx.sensors));
     else
-        c.error(s.line, "Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList());
+        c.error(s.line, "Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList(c.ctx.sensors));
 }
 
 static void checkAssign(const Stmt& s, CheckCtx& c) {
@@ -559,12 +572,14 @@ static void execSup(const Stmt& s, RuntimeState& st) {
 }
 
 static void execAsk(const Stmt& s, RuntimeState& st) {
-    if (!isSensorName(s.name)) {   // la vérification l'a déjà refusé ; jamais de valeur inventée
-        st.fail("Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList(), s.line);
+    const bool game = st.gameSensors.count(s.name) != 0;   // 0.17 : capteur posé dans l'atelier
+    if (!isSensorName(s.name) && !game) {   // la vérification l'a déjà refusé ; jamais de valeur inventée
+        st.fail("Composant « " + s.name + " » inconnu — composants lisibles : " + sensorList(st.gameSensors), s.line);
         return;
     }
     double value = 0.0;
-    if (st.testMode) value = readSensor(st.sensors, s.name, st.seed);   // TEST : sonde simulée (dérive)
+    if (st.testMode && !game) value = readSensor(st.sensors, s.name, st.seed);   // TEST : sonde simulée (dérive)
+    else if (st.testMode) value = round2(st.sensors.values[s.name]);   // TEST : la valeur au hangar, donnée par le jeu
     else {
         /* En vrai : la valeur donnée par le jeu (update_inputs), sans rien inventer. */
         auto it = st.sensors.values.find(s.name);
@@ -580,8 +595,8 @@ static void execAsk(const Stmt& s, RuntimeState& st) {
     st.vars[s.name] = Value{ value };
     ++st.effectCount;
     /* En TEST, une sonde est simulée : l'écran le dit (étape D). Le joystick (x, y) vient toujours de l'hôte. */
-    const bool simulated = st.testMode && s.name != "x" && s.name != "y";
-    st.emit("dim", "[sonde] " + s.name + " ← " + formatSensor(s.name, value) + (simulated ? " (simulée)" : ""));
+    const bool simulated = st.testMode && !game && s.name != "x" && s.name != "y";
+    st.emit("dim", "[sonde] " + s.name + " ← " + formatSensor(s.name, value) + (simulated ? " (simulée)" : (st.testMode && game ? " (au hangar)" : "")));
     if (st.wantsEvents()) st.evt(EngineEvent{ "ask", s.line, "", 0, { { "name", s.name }, { "value", valueToText(Value{ value }) } } });
 }
 
@@ -826,7 +841,7 @@ const std::vector<CommandDef>& commandTable() {
         "stop repeat", false, checkInLoop, nullptr },
     CD{ "ask", Kind::Ask, R"(^ask\s+(.+)$)", false, false, fillAskName,
         R"(^ask\b)", "Syntaxe : ask <composant>",
-        F::Donnee, "ask", "ask <composant>", "Lit un composant (temp, pressure, fuel, hull, o2, motion, voltage, x, y) ; garde aussi l'ancienne valeur dans last_<nom>.",
+        F::Donnee, "ask", "ask <composant>", "Lit un composant (temp, pressure, fuel, hull, o2, motion, voltage, x, y, et les capteurs posés dans l'atelier : radar1, accel1_x…) ; garde aussi l'ancienne valeur dans last_<nom>.",
         "ask temp", false, checkAsk, execAsk },
     CD{ "start", Kind::Start, R"(^start\s+(.+)$)", false, false, fillMachine, nullptr, nullptr,
         F::Appareil, "start", "start <appareil>", "Démarre (allume) un appareil. Le nom peut avoir plusieurs mots : start engine 2.",

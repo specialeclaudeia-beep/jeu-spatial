@@ -128,6 +128,9 @@ struct RuntimeState {
     bool exactDevices = false;
     std::unordered_set<std::string> deviceNames;
     std::unordered_set<std::string> keysDown;   // touches tenues (mode réel, « while "c" pressed »)
+    /* 0.17 : capteurs posés dans l'atelier (sondes données par le jeu). Valeur dans sensors.values :
+       au départ celle du hangar, puis celle que le jeu donne (update_inputs). En TEST : celle du hangar. */
+    std::unordered_set<std::string> gameSensors;
 
     /* Erreur d'exécution en cours (pas d'exceptions C++) : rangée par fail(), lue par le moteur. */
     std::optional<RuntimeError> err;

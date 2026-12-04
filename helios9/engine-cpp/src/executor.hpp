@@ -49,6 +49,7 @@ struct ExecConfig {
        nominalPower) existent ; sinon, la liste de démonstration d'Arena (TEST sans jeu). */
     std::vector<std::string> devices;
     bool exactDevices = false;
+    std::unordered_map<std::string, double> sensors;   // 0.17 : capteurs du jeu (nom → valeur de départ)
     std::vector<Message> inbox;    // messages déjà arrivés
     double joystickX = 0.0, joystickY = 0.0;
 };
