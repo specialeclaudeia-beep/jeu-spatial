@@ -386,6 +386,12 @@ ou couper la poussée, le désactive.
   Soleil ; les métaux reflètent leur entourage et la lumière rebondit dans le cockpit.
   Vaisseau v25 : écrans, voyants, lueurs et jets des moteurs passent aussi par la lumière (vraie
   luminance en cd/m², vue par l'œil). En vue extérieure, pas de visière (la caméra n'est pas dans le casque).
+  Lumière allégée selon la caméra (04/12/2026) : en vue cockpit, seulement les effets de l'œil (halo,
+  couronne, image fantôme, vision de nuit) et les reflets qui arrivent dans les yeux (verrière, visière,
+  cockpit) ; la coque vue par le pilote ne calcule plus les reflets de son entourage (le Soleil qui brille
+  dessus reste). En vue extérieure, c'est une caméra : ni effets de l'œil ni visière, seulement les reflets
+  sur la coque (plus de sonde du cockpit). `--mesure` compare avec l'ancien calcul (2 dernières phases) ;
+  `lumiere.alleger = false` dans `lumiere_jeu.gd` remet tout partout.
 - **Gravité d'Einstein** (programme Einstein, étape B) : la gravité n'est plus une force mais la courbure de
   l'espace-temps (solution exacte de Schwarzschild pour chaque astre). Le vaisseau suit le chemin le plus droit
   de cet espace courbé : à petite vitesse et loin des trous noirs c'est Newton, près d'un astre dense les

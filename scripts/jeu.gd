@@ -269,10 +269,12 @@ func _mesurer(delta: float) -> void:
 
 const PHASES_MESURE := ["vue cockpit", "vue extérieure", "vue extérieure sans ombres",
 	"vue extérieure, image à 70 %", "vue extérieure, carte d'ombre 4096 (ancien réglage)",
-	"vue extérieure, carte d'ombre 1024", "vue cockpit, image à 70 %"]
-# [cockpit, ombres, échelle de l'image, taille de la carte d'ombre] pour chaque phase
-const REGLAGES_MESURE := [[true, true, 1.0, 2048], [false, true, 1.0, 2048], [false, false, 1.0, 2048],
-	[false, true, 0.7, 2048], [false, true, 1.0, 4096], [false, true, 1.0, 1024], [true, true, 0.7, 2048]]
+	"vue extérieure, carte d'ombre 1024", "vue cockpit, image à 70 %",
+	"vue cockpit SANS allègement de la lumière (ancien calcul)", "vue extérieure SANS allègement de la lumière (ancien calcul)"]
+# [cockpit, ombres, échelle de l'image, taille de la carte d'ombre, lumière allégée selon la caméra] pour chaque phase
+const REGLAGES_MESURE := [[true, true, 1.0, 2048, true], [false, true, 1.0, 2048, true], [false, false, 1.0, 2048, true],
+	[false, true, 0.7, 2048, true], [false, true, 1.0, 4096, true], [false, true, 1.0, 1024, true], [true, true, 0.7, 2048, true],
+	[true, true, 1.0, 2048, false], [false, true, 1.0, 2048, false]]
 
 
 func _phase_mesure(phase: int) -> void:
@@ -281,6 +283,8 @@ func _phase_mesure(phase: int) -> void:
 	_appliquer_vue()
 	if avec_lumiere and lumiere.lumiere_soleil:
 		lumiere.lumiere_soleil.shadow_enabled = r[1]
+	if avec_lumiere:
+		lumiere.alleger = r[4]
 	get_viewport().scaling_3d_scale = r[2]
 	RenderingServer.directional_shadow_atlas_set_size(r[3], true)
 
