@@ -27,6 +27,8 @@ const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
 const Partie = preload("res://scripts/partie.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
+const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
 
 # =====================================================================
 # CONSTANTES
@@ -87,6 +89,11 @@ var stabilisateur := false
 var reperes = Reperes.new()          # Einstein A3 : un repère par système d'étoile
 var trou_de_ver = TrouVer.new(reperes)   # Einstein C : le trou de ver fixe (touche W)
 var toile = null                     # Einstein B : la « toile de l'espace » (touche Y)
+## La galaxie (fil « Créer la galaxie du jeu ») : Voie lactée ou galaxie inventée (graine choisie à l'accueil).
+var galaxie = Galaxie.creer(Partie.graine_du_vol())
+var carte_galaxie: Control = null    # la carte de la galaxie (F9), quand elle est ouverte
+var destination_galaxie := ""        # identifiant de l'étoile choisie sur la carte
+var systeme_destination := -1        # … devenue un vrai système (repère, gravité, lumière) : son indice
 ## Einstein B : distance (centre du trou noir) du saut d'essai vers Gaia BH1 : 50 000 km, une orbite
 ## d'une minute. L'ombre y fait 0,08° (5 pixels) et les étoiles derrière lui bougent de façon visible.
 const DISTANCE_TROU_NOIR := 5.0e7
@@ -796,6 +803,7 @@ func _ecrire_aide() -> void:
 		+ "Dans le cockpit, on peut aussi cliquer sur les boutons et les interrupteurs\n"
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
 		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord   %s : écran de programmation HELIOS-9   %s : commandes normales / du code (la manette va aux programmes)\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
+		+ "%s : carte de la galaxie (%s)\n" % [c.resume("carte_galaxie"), galaxie.nom]
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
@@ -840,6 +848,10 @@ func _lire_boutons() -> void:
 		return
 	if _appui("helios9_ecran") and helios != null:
 		ouvrir_ecran_helios()
+		clics.clear()
+		return
+	if _appui("carte_galaxie"):
+		ouvrir_carte_galaxie()
 		clics.clear()
 		return
 	if _appui("temps_x1"): acc_temps = ACCELERATIONS_TEMPS[0]
@@ -1022,7 +1034,70 @@ func _fermer_ecran_touches() -> void:
 
 ## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le clavier lui appartient.
 func _ecran_ouvert() -> bool:
-	return ecran_touches != null or ecran_helios != null
+	return ecran_touches != null or ecran_helios != null or carte_galaxie != null
+
+
+## La galaxie : où est le vaisseau dans la galaxie (repère G, parsecs), et depuis combien d'années on vole.
+func annees_de_vol() -> float:
+	return reperes.heure_maison(vaisseau) / Galaxie.AN
+
+
+func position_galaxie() -> PackedFloat64Array:
+	var ev: Array = reperes.evenement_maison(vaisseau)
+	var b: PackedFloat64Array = reperes.solaire.vers_b(float(ev[0]), ev[1])
+	var s0: PackedFloat64Array = reperes.solaire.soleil(0.0)
+	var d: PackedFloat64Array = galaxie.ciel_vers_g(PackedFloat64Array([b[0] - s0[0], b[1] - s0[1], b[2] - s0[2]]))
+	var m: PackedFloat64Array = galaxie.position_maison(annees_de_vol())
+	return PackedFloat64Array([m[0] + d[0] / Galaxie.PARSEC, m[1] + d[1] / Galaxie.PARSEC, m[2] + d[2] / Galaxie.PARSEC])
+
+
+## La carte de la galaxie (F9), par-dessus le vol (qui continue) ; l'image 3D n'est plus calculée derrière.
+func ouvrir_carte_galaxie() -> void:
+	if carte_galaxie != null:
+		return
+	var c = CarteGalaxie.new()
+	c.galaxie = galaxie
+	c.destination = destination_galaxie
+	c.placer(position_galaxie(), galaxie.position_maison(annees_de_vol()), annees_de_vol())
+	c.ferme.connect(fermer_carte_galaxie)
+	c.destination_choisie.connect(choisir_destination)
+	c.saut_demande.connect(func(id):
+		fermer_carte_galaxie()
+		sauter_vers_etoile(id))
+	carte_galaxie = c
+	couche_hud.add_child(c)
+	get_viewport().disable_3d = true
+
+
+## L'étoile choisie sur la carte devient un vrai système : en y volant (des années, même à la vitesse de la
+## lumière), le vaisseau passe dans son repère à mi-chemin, comme pour Alpha du Centaure.
+func choisir_destination(id: String) -> void:
+	var e: Dictionary = galaxie.etoile_par_id(id)
+	if e.is_empty():
+		return
+	destination_galaxie = id
+	systeme_destination = reperes.ajouter_etoile_galaxie(galaxie, e)
+
+
+## Saut d'essai (comme M pour le trou noir) : en orbite autour de l'étoile, sans attendre le voyage.
+func sauter_vers_etoile(id: String) -> void:
+	choisir_destination(id)
+	if systeme_destination < 0:
+		return
+	ordinateur.activer(PiloteAuto.AUCUN, vaisseau)
+	gaz = 0.0
+	acc_temps = 1
+	reperes.aller_systeme(vaisseau, systeme_destination)
+
+
+func fermer_carte_galaxie() -> void:
+	if carte_galaxie == null:
+		return
+	carte_galaxie.queue_free()
+	carte_galaxie = null
+	get_viewport().disable_3d = false
+	image_fermeture = Engine.get_process_frames()
+	_ecrire_aide()
 
 
 ## Le vol est figé : seulement l'écran des commandes (F2). L'écran HELIOS-9 (F7) ne fige plus le vol (Gwenaël,
@@ -1856,6 +1931,11 @@ func _ligne_repere() -> String:
 	var txt := "REPÈRE        système %s   %s à %s" % [reperes.nom_courant(), e[0], _distance_etoile(float(e[1]) - float(e[2]))]
 	if not reperes.a_la_maison():
 		txt += "   heure de la maison %s   (vitesse vue du Soleil %s)" % [_duree(t_m), _vitesse_txt(_norme(reperes.vitesse_maison(vaisseau)))]
+	if systeme_destination >= 0 and systeme_destination != reperes.courant:
+		var c: PackedFloat64Array = reperes.centre_maison(systeme_destination, t_m)
+		var x: PackedFloat64Array = reperes.evenement_maison(vaisseau)[1]
+		var d := sqrt((c[0] - x[0]) ** 2 + (c[1] - x[1]) ** 2 + (c[2] - x[2]) ** 2)
+		txt += "\nDESTINATION   %s à %s (carte : %s)" % [reperes.systemes[systeme_destination]["nom"], _distance_etoile(d), commandes.resume("carte_galaxie")]
 	return txt
 
 

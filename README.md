@@ -604,6 +604,12 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
 - Graine 0 = la Voie lactée : le Soleil à sa vraie place, les vraies étoiles visibles (catalogue de Yale) et nos
   systèmes réels gardés ; pas d'étoile inventée visible à l'œil nu depuis la maison ni à moins de 4,3 al.
 - Autre graine = une autre galaxie inventée (taille, masse, bras, place de la maison).
+- Accueil : bouton GALAXIE (Voie lactée, graine, ou au hasard à chaque partie ; gardé dans partie.cfg).
+- En vol, F9 : la carte de la galaxie (`scripts/galaxie/carte_galaxie.gd`), de la galaxie entière jusqu'à
+  quelques années-lumière (molette, glisser, clic sur une étoile). « Choisir comme destination » : l'étoile
+  devient un vrai système (`reperes.ajouter_etoile_galaxie` : repère, gravité, lumière ; ligne DESTINATION au
+  tableau) ; « Saut d'essai » : en orbite autour d'elle tout de suite (comme M pour le trou noir).
+- Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 
 ## Organisation

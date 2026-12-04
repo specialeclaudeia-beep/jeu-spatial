@@ -23,6 +23,13 @@ const DEPART_ORBITE := "orbite"   # en orbite à 250 km (ancien départ, et mode
 
 const CLE := "partie"
 
+## La galaxie (fil « Créer la galaxie du jeu ») : la Voie lactée, une graine choisie, ou une graine au hasard à
+## chaque partie (« non déterministe »). Le choix est gardé dans partie.cfg.
+const GALAXIE_VOIE_LACTEE := "voie_lactee"
+const GALAXIE_GRAINE := "graine"
+const GALAXIE_HASARD := "hasard"
+const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+
 
 static func _etat() -> Dictionary:
 	if not Engine.has_meta(CLE):
@@ -65,6 +72,7 @@ static func choisir_depart(lieu: String) -> void:
 
 static func lancer_jeu(arbre: SceneTree, lieu := DEPART_HANGAR) -> void:
 	choisir_depart(lieu)
+	nouveau_vol()
 	arbre.change_scene_to_file(SCENE_JEU)
 
 
@@ -98,3 +106,53 @@ static func plans_disponibles() -> Array:
 			if j is Dictionary and String(j.get("format", "")) == "plan-vaisseau":
 				liste.append({"chemin": chemin, "nom": String(j.get("nom", nom)), "description": String(j.get("description", ""))})
 	return liste
+
+
+# =====================================================================
+# LA GALAXIE
+# =====================================================================
+static func _galaxie_lue() -> Dictionary:
+	var e := _etat()
+	if not e.has("galaxie_mode"):
+		var f := ConfigFile.new()
+		f.load(FICHIER)
+		e["galaxie_mode"] = String(f.get_value("galaxie", "mode", GALAXIE_VOIE_LACTEE))
+		e["galaxie_graine"] = int(f.get_value("galaxie", "graine", 1))
+		e["graine_vol"] = -1
+	return e
+
+
+## [mode, graine choisie] (la graine ne sert qu'au mode GALAXIE_GRAINE).
+static func galaxie_choisie() -> Array:
+	var e := _galaxie_lue()
+	return [String(e["galaxie_mode"]), int(e["galaxie_graine"])]
+
+
+static func choisir_galaxie(mode: String, graine := 1) -> void:
+	var e := _galaxie_lue()
+	e["galaxie_mode"] = mode
+	e["galaxie_graine"] = maxi(graine, 1)
+	e["graine_vol"] = -1
+	var f := ConfigFile.new()
+	f.load(FICHIER)
+	f.set_value("galaxie", "mode", mode)
+	f.set_value("galaxie", "graine", maxi(graine, 1))
+	f.save(FICHIER)
+
+
+## La graine du vol en cours (0 = Voie lactée). Au hasard : tirée une fois au lancement du vol (nouveau_vol).
+static func graine_du_vol() -> int:
+	var e := _galaxie_lue()
+	match String(e["galaxie_mode"]):
+		GALAXIE_GRAINE:
+			return int(e["galaxie_graine"])
+		GALAXIE_HASARD:
+			if int(e["graine_vol"]) < 0:
+				e["graine_vol"] = Galaxie.graine_au_hasard()
+			return int(e["graine_vol"])
+	return Galaxie.VOIE_LACTEE
+
+
+## Un nouveau vol commence : en mode « au hasard », une nouvelle galaxie.
+static func nouveau_vol() -> void:
+	_galaxie_lue()["graine_vol"] = -1

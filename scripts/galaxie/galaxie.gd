@@ -645,7 +645,7 @@ func _cube(niveau: int, ix: int, iy: int, iz: int, masse_min: float, sortie: Arr
 			e["id"] = "%s/%d/%d" % [cle, b, k]
 			if _gardee(e):
 				liste.append(e)
-	if _cache.size() > 3000:
+	if _cache.size() > 20000:
 		_cache.clear()
 	_cache[cle] = [masse_min, liste]
 	for e in liste:
@@ -820,8 +820,14 @@ func vitesse_au_temps(p: PackedFloat64Array, v: PackedFloat64Array, t: float) ->
 	return PackedFloat64Array([(b[0] - a[0]) * k, (b[1] - a[1]) * k, (b[2] - a[2]) * k])
 
 
-## Position d'une étoile fabriquée (dictionnaire) au temps t (années).
+## Position d'une étoile fabriquée (dictionnaire) au temps t (années). Sur moins de 100 000 ans (0,05 % d'un tour),
+## la ligne droite suffit (écart < 1e-6 pc près du Soleil) et coûte bien moins cher.
 func position_etoile(e: Dictionary, t: float) -> PackedFloat64Array:
+	if absf(t) < 1.0e5:
+		var p: PackedFloat64Array = e["p"]
+		var v: PackedFloat64Array = e["v"]
+		var k := t * KMS_PC_PAR_AN
+		return PackedFloat64Array([p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k])
 	return position_au_temps(e["p"], e["v"], t)
 
 
@@ -853,6 +859,56 @@ func _nom_etoile(r: RandomNumberGenerator) -> String:
 
 func _nom_galaxie(r: RandomNumberGenerator) -> String:
 	return "Galaxie %s (graine %d)" % [_nom(r), graine]
+
+
+# =====================================================================
+# IMAGE DE LA GALAXIE VUE DE DESSUS (carte)
+# =====================================================================
+## Éclat de surface (étoiles par pc², toute la hauteur) au point (x, y) du plan, et part des étoiles jeunes (bras).
+func surface(x: float, y: float) -> Vector2:
+	var p := PackedFloat64Array([x, y, 0.0])
+	var rr := sqrt(x * x + y * y)
+	var bras_f := _bras(p)
+	var disque := (n0_mince * exp(-rr / rd_mince) * bras_f * 2.0 * hz_mince + n0_epais * exp(-rr / rd_epais) * 2.0 * hz_epais) * _coupure(rr)
+	# bulbe de Hernquist projeté (intégrale le long de la hauteur, quelques points)
+	var bulbe := 0.0
+	var z := 0.0
+	var dz := maxf(a_bulbe * 0.05, 5.0)
+	for i in 10:
+		var r := maxf(sqrt(rr * rr + z * z), 2.0)
+		bulbe += 2.0 * n_bulbe * a_bulbe / (2.0 * PI * r * pow(r + a_bulbe, 3.0)) * dz
+		z += dz
+		dz *= 1.8
+	return Vector2(disque + bulbe, maxf(bras_f - 1.0, 0.0) / maxf(amplitude_bras, 0.01) * disque / maxf(disque + bulbe, 1e-30))
+
+
+## Image (couleurs) de la galaxie vue du pôle nord, de côté `demi` pc autour du centre, taille × taille pixels.
+## X de l'image = X de G, Y de l'image = −Y de G (le nord en face de nous).
+func image_dessus(taille: int, demi: float) -> Image:
+	var img := Image.create(taille, taille, false, Image.FORMAT_RGB8)
+	var ref := surface(maison[0], maison[1]).x
+	for j in taille:
+		var y := demi - (j + 0.5) / taille * 2.0 * demi
+		for i in taille:
+			var x := -demi + (i + 0.5) / taille * 2.0 * demi
+			var s := surface(x, y)
+			# éclat en échelle logarithmique (comme l'œil) : la maison à mi-hauteur
+			var e := clampf(0.5 + 0.16 * log(maxf(s.x, 1e-30) / ref), 0.0, 1.0)
+			var chaud := Color(1.0, 0.82, 0.55)
+			var bleu := Color(0.62, 0.78, 1.0)
+			var c := chaud.lerp(bleu, clampf(0.35 + 0.65 * s.y, 0.0, 1.0) if s.x > 0.0 else 0.0)
+			img.set_pixel(i, j, Color(c.r * e, c.g * e, c.b * e))
+	return img
+
+
+## Couleur (approchée, rapide) d'une étoile de température t pour la carte.
+static func couleur_temperature(t: float) -> Color:
+	if t <= 0.0:
+		return Color(0.3, 0.3, 0.3)
+	var k := clampf((log(t) - log(2500.0)) / (log(30000.0) - log(2500.0)), 0.0, 1.0)
+	if k < 0.45:
+		return Color(1.0, 0.55, 0.3).lerp(Color(1.0, 0.93, 0.8), k / 0.45)
+	return Color(1.0, 0.93, 0.8).lerp(Color(0.6, 0.72, 1.0), (k - 0.45) / 0.55)
 
 
 # =====================================================================
