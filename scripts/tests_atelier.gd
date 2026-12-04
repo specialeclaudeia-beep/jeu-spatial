@@ -1199,7 +1199,7 @@ func _tests_ecran_etape3() -> void:
 	at.valider_pose()
 	await _attendre_atelier()
 	var ajouts: Array = at.edition.ajouts()
-	var ok: bool = pose_ok and fantome_vert and ajouts.size() == 2 and at.plan.pieces.size() == n_pieces + 4 and at.pose.is_empty() \
+	var ok: bool = pose_ok and fantome_vert and ajouts.size() == 2 and at.plan.pieces.size() == n_pieces + 4 + 16 and at.pose.is_empty() \
 		and at.analyse.masse_totale > masse0 and at.nb_flottantes == 0 and at.maillages.has(String(ajouts[0]["id"])) \
 		and String(at.selection.get("id", "")) == String(ajouts[0]["id"]) and at.fiche.visible
 	_resultat(ok, "Écran : poser une pièce à la souris (avec sa jumelle)", "posée sur %s (aile repliée), jumelle sur %s ; %d pièces posées, masse %.1f → %.1f kg ; rien ne flotte : %s ; fiche « %s »" % [
@@ -2913,6 +2913,17 @@ func _tests_nouveau_vaisseau() -> void:
 	ok = rp["erreur"] == "" and pa.valide() and pa.pieces_de_type("contact_coque").size() == 8 and sol2[0] > sol[0] + 0.9 and sol2[1] < 0.05
 	_resultat(ok, "Nouveau vaisseau : posé sur son armature", "%d points qui touchent le sol ; centre de gravité à %s m du sol (sans armature : %s m)" % [
 		pa.pieces_de_type("contact_coque").size(), snappedf(sol2[0], 0.001), snappedf(sol[0], 0.001)])
+	# 4 bis. une boîte posée sous le cockpit (1 m de haut, son dessus contre le fond) : le vaisseau est posé
+	#    sur ses coins ; une charnière (pièce mobile) n'a pas de coins qui touchent
+	var ed2 = Edition.new(p.donnees, chemin)
+	var ids_b: Array = ed2.ajouter("boite", {"hauteur_m": 1.0}, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.95, -0.2)))
+	var pb = ed2.plan()
+	var sol3: Array = _pose_puis(pb, 3.0)
+	var coins_charniere: int = Pieces.appuis("charniere", {}).size()
+	ok = ids_b.size() == 1 and pb.valide() and pb.pieces_de_type("contact_coque").size() == 12 and sol3[0] > sol[0] + 0.5 and sol3[1] < 0.05 \
+		and coins_charniere == 0
+	_resultat(ok, "Pièces posées : leurs coins touchent le sol", "%d points qui touchent ; posé sur la boîte : centre de gravité à %s m du sol (sans : %s m), vitesse %s m/s ; charnière : %d coins" % [
+		pb.pieces_de_type("contact_coque").size(), snappedf(sol3[0], 0.001), snappedf(sol[0], 0.001), snappedf(sol3[1], 0.0001), coins_charniere])
 	# 5. le contrôle avant le vol le laisse partir (avertissements seulement : pas de moteur, pas de train)
 	var c = ControleVol.new(p)
 	_resultat(not c.bloque(), "Nouveau vaisseau : Jouer est possible", "bloque : %s, avertit : %s" % [c.bloque(), c.avertit()])
