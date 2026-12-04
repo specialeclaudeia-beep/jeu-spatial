@@ -6,10 +6,15 @@ extends Node
 ## urgences restent aux touches. Il ne fait rien de magique : il appuie sur les mêmes
 ## commandes que le pilote (pilote auto, train, ailes, vol vertical, stabilisateur).
 ##
+## Il connaît aussi HEL-Lang, le langage des ordinateurs du vaisseau (droide_hel.gd, tiré de la table
+## du moteur C++) : il explique une commande, écrit un petit programme (vérifié par le vrai moteur avant
+## d'être montré) et l'installe sur l'ordinateur de bord quand le pilote le lui demande.
+##
 ## Entrée : parler au droïde (Entrée pour envoyer, Échap pour annuler).
 ## Sans l'extension ou sans le fichier du modèle, le jeu marche normalement : le droïde le dit.
 
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
+const DroideHel = preload("res://scripts/droide_hel.gd")
 const MODELE := "res://ia/Qwen_Qwen3-0.6B-Q4_K_M.gguf"
 const THREADS := 2              # cœurs de calcul laissés à l'IA (le PC en a 4 : on en garde pour le jeu)
 const DUREE_BULLE := 10.0       # s d'affichage de la réponse
@@ -18,6 +23,9 @@ const CONSIGNE := "Tu es R-7, le droïde du vaisseau spatial. Le pilote te parle
 	+ "puis réponds en une phrase courte en français, avec les chiffres donnés par la fonction. " \
 	+ "Si aucune fonction ne convient, dis-le simplement."
 ## Choix fixes de la fonction « question » (le modèle ne peut pas en inventer d'autres).
+## Astres où il sait aller (noms de vaisseau.autres_astres).
+const DESTINATIONS := ["lune", "planète"]
+const FICHIER_R7 := "r7.program"   # programme écrit par R-7, installé sur l'ordinateur de bord
 const SUJETS := ["vitesse", "altitude", "g", "orbite", "train", "ailes", "vol_vertical", "pilote_auto", "tout"]
 
 var jeu                          # nœud du jeu : vaisseau, ordinateur, stabilisateur
@@ -35,6 +43,8 @@ var _repos_tete := Vector3.ZERO
 var _t := 0.0
 var _bulle_reste := 0.0
 var saisie: LineEdit
+var resultats: PackedStringArray = []   # ce que les fonctions appelées ont répondu (la réponse donnée au pilote)
+var programme_propose := ""      # dernier programme HEL-Lang écrit par R-7 (vérifié), en attente de « installe-le »
 var bulle: Label
 
 
@@ -62,7 +72,7 @@ func installer(le_jeu, couche: CanvasLayer, modele_droide: Node) -> void:
 	bulle.anchor_bottom = 1.0
 	bulle.offset_left = -330
 	bulle.offset_right = 330
-	bulle.offset_top = -150
+	bulle.offset_top = -480
 	bulle.offset_bottom = -70
 	bulle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	couche.add_child(bulle)
@@ -137,6 +147,15 @@ func ordonner(ordre: String) -> String:
 		en_attente = ordre
 		_dire("R-7 : un instant, je termine l'ordre précédent.")
 		return ""
+	resultats.clear()
+	var genre := genre_hel(ordre)
+	if genre != "":
+		# HEL-Lang : reconnu directement (le petit modèle n'a pas à choisir parmi encore plus de fonctions)
+		appels.clear()
+		ordre_en_cours = ordre
+		derniere_reponse = await hel(genre, ordre)
+		_dire("R-7 : " + derniere_reponse)
+		return derniere_reponse
 	if est_atterrissage(ordre):
 		# ordre d'atterrissage : reconnu directement (le petit modèle le confond avec le train ou
 		# l'arrêt quand on lui donne une fonction de plus), donc réponse immédiate
@@ -146,6 +165,7 @@ func ordonner(ordre: String) -> String:
 		return derniere_reponse
 	occupe = true
 	appels.clear()
+	resultats.clear()
 	ordre_en_cours = ordre
 	_dire("R-7 réfléchit…")
 	await chat.reset_history()      # chaque ordre est indépendant : réponse plus rapide
@@ -156,6 +176,10 @@ func ordonner(ordre: String) -> String:
 	occupe = false
 	print("(R-7 brut) ", reponse)
 	derniere_reponse = nettoyer(str(reponse) if reponse != null else "")
+	if not resultats.is_empty():
+		# une fonction a été appelée : on répond avec ce qu'elle a vraiment fait (le petit modèle
+		# reformule parfois de travers : « garde le cap » alors qu'il part vers la lune)
+		derniere_reponse = " ".join(resultats)
 	if appels.is_empty():
 		# le petit modèle écrit parfois l'appel en texte au lieu de le faire : on le rattrape
 		var rattrape := rattraper(derniere_reponse)
@@ -187,7 +211,9 @@ func rattraper(t: String) -> String:
 				var sujet := mt.get_string(2).strip_edges()
 				if sujet in SUJETS:
 					return question(sujet)
-			if n in ["garder_cap", "s_arreter", "atterrir", "couper_pilote_auto"]:
+			if n == "aller_vers":
+				return aller_vers(mt.get_string(2).strip_edges())
+			if n in ["garder_cap", "s_arreter", "atterrir", "couper_pilote_auto", "mettre_en_orbite"]:
 				return call(n)
 		return ""
 	var nom := m.get_string(1)
@@ -207,6 +233,8 @@ func rattraper(t: String) -> String:
 		"s_arreter": return s_arreter()
 		"couper_pilote_auto": return couper_pilote_auto()
 		"atterrir": return atterrir()
+		"mettre_en_orbite": return mettre_en_orbite()
+		"aller_vers": return aller_vers(str(args.get("destination", "")))
 		"question": return question(args.get("sujet", "tout"))
 		"pilote_auto": return mode_pilote(str(args.get("mode", "")))
 	return action_outil(nom, action)
@@ -230,6 +258,11 @@ func outils() -> Array:
 		_outil_action("stabilisateur", "Le stabilisateur freine la rotation du vaisseau.", ["activer", "couper"]),
 		ClassDB.class_call_static("NobodyWhoTool", "create", garder_cap, "Pilote automatique : garde le nez du vaisseau dans la direction actuelle."),
 		ClassDB.class_call_static("NobodyWhoTool", "create", s_arreter, "Pilote automatique : freine jusqu'à l'arrêt complet (vol stationnaire près d'une planète)."),
+		ClassDB.class_call_static("NobodyWhoTool", "create", mettre_en_orbite, "Pilote automatique : met le vaisseau en orbite ronde autour de l'astre le plus proche."),
+		ClassDB.class_call_static("NobodyWhoTool", "create_with_schema", "aller_vers",
+			"Pilote automatique : emmène le vaisseau jusqu'à un astre (la lune ou la planète) et s'arrête au-dessus. Choisis la destination.",
+			{"type": "object", "properties": {"destination": {"type": "string", "enum": DESTINATIONS}}, "required": ["destination"]},
+			aller_vers),
 		ClassDB.class_call_static("NobodyWhoTool", "create", couper_pilote_auto, "Coupe le pilote automatique : le pilote reprend les commandes."),
 		_outil_action("train", "Sort ou rentre le train d'atterrissage.", ["sortir", "rentrer"]),
 		_outil_action("ailes", "Ouvre ou replie les ailes.", ["ouvrir", "replier"]),
@@ -261,7 +294,7 @@ func _outil_action(nom: String, description: String, choix: Array):
 
 ## Exécute une fonction à choix « action ». Le 2e choix de la liste (rentrer, replier, couper,
 ## arreter) veut dire « non » ; tout le reste veut dire « oui ».
-func action_outil(nom: String, action: String) -> String:
+func _action_outil(nom: String, action: String) -> String:
 	var non := action.to_lower().strip_edges() in ["rentrer", "replier", "couper", "arreter", "arrêter", "revenir_au_vol_normal", "false", "non"]
 	# le petit modèle se trompe parfois de sens : si le verbe de l'ordre est clair, il a le dernier mot
 	var sens := sens_ordre(ordre_en_cours)
@@ -316,13 +349,13 @@ func mode_pilote(m: String) -> String:
 	return "Mode de pilote automatique inconnu."
 
 
-func garder_cap() -> String:
+func _garder_cap() -> String:
 	appels.append("garder_cap")
 	jeu.ordinateur.activer(PiloteAuto.CAP, jeu.vaisseau)
 	return "Pilote automatique : cap gardé."
 
 
-func s_arreter() -> String:
+func _s_arreter() -> String:
 	appels.append("s_arreter")
 	if jeu.vaisseau.au_sol:
 		return "Le vaisseau est déjà posé au sol."
@@ -330,7 +363,7 @@ func s_arreter() -> String:
 	return "Pilote automatique : freinage jusqu'à l'arrêt."
 
 
-func atterrir() -> String:
+func _atterrir() -> String:
 	appels.append("atterrir")
 	if jeu.vaisseau.au_sol:
 		return "Le vaisseau est déjà posé au sol."
@@ -338,7 +371,29 @@ func atterrir() -> String:
 	return "Pilote automatique : atterrissage en cours."
 
 
-func couper_pilote_auto() -> String:
+func _mettre_en_orbite() -> String:
+	appels.append("mettre_en_orbite")
+	if jeu.vaisseau.au_sol:
+		return "Le vaisseau est posé : il faut d'abord décoller."
+	jeu.ordinateur.activer(PiloteAuto.ORBITE, jeu.vaisseau)
+	return "Pilote automatique : mise en orbite ronde à %s." % distance(jeu.ordinateur._r_orbite - jeu.vaisseau.rayon_planete)
+
+
+func _aller_vers(destination) -> String:
+	var d := DroideHel.normaliser(str(destination)).strip_edges()
+	d = "planète" if d.begins_with("planet") or d == "maison" else d
+	appels.append("aller_vers:" + d)
+	if not d in DESTINATIONS:
+		return "Je ne sais pas aller là : je connais la lune et la planète."
+	if d == jeu.ordinateur.corps_principal:
+		return "Nous y sommes déjà." if d == "planète" else "Nous sommes déjà près de la lune."
+	var refus: String = jeu.ordinateur.aller_vers(d, jeu.vaisseau)
+	if refus != "":
+		return refus
+	return "Cap sur la %s : 3 g au plus, je m'arrêterai à 5 km au-dessus du sol." % d
+
+
+func _couper_pilote_auto() -> String:
 	appels.append("couper_pilote_auto")
 	jeu.ordinateur.activer(PiloteAuto.AUCUN, jeu.vaisseau)
 	return "Pilote automatique coupé : à vous les commandes."
@@ -362,7 +417,7 @@ func vol_vertical(actif: bool) -> String:
 	return "Vol vertical activé." if actif else "Vol vertical arrêté."
 
 
-func question(sujet) -> String:
+func _question(sujet) -> String:
 	appels.append("question:" + str(sujet))
 	return etat(str(sujet))
 
@@ -398,6 +453,163 @@ static func distance(m: float) -> String:
 	if absf(m) >= 10000.0:
 		return "%.0f km" % (m / 1000.0)
 	return "%.0f m" % m
+
+
+## Fonctions appelées par le modèle : leur réponse est notée (c'est elle qu'on donne au pilote).
+func garder_cap() -> String:
+	return _noter(_garder_cap())
+
+
+func s_arreter() -> String:
+	return _noter(_s_arreter())
+
+
+func mettre_en_orbite() -> String:
+	return _noter(_mettre_en_orbite())
+
+
+func couper_pilote_auto() -> String:
+	return _noter(_couper_pilote_auto())
+
+
+func atterrir() -> String:
+	return _noter(_atterrir())
+
+
+func aller_vers(destination) -> String:
+	return _noter(_aller_vers(destination))
+
+
+func question(sujet) -> String:
+	return _noter(_question(sujet))
+
+
+func action_outil(nom: String, action: String) -> String:
+	return _noter(_action_outil(nom, action))
+
+
+func _noter(t: String) -> String:
+	if t != "":
+		resultats.append(t)
+	return t
+
+
+# =====================================================================
+# HEL-LANG : EXPLIQUER, ÉCRIRE, INSTALLER, LANCER
+# =====================================================================
+## Ce que le pilote demande à propos des programmes : "" (rien à voir), "expliquer", "ecrire",
+## "installer", "lancer" ou "arreter".
+static func genre_hel(ordre: String) -> String:
+	var o := " " + DroideHel.normaliser(ordre) + " "
+	var parle_code := false
+	for m in [" hel", "helios", "programme", " code", " commande", " script", " boucle", " instruction"]:
+		if o.contains(m):
+			parle_code = true
+	if not parle_code:
+		# « explique-moi always repeat », « que fait wait ? » : un mot du langage avec une question
+		var question_hel := false
+		for m in [" explique", " c est quoi", " que fait", " a quoi sert", " comment marche", " comment utiliser", " ca sert"]:
+			question_hel = question_hel or o.contains(m)
+		if question_hel:
+			for c in DroideHel.commandes():
+				for w in c.get("words", []):
+					var mot := String(w).to_lower()
+					if mot.length() >= 3 and o.contains(" " + mot + " "):
+						return "expliquer"
+		return ""
+	for m in [" installe", " envoie le", " envoie-le", " upload", " charge le", " mets le sur", " mets-le"]:
+		if o.contains(m):
+			return "installer"
+	for m in [" ecri", " cree", " fais un", " fais-moi", " fais moi", " code moi", " code-moi", " programme qui", " programme pour"]:
+		if o.contains(m):
+			return "ecrire"
+	for m in [" lance", " demarre", " allume"]:
+		if o.contains(m) and o.contains("programme"):
+			return "lancer"
+	for m in [" arrete", " coupe", " stoppe", " eteins"]:
+		if o.contains(m) and o.contains("programme"):
+			return "arreter"
+	return "expliquer"
+
+
+func hel(genre: String, ordre: String) -> String:
+	match genre:
+		"expliquer":
+			appels.append("hel_expliquer")
+			if not DroideHel.disponible():
+				return "Je n'ai pas accès au moteur HEL-Lang (extension « lumiere » absente)."
+			var e := DroideHel.expliquer(ordre)
+			return e if e != "" else "Je ne vois pas de quelle commande HEL-Lang tu parles. Cite-moi un mot du langage (repeat, send, wait…)."
+		"ecrire":
+			return await ecrire_programme(ordre)
+		"installer":
+			return installer_programme()
+		"lancer":
+			appels.append("hel_lancer")
+			return jeu.helios.lancer() if jeu.get("helios") != null else "Pas d'ordinateur HELIOS-9 à bord."
+		"arreter":
+			appels.append("hel_arreter")
+			return jeu.helios.arreter() if jeu.get("helios") != null else "Pas d'ordinateur HELIOS-9 à bord."
+	return ""
+
+
+## Noms des appareils que les programmes peuvent commander (ceux du vaisseau, sinon des noms d'exemple).
+func appareils() -> PackedStringArray:
+	if jeu.get("helios") != null:
+		return jeu.helios.noms_appareils()
+	return PackedStringArray(["engine", "cooler"])
+
+
+## Le petit modèle écrit le programme, puis le VRAI moteur le vérifie. S'il est refusé, R-7 a droit à
+## un deuxième essai avec le message d'erreur du moteur. Le programme n'est installé que sur demande.
+func ecrire_programme(demande: String) -> String:
+	appels.append("hel_ecrire")
+	if not DroideHel.disponible():
+		return "Je n'ai pas accès au moteur HEL-Lang (extension « lumiere » absente)."
+	if chat == null:
+		return "R-7 hors ligne : impossible d'écrire un programme sans le modèle."
+	var noms := appareils()
+	occupe = true
+	_dire("R-7 écrit le programme…")
+	await chat.set_tools([])
+	await chat.set_system_prompt(DroideHel.consigne_code(demande, noms))
+	await chat.reset_history()
+	var code := DroideHel.extraire_code(await _demander("Demande : " + demande))
+	var v := DroideHel.verifier(code, noms)
+	if not bool(v["ok"]):
+		print("(R-7) 1er essai refusé : ", v["erreurs"], "\n", code)
+		code = DroideHel.extraire_code(await _demander("Le moteur refuse ce programme : %s. Corrige-le. Réponds seulement avec le code." % v["erreurs"]))
+		v = DroideHel.verifier(code, noms)
+	# on remet le droïde comme avant (ses fonctions, sa consigne)
+	await chat.set_system_prompt(CONSIGNE)
+	await chat.set_tools(outils())
+	await chat.reset_history()
+	occupe = false
+	if not bool(v["ok"]):
+		appels.append("hel_refuse")
+		return "Je n'ai pas réussi à écrire un programme correct (le moteur dit : %s)." % v["erreurs"]
+	programme_propose = code
+	return "Voici le programme, vérifié par le moteur :\n%s\nDis « installe le programme » pour l'envoyer à l'ordinateur de bord." % code
+
+
+func _demander(texte: String) -> String:
+	var flux = await chat.ask(texte)
+	var r = null
+	if flux != null:
+		r = await flux.completed()
+	return str(r) if r != null else ""
+
+
+func installer_programme() -> String:
+	appels.append("hel_installer")
+	if programme_propose == "":
+		return "Je n'ai pas encore écrit de programme. Demande-moi d'abord d'en écrire un."
+	if jeu.get("helios") == null:
+		return "Pas d'ordinateur HELIOS-9 à bord."
+	var r: Dictionary = jeu.helios.installer(FICHIER_R7, programme_propose, 0)
+	if not bool(r.get("ok", false)):
+		return "L'ordinateur de bord a refusé le programme."
+	return "Programme %s installé sur l'ordinateur de bord (version %s) : il tourne." % [FICHIER_R7, r.get("etiquette", r.get("version", "?"))]
 
 
 # =====================================================================
@@ -439,7 +651,7 @@ func _dire(t: String) -> void:
 	print(t)
 	if bulle != null:
 		bulle.text = t
-		_bulle_reste = DUREE_BULLE
+		_bulle_reste = maxf(DUREE_BULLE, t.length() / 12.0)   # un programme à lire reste plus longtemps
 
 
 func _process(delta: float) -> void:

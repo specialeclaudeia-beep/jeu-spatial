@@ -314,6 +314,7 @@ func _lancer() -> void:
 	_tests_trou_de_ver()
 	_tests_grandes_distances()
 	_tests_lune()
+	_tests_voyage()
 	_tests_atmosphere()
 	_tests_masses_mobiles()
 	_tests_vie_a_bord()
@@ -2648,6 +2649,78 @@ func _au_dessus_de_la_lune(v, r, o, h: float, d: Vector3) -> void:
 	v.vy = vl[1]
 	v.vz = vl[2]
 	v._lire_vitesse()
+
+
+# =====================================================================
+# TESTS : SE METTRE EN ORBITE, ALLER JUSQU'À LA LUNE (pilote auto, ordres du droïde R-7)
+# =====================================================================
+func _tests_voyage() -> void:
+	# V-1. Orbite : depuis une orbite très allongée (on monte à 80 m/s et on va 300 m/s trop lentement),
+	#      le pilote remet le vaisseau sur une orbite ronde, puis coupe les moteurs.
+	var a := _maison_avec_lune()
+	var v = a[0]
+	v.reactivite_moteurs = 0.3
+	var vit := Vector3(v.vx, v.vy, v.vz)
+	var haut := Vector3(v.px, v.py, v.pz).normalized()
+	vit = vit.normalized() * (vit.length() - 300.0) + haut * 80.0
+	v.vx = vit.x
+	v.vy = vit.y
+	v.vz = vit.z
+	v._lire_vitesse()
+	var o0: Dictionary = v.orbite()
+	var p = PiloteAuto.new()
+	p.activer(PiloteAuto.ORBITE, v)
+	var t := 0.0
+	while t < 1200.0 and not (p.arrete and t > 5.0):
+		_image_pilote(v, p, 10)
+		t += 10.0 / 120.0
+	var o1: Dictionary = v.orbite()
+	var ok1: bool = p.arrete and not v.ecrase and absf(float(o1["apo"]) - float(o1["peri"])) < 3000.0 and float(o1["peri"]) > 90000.0
+	_resultat(ok1, "Pilote auto : se mettre en orbite ronde",
+		"Avant : périapside %.0f km, apoapside %.0f km. Après %.0f s : %.1f km et %.1f km, moteurs coupés (%s)." % [float(o0["peri"]) / 1000.0, float(o0["apo"]) / 1000.0, t, float(o1["peri"]) / 1000.0, float(o1["apo"]) / 1000.0, p.nom_mode()])
+
+	# V-2. Aller jusqu'à la lune depuis l'orbite basse (100 km) : il contourne la planète si elle est sur le
+	#      chemin, voyage à 3 g au plus, passe dans le repère de la lune, s'arrête à 5 km au-dessus de son sol
+	#      et y reste en vol stationnaire. Comme dans le jeu, à x100 (il ralentit le temps lui-même).
+	a = _maison_avec_lune()
+	v = a[0]
+	var r = a[1]
+	v.reactivite_moteurs = 0.3
+	p = PiloteAuto.new()
+	var refus: String = p.aller_vers("lune", v)
+	t = 0.0
+	var alt_min := INF
+	var g_max := 0.0
+	var arrive_t := -1.0
+	while t < 4000.0 and not v.ecrase:
+		r.verifier(v)
+		p.corps_principal = "lune" if r.sur_lune else "planète"
+		if not r.sur_lune:
+			alt_min = minf(alt_min, v.altitude())
+		var acc: int = mini(100, p.limite_temps(v))
+		_image_pilote(v, p, acc)
+		t += acc / 120.0
+		g_max = maxf(g_max, v.acceleration_ressentie.length() / 9.80665)
+		if arrive_t < 0.0 and p.mode == PiloteAuto.ARRET:
+			arrive_t = t
+		if arrive_t > 0.0 and t > arrive_t + 120.0:
+			break
+	var h_lune: float = v.altitude()
+	var v_sol: float = v.vitesse_par_rapport_au_sol().length()
+	var ok2: bool = refus == "" and arrive_t > 0.0 and r.sur_lune and not v.ecrase and h_lune > 2000.0 and h_lune < 8000.0 \
+		and v_sol < 2.0 and alt_min > 30000.0 and g_max < 3.3
+	_resultat(ok2, "Pilote auto : aller jusqu'à la lune",
+		"Arrivé en %.0f s (%.0f min) ; au-dessus de la planète jamais plus bas que %.0f km ; au plus %.1f g. Deux minutes après : %.1f km au-dessus de la lune, %.2f m/s par rapport à son sol (%s)." % [arrive_t, arrive_t / 60.0, alt_min / 1000.0, g_max, h_lune / 1000.0, v_sol, p.nom_mode()])
+
+	# V-3. Refus : posé au sol, ou astre inconnu.
+	v = _nouveau(true)
+	v.au_sol = true
+	p = PiloteAuto.new()
+	var r1: String = p.aller_vers("lune", v)
+	v.au_sol = false
+	var r2: String = p.aller_vers("Jupiter", v)
+	_resultat(r1 != "" and r2 != "" and p.mode == PiloteAuto.AUCUN, "Pilote auto : voyage refusé s'il ne peut pas",
+		"Posé : « %s » ; astre inconnu : « %s »." % [r1, r2])
 
 
 func _tests_lune() -> void:

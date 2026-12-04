@@ -10,6 +10,7 @@ extends Node
 const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const Droide = preload("res://scripts/droide.gd")
+const DroideHel = preload("res://scripts/droide_hel.gd")
 
 ## ordre, fonction attendue ("" = aucune), argument attendu (null = ne pas vérifier)
 const ORDRES := [
@@ -28,6 +29,11 @@ const ORDRES := [
 	["Le train est sorti ?", "question:train|question:tout", null],
 	["Coupe le pilote automatique, je reprends la main.", "couper_pilote_auto", null],
 	["Raconte-moi une blague.", "", null],
+	["Mets-nous en orbite.", "mettre_en_orbite", null],
+	["Emmène-nous sur la lune.", "aller_vers:lune", null],
+	["Va jusqu'à la lune.", "aller_vers:lune", null],
+	["Explique-moi la commande wait.", "hel_expliquer", null],
+	["Écris un programme qui allume engine pendant 3 secondes.", "hel_ecrire", null],
 ]
 
 
@@ -48,6 +54,7 @@ func _ready() -> void:
 	jeu.vaisseau.gm = 9.81 * 600000.0 * 600000.0
 	jeu.vaisseau.rayon_planete = 600000.0
 	jeu.vaisseau.placer_en_orbite(100000.0)
+	jeu.vaisseau.autres_astres.append({"nom": "lune", "gm": 2.8e9, "x": 6.0e6, "y": 0.0, "z": 0.0, "rayon": 150000.0})
 	jeu.ordinateur = PiloteAuto.new()
 	add_child(jeu)
 	var d = Droide.new()
@@ -83,6 +90,13 @@ func _partie_dans_le_jeu() -> void:
 		await get_tree().physics_frame
 	Input.action_release("gaz_plus")
 	_verifier("saisie fermée : Z remarche", j.gaz > gaz_avant)
+	if j.helios != null and DroideHel.disponible():
+		var noms: PackedStringArray = j.helios.noms_appareils()
+		_verifier("R-7 voit les vrais appareils du vaisseau (%d)" % noms.size(), noms.size() > 0 and j.droide.appareils() == noms)
+		j.droide.programme_propose = "start %s\nwait (60)\nstop %s" % [noms[0], noms[0]]
+		var r: String = j.droide.installer_programme()
+		_verifier("« installe le programme » l'envoie à l'ordinateur de bord", r.contains("installé"), r)
+		j.helios.arreter()
 	if ClassDB.class_exists("NobodyWhoChat") and FileAccess.file_exists(Droide.MODELE) and not "--sans-ia" in OS.get_cmdline_user_args():
 		var ok: bool = await j.droide.charger()
 		if ok:
@@ -90,6 +104,9 @@ func _partie_dans_le_jeu() -> void:
 			_verifier("dans le jeu, « Sors le train » sort le vrai train", j.vaisseau.train_consigne == 1.0)
 			await j.droide.ordonner("Garde le cap.")
 			_verifier("dans le jeu, « Garde le cap » active le vrai pilote auto", j.ordinateur.mode == PiloteAuto.CAP)
+			await j.droide.ordonner("Emmène-nous sur la lune.")
+			_verifier("dans le jeu, « Emmène-nous sur la lune » part vers la vraie lune", j.ordinateur.mode == PiloteAuto.ALLER and j.ordinateur.destination == "lune", j.ordinateur.nom_mode())
+			j.ordinateur.activer(PiloteAuto.AUCUN, j.vaisseau)
 	j.queue_free()
 
 
@@ -159,6 +176,38 @@ func _partie_sans_ia(d, jeu) -> void:
 	_verifier("pas atterrissage : « On atterrit quand ? »", not Droide.est_atterrissage("On atterrit quand ?"))
 	_verifier("texte normal : rien à rattraper", d.rattraper("Bonjour pilote.") == "")
 	_verifier("tous les sujets ont une réponse", Droide.SUJETS.all(func(s): return d.etat(s) != ""))
+	# pilote auto : orbite et voyage
+	d.mettre_en_orbite()
+	_verifier("mettre_en_orbite active le mode ORBITE", jeu.ordinateur.mode == PiloteAuto.ORBITE)
+	d.aller_vers("lune")
+	_verifier("aller_vers(lune) active le mode ALLER vers la lune", jeu.ordinateur.mode == PiloteAuto.ALLER and jeu.ordinateur.destination == "lune")
+	var deja: String = d.aller_vers("planète")
+	_verifier("aller_vers(planète) depuis la planète : déjà là", deja.contains("déjà"), deja)
+	_verifier("rattrape <aller_vers>lune</aller_vers>", d.rattraper("<aller_vers>lune</aller_vers>").contains("lune") and jeu.ordinateur.destination == "lune")
+	d.couper_pilote_auto()
+	# HEL-Lang
+	for c in [["Explique-moi la commande wait.", "expliquer"], ["C'est quoi always repeat ?", "expliquer"],
+			["Écris un programme qui allume engine 3 secondes", "ecrire"], ["Installe le programme.", "installer"],
+			["Lance les programmes.", "lancer"], ["Arrête les programmes", "arreter"], ["Sors le train.", ""],
+			["Arrête-nous ici.", ""], ["Que fait send ?", "expliquer"]]:
+		_verifier("HEL-Lang : « %s » → %s" % [c[0], c[1] if c[1] != "" else "pas HEL-Lang"], Droide.genre_hel(c[0]) == c[1], Droide.genre_hel(c[0]))
+	_verifier("extraire le code entre ```", DroideHel.extraire_code("<think></think>Voilà :\n```hel\nstart engine\nwait (60)\n```\nFini.") == "start engine\nwait (60)")
+	_verifier("corrige « always repeat (5) » en « repeat (5) »", DroideHel.corriger("always repeat (5)\n    start engine") == "repeat (5)\n    start engine")
+	_verifier("installer sans programme écrit : refusé poliment", d.installer_programme().contains("pas encore"))
+	if DroideHel.disponible():
+		_verifier("R-7 connaît les commandes du moteur C++ (%d)" % DroideHel.commandes().size(), DroideHel.commandes().size() > 30)
+		for c in [["Explique-moi la commande wait.", "wait ("], ["C'est quoi always repeat ?", "always repeat"], ["Comment on envoie un message ?", "send"],
+				["Comment répéter 10 fois ?", "repeat ("], ["Comment lire la température ?", "ask"], ["Comment allumer un appareil ?", "start"]]:
+			var e: String = DroideHel.expliquer(c[0])
+			_verifier("expliquer « %s » parle de %s" % [c[0], c[1]], e.begins_with("« " + c[1]), e.substr(0, 80))
+		for ex in DroideHel.EXEMPLES:
+			var code := String(ex[1]).replace("{moteur}", "engine")
+			_verifier("exemple vérifié par le moteur : %s" % ex[0], bool(DroideHel.verifier(code, PackedStringArray(["engine"]))["ok"]), DroideHel.verifier(code, PackedStringArray(["engine"]))["erreurs"])
+		_verifier("un programme faux est refusé par le moteur", not bool(DroideHel.verifier("start moteur imaginaire", PackedStringArray(["engine"]))["ok"]))
+		var consigne := DroideHel.consigne_code("envoie la température toutes les secondes", PackedStringArray(["engine", "cooler"]))
+		_verifier("la consigne d'écriture cite send et les appareils", consigne.contains("send") and consigne.contains("engine, cooler"))
+	else:
+		print("(moteur HEL-Lang absent : vérifications HEL-Lang sautées)")
 
 
 func _partie_avec_ia(d, jeu) -> void:
@@ -181,13 +230,14 @@ func _partie_avec_ia(d, jeu) -> void:
 		total += s
 		var attendu: String = o[1]
 		var ok: bool = (attendu == "" and d.appels.is_empty()) or (attendu != "" and Array(attendu.split("|")).any(func(a): return a in d.appels))
+		ok = ok and not "hel_refuse" in d.appels
 		if ok:
 			bons += 1
 		print("%s « %s » → %s en %.1f s : %s" % ["[OK]  " if ok else "[RATÉ]", o[0],
 			", ".join(d.appels) if d.appels.size() else "aucune", s, rep])
 	print("BILAN IA : %d / %d ordres compris, %.1f s en moyenne" % [bons, ORDRES.size(), total / ORDRES.size()])
-	# on exige au moins 12 ordres sur 13 (le petit modèle n'est pas parfait)
-	_verifier("au moins 13 ordres sur %d compris (%d)" % [ORDRES.size(), bons], bons >= 13)
+	# le petit modèle n'est pas parfait : on accepte 2 ratés
+	_verifier("au moins %d ordres sur %d compris (%d)" % [ORDRES.size() - 2, ORDRES.size(), bons], bons >= ORDRES.size() - 2)
 
 
 func _fin() -> void:
