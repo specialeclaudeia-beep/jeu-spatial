@@ -89,6 +89,7 @@ func _ready() -> void:
 	_tests_armature()
 	_tests_pieces_mobiles()
 	_tests_vie_a_bord()
+	_tests_ordinateurs()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -2799,3 +2800,56 @@ func _tests_ecran_etape8() -> void:
 	at.case_parois.button_pressed = false
 	at.queue_free()
 	await get_tree().process_frame
+
+
+# =====================================================================
+# 04/12/2026 — LES ORDINATEURS HELIOS-9 POSÉS DANS L'ATELIER
+# =====================================================================
+func _tests_ordinateurs() -> void:
+	# 1. la pièce : au catalogue (Calculateurs), 12 kg, taille qui suit la masse, une boîte pleine pour la physique
+	var props := []
+	for pr in Pieces.PROPOSITIONS:
+		if pr[2] == "ordinateur":
+			props.append("%s / %s" % [pr[0], pr[1]])
+	var m12: float = Pieces.masse("ordinateur", {})
+	var m4: float = Pieces.masse("ordinateur", {"masse_kg": 4.0})
+	var t12: Vector3 = Pieces.dimensions_ordinateur(12.0)
+	var morceaux: Array = Pieces.pieces("ordinateur", {})
+	_resultat(Pieces.existe("ordinateur") and props.size() == 2 and String(props[0]).begins_with("Calculateurs")
+		and absf(m12 - 12.0) < 0.01 and absf(m4 - 4.0) < 0.01 and t12.is_equal_approx(Vector3(0.40, 0.16, 0.32))
+		and morceaux.size() == 1 and String(morceaux[0]["type"]) == "bloc" and Pieces.resume("ordinateur", {}) == "HEL-Lang · 12 kg"
+		and Pieces.dessin("ordinateur", {}).size() == 4,
+		"Ordinateurs : la pièce « Ordinateur HELIOS-9 »",
+		"%s ; %s kg et %s kg ; boîtier %s m ; « %s »" % [props, m12, m4, t12, Pieces.resume("ordinateur", {})])
+
+	# 2. en poser deux (symétrie) : le vaisseau pèse 24 kg de plus ; chacun a son adresse (166.016.801, 802)
+	var ed = _ed_depart()
+	var m_avant: float = VaisseauPhysique.new(ed.plan()).masse
+	var ids: Array = ed.ajouter("ordinateur", {}, Transform3D(Basis.IDENTITY, Vector3(0.6, 0.2, 1.0)), "Fuselage", "", true)
+	var p = ed.plan()
+	var v = VaisseauPhysique.new(p)
+	var liste: Array = Pieces.ordinateurs_du_plan(p.pieces)
+	var ips := liste.map(func(o): return "%s %s" % [o["nom"], o["ip"]])
+	_resultat(ids.size() == 2 and p.valide() and absf(v.masse - m_avant - 24.0) < 0.01 and liste.size() == 2
+		and String(liste[0]["ip"]) == "166.016.801" and String(liste[1]["ip"]) == "166.016.802"
+		and String(liste[0]["nom"]).begins_with("Ordinateur HELIOS-9 1"),
+		"Ordinateurs : en poser deux (symétrie)",
+		"%s ; masse +%s kg" % [ips, snappedf(v.masse - m_avant, 0.01)])
+
+	# 3. la fiche de la pièce posée dit son adresse ; enlever le premier ne change pas l'adresse de l'autre
+	var a = Analyse.new(p)
+	var f: Dictionary = a.fiche_ajout(String(ids[1]))
+	var adresse := ""
+	var voit := ""
+	for l in f["lignes"]:
+		if l[0] == "Adresse réseau":
+			adresse = String(l[1])
+		if l[0] == "Voit":
+			voit = String(l[1])
+	ed.separer_symetrie(String(ids[0]))
+	ed.supprimer([ids[0]])
+	var reste: Array = Pieces.ordinateurs_du_plan(ed.plan().pieces)
+	_resultat(adresse == "166.016.802" and voit.contains("propulseurs") and reste.size() == 1 and String(reste[0]["ip"]) == "166.016.802",
+		"Ordinateurs : la fiche, et l'adresse qui ne bouge pas",
+		"fiche « %s » : adresse %s, voit %s ; après en avoir enlevé un : %s" % [f["titre"], adresse, voit,
+			reste.map(func(o): return "%s %s" % [o["nom"], o["ip"]])])

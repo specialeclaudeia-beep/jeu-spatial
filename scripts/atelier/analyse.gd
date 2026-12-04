@@ -507,6 +507,16 @@ func fiche_ajout(id: String) -> Dictionary:
 	if modele == "reservoir":
 		lignes.append(["Contenu", "%s (%s kg)" % [String(Pieces.CONTENUS[String(r["contenu"])]["nom"]),
 			nombre(float(r["volume_l"]) / 1000.0 * float(Pieces.CONTENUS[String(r["contenu"])]["densite"]))]])
+	if modele == "ordinateur":
+		var n_prop := 0
+		for q in plan.pieces:
+			if String(q.get("type", "")) in ["moteur", "propulseur"]:
+				n_prop += 1
+		for o in Pieces.ordinateurs_du_plan(plan.pieces):
+			if String(o["id"]) == id:
+				lignes.append(["Adresse réseau", String(o["ip"])])
+		lignes.append(["Voit", "%d propulseurs (tous)" % n_prop])
+		lignes.append(["Programmes", "écran HELIOS-9 (F7)"])
 	var support := String(e.get("fixe_a", ""))
 	var nom_support := nom_element(support)
 	lignes.append(["Posée sur", nom_support if nom_support != "" else "rien (elle flotte)"])
