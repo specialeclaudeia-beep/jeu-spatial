@@ -4,6 +4,9 @@ extends Node
 ##   Godot_console.exe --headless --path . res://scenes/tests_galaxie.tscn
 
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
+const Partie = preload("res://scripts/partie.gd")
+const Reperes = preload("res://scripts/physique/reperes.gd")
 
 var reussis := 0
 var rates := 0
@@ -14,6 +17,9 @@ func _ready() -> void:
 	_tests_etoiles()
 	_tests_mouvement()
 	_tests_inventees()
+	await _tests_choix_et_carte()
+	_tests_systemes()
+	await _tests_saut_en_jeu()
 	print("=== Galaxie : %d / %d réussis ===" % [reussis, reussis + rates])
 	get_tree().quit(0 if rates == 0 else 1)
 
@@ -188,3 +194,145 @@ func _tests_inventees() -> void:
 	_resultat(ok, "Galaxies inventées", detail)
 	var h := Galaxie.graine_au_hasard()
 	_resultat(h != Galaxie.VOIE_LACTEE, "Graine au hasard", str(h))
+
+
+func _attendre(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _tests_choix_et_carte() -> void:
+	get_tree().root.size = Vector2i(1280, 720)
+	# le choix de la galaxie (gardé dans partie.cfg) ; on remet celui du joueur à la fin
+	var avant := Partie.galaxie_choisie()
+	Partie.choisir_galaxie(Partie.GALAXIE_GRAINE, 4242)
+	var g1 := Partie.graine_du_vol()
+	Partie.choisir_galaxie(Partie.GALAXIE_HASARD)
+	var h1 := Partie.graine_du_vol()
+	var h2 := Partie.graine_du_vol()
+	Partie.nouveau_vol()
+	var h3 := Partie.graine_du_vol()
+	Partie.choisir_galaxie(Partie.GALAXIE_VOIE_LACTEE)
+	var v := Partie.graine_du_vol()
+	_resultat(g1 == 4242 and h1 == h2 and h1 != h3 and h1 > 0 and v == Galaxie.VOIE_LACTEE, "Choix de la galaxie",
+		"graine 4242 → %d ; au hasard : %d (le même pendant le vol), puis %d au vol suivant ; Voie lactée → %d" % [g1, h1, h3, v])
+	# l'accueil : bouton et fenêtre
+	var accueil: Control = load("res://scenes/accueil.tscn").instantiate()
+	add_child(accueil)
+	await _attendre(2)
+	accueil.montrer_galaxies()
+	accueil.champ_graine.value = 777
+	accueil.choisir_mode_galaxie(Partie.GALAXIE_GRAINE)
+	var resume: String = accueil.texte_galaxie.text
+	accueil.valider_galaxie()
+	_resultat(Partie.graine_du_vol() == 777 and accueil.bouton_galaxie.text == "GALAXIE · graine 777" and resume.contains("milliards d'étoiles"),
+		"Accueil : choisir sa galaxie", "%s — %s" % [accueil.bouton_galaxie.text, resume.replace("\n", " ")])
+	accueil.queue_free()
+	Partie.choisir_galaxie(String(avant[0]), int(avant[1]))
+	await _attendre(2)
+	# la carte
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var c = CarteGalaxie.new()
+	c.galaxie = g
+	var t0 := Time.get_ticks_msec()
+	c.placer(g.maison, g.maison, 0.0)
+	add_child(c)
+	await _attendre(2)
+	var ms_image := Time.get_ticks_msec() - t0
+	var vue_galaxie: int = c.etoiles_vues.size()
+	var t1 := Time.get_ticks_msec()
+	c.zoomer_sur_vaisseau(25.0 * Galaxie.ANNEE_LUMIERE_PC)
+	var ms_etoiles := Time.get_ticks_msec() - t1
+	_resultat(vue_galaxie == 0 and c.etoiles_vues.size() > 20 and ms_image < 8000,
+		"Carte : de la galaxie aux étoiles", "image de la galaxie en %d ms ; à 50 al de large : %d étoiles (masse ≥ %.2f) en %d ms" % [ms_image, c.etoiles_vues.size(), c.masse_min_vue, ms_etoiles])
+	var e: Dictionary = c.etoiles_vues[0]["e"]
+	var p: PackedFloat64Array = c.etoiles_vues[0]["p"]
+	var recu := []
+	c.destination_choisie.connect(func(id): recu.append(id))
+	c.cliquer(c.g_vers_ecran(p[0], p[1]))
+	c.choisir_destination()
+	_resultat(not c.choisie.is_empty() and recu == [c.choisie["id"]] and c.fiche.text.contains("destination"),
+		"Carte : choisir une destination", c.fiche.text.replace("\n", " · "))
+	c.zoomer(1.0e5)
+	_resultat(c.demi > 1000.0 and c.etoiles_vues.is_empty(), "Carte : dézoomer", "%.0f pc de demi-largeur" % c.demi)
+	c.queue_free()
+	await _attendre(2)
+	# dans le jeu : F9
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var pg: PackedFloat64Array = jeu.position_galaxie()
+	var d := _dist(pg, jeu.galaxie.maison)
+	jeu.clics["carte_galaxie"] = true
+	await _attendre(3)
+	var ouverte: bool = jeu.carte_galaxie != null and get_viewport().disable_3d
+	if ouverte:
+		jeu.carte_galaxie.zoomer_sur_vaisseau(25.0 * Galaxie.ANNEE_LUMIERE_PC)
+		var e2: Dictionary = jeu.carte_galaxie.etoiles_vues[0]["e"]
+		jeu.carte_galaxie.choisir(e2)
+		jeu.carte_galaxie.choisir_destination()
+		var k := InputEventKey.new()
+		k.keycode = KEY_ESCAPE
+		k.pressed = true
+		Input.parse_input_event(k)
+		await _attendre(3)
+	_resultat(ouverte and jeu.carte_galaxie == null and not get_viewport().disable_3d and jeu.destination_galaxie != "" and d < 1e-3,
+		"Jeu : F9 ouvre la carte", "vaisseau à %s pc de la maison dans la galaxie ; carte ouverte : %s, fermée par Échap ; destination « %s »" % [String.num_scientific(d), ouverte, jeu.destination_galaxie])
+	jeu.queue_free()
+	await _attendre(3)
+
+
+func _tests_systemes() -> void:
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var rep = Reperes.new()
+	var n0: int = rep.systemes.size()
+	var etoiles: Array = g.etoiles_autour(g.maison, 12.0, 0.5)
+	var e: Dictionary = etoiles[0]
+	for x in etoiles:
+		if x.has("compagnon"):
+			e = x
+			break
+	var i: int = rep.ajouter_etoile_galaxie(g, e)
+	var i2: int = rep.ajouter_etoile_galaxie(g, e)
+	var s: Dictionary = rep.systemes[i]
+	var o: PackedFloat64Array = s["o"]
+	var s0: PackedFloat64Array = rep.solaire.soleil(0.0)
+	var d_m := _dist(o, s0)
+	var d_pc := _dist(e["p"], g.maison)
+	_resultat(i == n0 and i2 == i and absf(d_m / Galaxie.PARSEC - d_pc) < 1e-9 * d_pc and s["etoiles"].size() == 2,
+		"L'étoile devient un système", "%s : système n° %d, à %.3f al du Soleil (%.3f al dans la galaxie), %d étoiles, vitesse vue du Soleil %.1f km/s" % [
+		s["nom"], i, d_m / Galaxie.PARSEC / Galaxie.ANNEE_LUMIERE_PC, d_pc / Galaxie.ANNEE_LUMIERE_PC, s["etoiles"].size(), float(s["vitesse"]) / 1000.0])
+	var a: Dictionary = s["etoiles"][0]
+	_resultat(absf(float(a["gm"]) / Reperes.GM_SOLEIL - float(e["masse"])) < 1e-9 and absf(float(a["temperature"]) - float(e["temperature"])) < 1e-6,
+		"Masse et lumière de l'étoile", "%s : %.3f Soleil, %.0f K, saut d'essai à %s UA" % [a["nom"], float(e["masse"]), float(e["temperature"]), str(snappedf(rep.distance_saut(i) / Reperes.UA, 0.001))])
+
+
+func _tests_saut_en_jeu() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var g = jeu.galaxie
+	var etoiles: Array = g.etoiles_autour(g.maison, 15.0, 0.7)
+	var e: Dictionary = etoiles[0]
+	for x in etoiles:
+		if not x.has("compagnon") and String(x["type"]).begins_with("naine"):
+			e = x
+			break
+	jeu.ouvrir_carte_galaxie()
+	await _attendre(2)
+	jeu.carte_galaxie.choisir(e)
+	jeu.carte_galaxie.bouton_saut.pressed.emit()
+	await _attendre(30)
+	var i: int = jeu.systeme_destination
+	var v = jeu.vaisseau
+	var r := sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz)
+	var attendu: float = jeu.reperes.distance_saut(i)
+	var ligne: String = jeu._ligne_repere()
+	_resultat(jeu.carte_galaxie == null and jeu.reperes.courant == i and absf(r - attendu) < 0.01 * attendu and not v.ecrase and ligne.contains(String(e["nom"])),
+		"Saut d'essai vers une étoile inventée", "%s (%s) : en orbite à %s UA ; %s" % [e["nom"], e["type"], str(snappedf(r / Reperes.UA, 0.001)), ligne.split("\n")[0]])
+	# la lumière : une naine (pas comme le Soleil) prend l'emplacement « compagne », avec sa vraie température
+	var c = jeu.lumiere.compagne
+	_resultat(absf(float(c.temperature) - float(e["temperature"])) < 1.0 and String(c.nom) == String(e["nom"]),
+		"Lumière de l'étoile", "emplacement « compagne » : %s, %.0f K (étoile : %.0f K), rayon %.3f Soleil" % [c.nom, float(c.temperature), float(e["temperature"]), float(c.rayon) / 6.957e8])
+	jeu.queue_free()
+	await _attendre(3)

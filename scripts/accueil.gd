@@ -17,6 +17,7 @@ const Style = preload("res://scripts/atelier/style.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
+const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 
 var _etoiles := PackedVector3Array()   # x, y (0..1), éclat
 var liste_plans: ItemList
@@ -33,6 +34,13 @@ var _bases: Array = []                 # chemins des départs ("" = vide)
 var texte_nouveau: Label               # message d'erreur de la fenêtre
 var dossier_vaisseaux := Edition.DOSSIER   # où le nouveau vaisseau est enregistré (les tests en prennent un autre)
 var ouvrir_apres_creation := true      # les tests restent sur l'accueil
+## La galaxie (fil « Créer la galaxie du jeu ») : bouton et fenêtre de choix.
+var bouton_galaxie: Button
+var panneau_galaxie: PanelContainer
+var choix_modes := {}                  # mode → bouton
+var champ_graine: SpinBox
+var texte_galaxie: Label
+var _mode_galaxie := Partie.GALAXIE_VOIE_LACTEE
 
 
 func _ready() -> void:
@@ -96,6 +104,9 @@ func _creer_interface() -> void:
 	var helios := _gros_bouton("HELIOS-9 · PROGRAMMES", "Écrire et tester les programmes des ordinateurs du vaisseau (en vol : F7)")
 	helios.pressed.connect(ouvrir_helios9)
 	centre.add_child(helios)
+	bouton_galaxie = _gros_bouton("GALAXIE", "La Voie lactée, une galaxie inventée à partir d'une graine, ou une nouvelle au hasard à chaque partie")
+	bouton_galaxie.pressed.connect(montrer_galaxies)
+	centre.add_child(bouton_galaxie)
 	texte_vaisseau = Style.label("", 14, Style.TEXTE_DOUX)
 	texte_vaisseau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	centre.add_child(texte_vaisseau)
@@ -136,6 +147,8 @@ func _creer_interface() -> void:
 			ouvrir_plan(s[0]))
 	h.add_child(ouvrir)
 	_creer_fenetre_nouveau()
+	_creer_panneau_galaxie()
+	_maj_bouton_galaxie()
 	# écran de chargement
 	chargement = Style.label("Chargement…", 24, Color.WHITE)
 	chargement.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -236,6 +249,114 @@ func creer_nouveau() -> String:
 	if ouvrir_apres_creation:
 		ouvrir_atelier()
 	return String(r["chemin"])
+
+
+func _creer_panneau_galaxie() -> void:
+	panneau_galaxie = PanelContainer.new()
+	panneau_galaxie.set_anchors_preset(Control.PRESET_CENTER)
+	panneau_galaxie.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panneau_galaxie.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panneau_galaxie.custom_minimum_size = Vector2(600, 0)
+	panneau_galaxie.add_theme_stylebox_override("panel", Style.boite(Style.FOND_CLAIR, Style.ACCENT.darkened(0.4), 8, 16.0))
+	panneau_galaxie.visible = false
+	add_child(panneau_galaxie)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panneau_galaxie.add_child(v)
+	v.add_child(Style.label("CHOISIR LA GALAXIE", 13, Style.TEXTE_DOUX))
+	for m in [[Partie.GALAXIE_VOIE_LACTEE, "Voie lactée", "notre galaxie : le vrai Soleil, les vraies étoiles proches"],
+			[Partie.GALAXIE_GRAINE, "Graine", "une galaxie inventée, toujours la même pour le même nombre"],
+			[Partie.GALAXIE_HASARD, "Au hasard", "une nouvelle galaxie à chaque partie"]]:
+		var b := Style.bouton("%s — %s" % [m[1], m[2]], 15)
+		b.toggle_mode = true
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var mode: String = m[0]
+		b.pressed.connect(func(): choisir_mode_galaxie(mode))
+		choix_modes[mode] = b
+		v.add_child(b)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(Style.label("Graine :", 15))
+	champ_graine = SpinBox.new()
+	champ_graine.min_value = 1
+	champ_graine.max_value = 2147483646
+	champ_graine.step = 1
+	champ_graine.rounded = true
+	champ_graine.custom_minimum_size = Vector2(200, 0)
+	champ_graine.value_changed.connect(func(_x): _maj_resume_galaxie())
+	h.add_child(champ_graine)
+	var des := Style.bouton("🎲 Tirer une graine", 14)
+	des.pressed.connect(func():
+		champ_graine.value = Galaxie.graine_au_hasard()
+		choisir_mode_galaxie(Partie.GALAXIE_GRAINE))
+	h.add_child(des)
+	v.add_child(h)
+	texte_galaxie = Style.label("", 14, Style.TEXTE_DOUX)
+	texte_galaxie.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texte_galaxie.custom_minimum_size = Vector2(560, 90)
+	v.add_child(texte_galaxie)
+	var bas := HBoxContainer.new()
+	bas.add_theme_constant_override("separation", 10)
+	bas.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(bas)
+	var annuler := Style.bouton("Annuler")
+	annuler.pressed.connect(func(): panneau_galaxie.visible = false)
+	bas.add_child(annuler)
+	var ok := Style.bouton_principal("Garder ce choix", 15)
+	ok.pressed.connect(valider_galaxie)
+	bas.add_child(ok)
+
+
+func montrer_galaxies() -> void:
+	var c := Partie.galaxie_choisie()
+	champ_graine.set_value_no_signal(int(c[1]))
+	choisir_mode_galaxie(String(c[0]))
+	panneau_galaxie.visible = true
+
+
+func choisir_mode_galaxie(mode: String) -> void:
+	_mode_galaxie = mode
+	for m in choix_modes:
+		choix_modes[m].set_pressed_no_signal(m == mode)
+	champ_graine.editable = mode == Partie.GALAXIE_GRAINE
+	_maj_resume_galaxie()
+
+
+func _maj_resume_galaxie() -> void:
+	if _mode_galaxie == Partie.GALAXIE_HASARD:
+		texte_galaxie.text = "Une graine sera tirée au hasard au début de chaque partie : une galaxie que personne n'a encore vue.\nSa graine s'affiche sur la carte (F9), pour la retrouver plus tard."
+		return
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE if _mode_galaxie == Partie.GALAXIE_VOIE_LACTEE else int(champ_graine.value))
+	var r: Dictionary = g.resume()
+	texte_galaxie.text = "%s : %.0f milliards d'étoiles, %d bras, %s années-lumière de rayon.\nLa maison est à %s années-lumière du centre ; elle y tourne à %.0f km/s (un tour en %.0f millions d'années)." % [
+		r["nom"], float(r["etoiles"]) / 1e9, int(r["bras"]), _milliers(float(r["rayon_al"])), _milliers(float(r["maison_al"])),
+		float(r["rotation_km_s"]), float(r["tour_millions_ans"])]
+
+
+static func _milliers(x: float) -> String:
+	var s := str(int(round(x)))
+	var t := ""
+	while s.length() > 3:
+		t = " " + s.substr(s.length() - 3) + t
+		s = s.substr(0, s.length() - 3)
+	return s + t
+
+
+func valider_galaxie() -> void:
+	Partie.choisir_galaxie(_mode_galaxie, int(champ_graine.value))
+	panneau_galaxie.visible = false
+	_maj_bouton_galaxie()
+
+
+func _maj_bouton_galaxie() -> void:
+	var c := Partie.galaxie_choisie()
+	match String(c[0]):
+		Partie.GALAXIE_GRAINE:
+			bouton_galaxie.text = "GALAXIE · graine %d" % int(c[1])
+		Partie.GALAXIE_HASARD:
+			bouton_galaxie.text = "GALAXIE · au hasard"
+		_:
+			bouton_galaxie.text = "GALAXIE · Voie lactée"
 
 
 func _gros_bouton(texte: String, aide: String) -> Button:

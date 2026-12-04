@@ -591,6 +591,92 @@ func _trouver_catalogue(lumiere) -> void:
 
 
 # =====================================================================
+# LA GALAXIE : LES ÉTOILES INVENTÉES DEVIENNENT DE VRAIS SYSTÈMES
+# =====================================================================
+## identifiant d'étoile de la galaxie → indice du système
+var _systemes_galaxie := {}
+
+
+## Fait de l'étoile e (fabriquée par galaxie.gd) un vrai système : son repère, sa gravité, sa lumière, comme
+## Alpha du Centaure. Sa place et sa vitesse viennent de la galaxie (au temps 0 du vol), vues de B : la ligne
+## droite suffit pour les durées d'un voyage (le tour de la galaxie prend 200 millions d'années). Une étoile double
+## garde sa compagne à sa vraie séparation, dans une direction tirée de son identifiant. Renvoie l'indice.
+func ajouter_etoile_galaxie(galaxie, e: Dictionary) -> int:
+	var id := String(e["id"])
+	if _systemes_galaxie.has(id):
+		return _systemes_galaxie[id]
+	var s_b: PackedFloat64Array = solaire.soleil(0.0)
+	var vs_b: PackedFloat64Array = solaire.vitesse_soleil(0.0)
+	var d: PackedFloat64Array = galaxie.vers_maison_m(e["p"])
+	var ve: PackedFloat64Array = e["v"]
+	var vm: PackedFloat64Array = galaxie.vitesse_maison
+	var dv: PackedFloat64Array = galaxie.g_vers_ciel(PackedFloat64Array([ve[0] - vm[0], ve[1] - vm[1], ve[2] - vm[2]]))
+	var o := PackedFloat64Array([s_b[0] + d[0], s_b[1] + d[1], s_b[2] + d[2]])
+	var v := PackedFloat64Array([vs_b[0] + dv[0] * 1000.0, vs_b[1] + dv[1] * 1000.0, vs_b[2] + dv[2] * 1000.0])
+	var sys := _systeme(String(e["nom"]), false, o, v)
+	sys["galaxie"] = id
+	var principale := _etoile_galaxie(String(e["nom"]) + " A" if e.has("compagnon") else String(e["nom"]), e,
+		PackedFloat64Array([0.0, 0.0, 0.0]))
+	sys["etoiles"] = [principale]
+	# La lumière : l'emplacement « Soleil » du système de lumière a la couleur et l'éclat de surface du Soleil ;
+	# l'emplacement « compagne » prend la vraie température et le vrai rayon de l'étoile. L'étoile principale
+	# va donc dans l'emplacement « compagne », sauf si elle ressemble au Soleil (5 200 à 6 400 K) ; notre Soleil,
+	# au loin, garde alors l'autre emplacement. Une compagne d'étoile double prend la place qui reste (si elle
+	# ressemble au Soleil, ou si la principale y est déjà) ; sinon elle ne compte que pour la gravité.
+	sys["lumiere_soleil"] = -1
+	sys["lumiere_compagne"] = -1
+	var libres := [0]
+	if e.has("compagnon"):
+		var c: Dictionary = e["compagnon"]
+		var r := RandomNumberGenerator.new()
+		r.seed = id.hash()
+		var dir := Vector3(r.randfn(), r.randfn(), r.randfn()).normalized()
+		var sep: float = float(c["separation_ua"]) * UA
+		sys["etoiles"].append(_etoile_galaxie(String(e["nom"]) + " B", c, PackedFloat64Array([dir.x * sep, dir.y * sep, dir.z * sep])))
+		libres.append(1)
+	for k in libres:
+		var et: Dictionary = sys["etoiles"][k]
+		if et.get("trou_noir", false):
+			continue   # un trou noir n'éclaire pas
+		var t: float = et["temperature"]
+		if t >= 5200.0 and t <= 6400.0 and sys["lumiere_soleil"] < 0:
+			sys["lumiere_soleil"] = k
+		elif sys["lumiere_compagne"] < 0:
+			sys["lumiere_compagne"] = k
+		elif sys["lumiere_soleil"] < 0 and t >= 5200.0 and t <= 6400.0:
+			sys["lumiere_soleil"] = k
+	systemes.append(sys)
+	_systemes_galaxie[id] = systemes.size() - 1
+	return systemes.size() - 1
+
+
+static func _etoile_galaxie(nom: String, e: Dictionary, p: PackedFloat64Array) -> Dictionary:
+	var et := _etoile(nom, float(e["masse"]), float(e["rayon"]), float(e["temperature"]), p)
+	et["type"] = e["type"]
+	et["luminosite"] = e["luminosite"]
+	if e.get("trou_noir", false):
+		et["trou_noir"] = true
+		et["rayon"] = float(et["gm"]) / (2.0 * C * C)   # l'horizon en coordonnées isotropes
+		et["temperature"] = 0.0
+	return et
+
+
+## Distance (m) d'un saut d'essai vers l'étoile principale du système i : là où elle chauffe autant que le Soleil
+## chez nous (√L UA), jamais à moins de 30 de ses rayons ni de 50 000 km.
+func distance_saut(i: int) -> float:
+	var e: Dictionary = systemes[i]["etoiles"][0]
+	return maxf(maxf(sqrt(float(e.get("luminosite", 1.0))) * UA, 30.0 * float(e["rayon"])), 5.0e7)
+
+
+## Saut d'essai vers le système i (comme la touche M) : en orbite ronde autour de son étoile principale.
+func aller_systeme(v, i: int) -> void:
+	if courant != i:
+		passer(v, i)
+	v.placer_en_orbite(distance_saut(i))
+	v.orientation = Quaternion(Vector3.UP, PI * 0.5)   # l'avant regarde vers l'étoile
+
+
+# =====================================================================
 # EINSTEIN B : LE TROU NOIR
 # =====================================================================
 ## Indice du système de Gaia BH1.
