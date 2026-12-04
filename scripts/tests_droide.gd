@@ -60,7 +60,7 @@ func _ready() -> void:
 	var d = Droide.new()
 	add_child(d)
 	d.installer(jeu, null, null)
-	_partie_sans_ia(d, jeu)
+	await _partie_sans_ia(d, jeu)
 	if "--sans-ia" in OS.get_cmdline_user_args():
 		await _partie_dans_le_jeu()
 		_fin()
@@ -96,6 +96,8 @@ func _partie_dans_le_jeu() -> void:
 		j.droide.programme_propose = "start %s\nwait (60)\nstop %s" % [noms[0], noms[0]]
 		var r: String = j.droide.installer_programme()
 		_verifier("« installe le programme » l'envoie à l'ordinateur de bord", r.contains("installé"), r)
+		var c2: Dictionary = j.droide.programme_cible("Explique le programme r7")
+		_verifier("« explique le programme r7 » lit le programme installé", c2.get("texte", "") == j.droide.programme_propose, str(c2))
 		j.helios.arreter()
 	if ClassDB.class_exists("NobodyWhoChat") and FileAccess.file_exists(Droide.MODELE) and not "--sans-ia" in OS.get_cmdline_user_args():
 		var ok: bool = await j.droide.charger()
@@ -189,11 +191,21 @@ func _partie_sans_ia(d, jeu) -> void:
 	for c in [["Explique-moi la commande wait.", "expliquer"], ["C'est quoi always repeat ?", "expliquer"],
 			["Écris un programme qui allume engine 3 secondes", "ecrire"], ["Installe le programme.", "installer"],
 			["Lance les programmes.", "lancer"], ["Arrête les programmes", "arreter"], ["Sors le train.", ""],
-			["Arrête-nous ici.", ""], ["Que fait send ?", "expliquer"]]:
+			["Arrête-nous ici.", ""], ["Que fait send ?", "expliquer"], ["Explique le programme r7.", "expliquer_programme"],
+			["Que fait mon programme ?", "expliquer_programme"], ["Corrige le programme moteur", "corriger"],
+			["Pourquoi mon programme est refusé ?", "corriger"], ["Explique ce code :\n```\nstart engine\n```", "expliquer_programme"],
+			["Répare ce code :\nstart engin", "corriger"], ["Pourquoi on tourne ?", ""]]:
 		_verifier("HEL-Lang : « %s » → %s" % [c[0], c[1] if c[1] != "" else "pas HEL-Lang"], Droide.genre_hel(c[0]) == c[1], Droide.genre_hel(c[0]))
 	_verifier("extraire le code entre ```", DroideHel.extraire_code("<think></think>Voilà :\n```hel\nstart engine\nwait (60)\n```\nFini.") == "start engine\nwait (60)")
 	_verifier("corrige « always repeat (5) » en « repeat (5) »", DroideHel.corriger("always repeat (5)\n    start engine") == "repeat (5)\n    start engine")
 	_verifier("installer sans programme écrit : refusé poliment", d.installer_programme().contains("pas encore"))
+	_verifier("expliquer sans programme : R-7 demande lequel", d.programme_cible("explique le programme").has("erreur"))
+	var cible: Dictionary = d.programme_cible("Explique ce code :\n```\nstart engine\nwait (60)\n```")
+	_verifier("le code écrit dans l'ordre est lu", cible.get("texte", "") == "start engine\nwait (60)", str(cible))
+	_verifier("le code après un retour à la ligne est lu", d.programme_cible("Corrige :\nstart engin").get("texte", "") == "start engin")
+	_verifier("la demande de correction donne l'erreur du moteur et le code",
+		DroideHel.demande_correction("start engin", "ligne 1 : Appareil inconnu") == "Corrige ce programme (erreur du moteur : ligne 1 : Appareil inconnu) :\n```\nstart engin\n```")
+	_verifier("la demande d'explication a la forme de l'entraînement", DroideHel.demande_explication("stop engine\n") == "Explique ce programme :\n```\nstop engine\n```")
 	if DroideHel.disponible():
 		_verifier("R-7 connaît les commandes du moteur C++ (%d)" % DroideHel.commandes().size(), DroideHel.commandes().size() > 30)
 		for c in [["Explique-moi la commande wait.", "wait ("], ["C'est quoi always repeat ?", "always repeat"], ["Comment on envoie un message ?", "send"],
@@ -204,6 +216,10 @@ func _partie_sans_ia(d, jeu) -> void:
 			var code := String(ex[1]).replace("{moteur}", "engine")
 			_verifier("exemple vérifié par le moteur : %s" % ex[0], bool(DroideHel.verifier(code, PackedStringArray(["engine"]))["ok"]), DroideHel.verifier(code, PackedStringArray(["engine"]))["erreurs"])
 		_verifier("un programme faux est refusé par le moteur", not bool(DroideHel.verifier("start moteur imaginaire", PackedStringArray(["engine"]))["ok"]))
+		var lignes := DroideHel.expliquer_lignes("start engine\nwait (60)")
+		_verifier("explication sans IA : une ligne par instruction", lignes.split("\n").size() == 2 and lignes.begins_with("1. start engine → "), lignes)
+		var deja_bon: String = await d.corriger_programme("Corrige :\nstart engine")
+		_verifier("corriger un programme déjà accepté : R-7 le dit", deja_bon.contains("accepte"), deja_bon)
 		var consigne := DroideHel.consigne_code("envoie la température toutes les secondes", PackedStringArray(["engine", "cooler"]))
 		_verifier("la consigne d'écriture cite send et les appareils", consigne.contains("send") and consigne.contains("engine, cooler"))
 	else:
@@ -245,6 +261,14 @@ func _partie_avec_ia(d, jeu) -> void:
 			var t1 := Time.get_ticks_msec()
 			await d.ordonner(a[0])
 			_verifier("module HEL-Lang entraîné : « %s » (%.1f s)" % [a[0], (Time.get_ticks_msec() - t1) / 1000.0], d.programme_propose == a[1], d.programme_propose)
+		var t2 := Time.get_ticks_msec()
+		var ex: String = await d.ordonner("Explique ce programme :\n```\nrepeat (3)\n    start engine\n    wait (240)\n    stop engine\n```")
+		_verifier("module HEL-Lang : explique un programme (%.1f s)" % ((Time.get_ticks_msec() - t2) / 1000.0),
+			"hel_expliquer_programme" in d.appels and ex.contains("3 fois") and ex.contains("4 secondes") and ex.contains("engine"), ex)
+		t2 = Time.get_ticks_msec()
+		var co: String = await d.ordonner("Corrige ce programme :\n```\nalways repeat (4)\n    start engine\n    wait (60)\n    stop engine\n```")
+		_verifier("module HEL-Lang : corrige un programme refusé (%.1f s)" % ((Time.get_ticks_msec() - t2) / 1000.0),
+			d.programme_propose == "repeat (4)\n    start engine\n    wait (60)\n    stop engine", co)
 	else:
 		print("(module HEL-Lang entraîné absent : %s)" % Droide.MODELE_HEL)
 	# le petit modèle n'est pas parfait : on accepte 2 ratés

@@ -129,6 +129,20 @@ static func expliquer(texte: String) -> String:
 	return "« %s » : %s Exemple :\n%s" % [c["syntax"], c["help"], c["example"]]
 
 
+## Explication sans IA : chaque ligne avec l'aide de sa commande (table du moteur).
+static func expliquer_lignes(code: String) -> String:
+	var out := PackedStringArray()
+	var n := 0
+	for l in code.split("\n"):
+		n += 1
+		var t := l.strip_edges()
+		if t == "":
+			continue
+		var c := chercher(t, 1)
+		out.append("%d. %s → %s" % [n, t, String(c[0]["help"]) if not c.is_empty() else "?"])
+	return "\n".join(out)
+
+
 ## Consigne pour faire ÉCRIRE un programme au petit modèle (pas d'outils : il répond juste le code).
 static func consigne_code(demande: String, appareils: PackedStringArray) -> String:
 	var moteur := appareils[0] if appareils.size() > 0 else "engine"
@@ -154,8 +168,20 @@ static func consigne_code(demande: String, appareils: PackedStringArray) -> Stri
 ## Consigne courte du modèle ENTRAÎNÉ sur HEL-Lang (outils/droide) : il a appris le langage, il n'a besoin
 ## que des noms des appareils. Courte = rapide à lire pour le petit processeur (quelques secondes de moins).
 static func consigne_courte(appareils: PackedStringArray) -> String:
-	return "Tu écris des programmes HEL-Lang pour les ordinateurs du vaisseau. Réponds seulement avec le code. " \
+	return "Tu écris, expliques et corriges des programmes HEL-Lang pour les ordinateurs du vaisseau. " \
+		+ "Pour écrire ou corriger, réponds seulement avec le code ; pour expliquer, réponds en français simple. " \
 		+ "Appareils : " + ", ".join(appareils.slice(0, 30)) + "."
+
+
+## Demande faite au module entraîné pour expliquer un programme (même forme qu'à l'entraînement).
+static func demande_explication(code: String) -> String:
+	return "Explique ce programme :\n```\n" + code.strip_edges() + "\n```"
+
+
+## Demande faite au module entraîné pour corriger un programme refusé, avec la vraie erreur du moteur.
+static func demande_correction(code: String, erreurs: String, consigne := "") -> String:
+	return (consigne if consigne != "" else "Corrige ce programme") + " (erreur du moteur : " + erreurs + ") :\n```\n" \
+		+ code.strip_edges() + "\n```"
 
 
 ## Les n exemples les plus proches de la demande (mots en commun), le plus proche en DERNIER (le petit
@@ -179,7 +205,7 @@ static func exemples_proches(demande: String, n: int) -> Array:
 
 
 ## Le code dans la réponse du modèle (entre ``` si présents ; réflexion cachée et texte autour enlevés).
-static func extraire_code(reponse: String) -> String:
+static func extraire_code(reponse: String, reparer := true) -> String:
 	var t := reponse
 	var debut := t.find("<think>")
 	while debut != -1:
@@ -198,7 +224,8 @@ static func extraire_code(reponse: String) -> String:
 		if l.strip_edges().begins_with("Demande"):
 			continue
 		lignes.append(l.replace("\t", "    ").rstrip(" "))
-	return corriger(("\n".join(lignes)).strip_edges(false, true).lstrip("\n"))
+	var code := ("\n".join(lignes)).strip_edges(false, true).lstrip("\n")
+	return corriger(code) if reparer else code
 
 
 ## Petites fautes que le petit modèle fait souvent, corrigées sans rien inventer :

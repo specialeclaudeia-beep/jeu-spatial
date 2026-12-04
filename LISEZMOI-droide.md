@@ -20,6 +20,11 @@
     VRAI moteur le vérifie ; un programme refusé n'est jamais montré (un 2e essai avec l'erreur du moteur).
     Il faut relire : la syntaxe est garantie, pas le sens. Avec le module entraîné `ia/r7-hel.gguf`
     (outils/droide/LISEZMOI.md) : 9 programmes justes sur 11 demandes écrites à la main, ~1 s (sans : 3 sur 7).
+  - Nouveau (04/12 soir, module v2) : « Explique le programme moteur », « que fait mon programme ? », ou du code
+    collé après « Explique ce code : » : R-7 raconte en français ce que fait le programme (durées en secondes).
+    « Corrige le programme moteur », « pourquoi mon programme est refusé ? » : le moteur dit la faute, R-7 corrige,
+    le moteur vérifie la correction ; « installe le programme » remet la version corrigée sous le même nom.
+    Sans nom de programme, R-7 parle du dernier qu'il a écrit. Banc de 24 demandes à la main : 24 justes (avant : 4).
   - « Installe le programme » : l'envoie sur l'ordinateur de bord (fichier r7.program, rangé dans le catalogue des
     versions) et le lance. « Lance / arrête les programmes » : comme la touche HELIOS-9.
 - La réponse affichée est celle de la fonction vraiment appelée (le petit modèle reformulait parfois de travers).
