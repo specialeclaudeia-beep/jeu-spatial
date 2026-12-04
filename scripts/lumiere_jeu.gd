@@ -74,6 +74,10 @@ var soleil = Soleil.new()
 var compagne = EtoileProche.new()
 var oeil = Oeil.new()
 var etoiles = Etoiles.new()
+## La galaxie vue d'où l'on est (galaxie/ciel_jeu.gd) : pôle, centre, et lueur (fond, bande, bulbe en cd/m², largeur).
+var pole_galaxie := Etoiles.pole_galaxie()
+var centre_galaxie := Etoiles.centre_galaxie()
+var fond_galaxie := Vector4(7.0e-5, 3.6e-4, 7.0e-4, 0.14)
 var noeud_etoiles: MultiMeshInstance3D
 ## Einstein B : lumière courbée par un trou noir. Le 2e nœud d'étoiles dessine les images « de l'autre
 ## côté » (mêmes étoiles, même MultiMesh) ; il n'est visible que près d'un trou noir.
@@ -433,8 +437,9 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	_g("compagnon_temperature", compagne.temperature)
 	var cc: Color = compagne.couleur()
 	_g("compagnon_couleur", Vector3(cc.r, cc.g, cc.b))
-	_g("ciel_pole_galaxie", Etoiles.pole_galaxie())
-	_g("ciel_centre_galaxie", Etoiles.centre_galaxie())
+	_g("ciel_pole_galaxie", pole_galaxie)
+	_g("ciel_centre_galaxie", centre_galaxie)
+	_g("ciel_galaxie_fond", fond_galaxie)
 	_g("oeil_vitesse", beta)
 	var vu: Array = Etoiles.aberration(s, beta)
 	_g("soleil_direction_vue", vu[0])

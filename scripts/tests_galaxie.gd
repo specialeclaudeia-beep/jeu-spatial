@@ -7,6 +7,7 @@ const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
 const Partie = preload("res://scripts/partie.gd")
 const Reperes = preload("res://scripts/physique/reperes.gd")
+const CielGalaxie = preload("res://scripts/galaxie/ciel_galaxie.gd")
 
 var reussis := 0
 var rates := 0
@@ -20,6 +21,8 @@ func _ready() -> void:
 	await _tests_choix_et_carte()
 	_tests_systemes()
 	await _tests_saut_en_jeu()
+	_tests_ciel()
+	await _tests_ciel_en_jeu()
 	print("=== Galaxie : %d / %d réussis ===" % [reussis, reussis + rates])
 	get_tree().quit(0 if rates == 0 else 1)
 
@@ -116,13 +119,16 @@ func _tests_etoiles() -> void:
 	var trop_pres := 0
 	var trop_brillante := 0
 	for e in pres:
+		if e.get("reelle", false):
+			continue
 		var d := _dist(e["p"], g1.maison)
 		if d < Galaxie.VIDE_AUTOUR_DU_SOLEIL:
 			trop_pres += 1
-		if float(e["magnitude_absolue"]) + 5.0 * log(d / 10.0) / log(10.0) <= 6.5:
+		if float(e["magnitude_absolue"]) + 5.0 * log(d / 10.0) / log(10.0) <= 7.0 or (d < 25.0 and float(e["magnitude_absolue"]) <= 13.0):
 			trop_brillante += 1
 	_resultat(trop_pres == 0 and trop_brillante == 0 and pres.size() > 500, "Le vrai ciel près du Soleil",
-		"%d étoiles inventées dans 15 pc, aucune à moins de 4,3 al ni visible à l'œil nu" % pres.size())
+		"%d étoiles dans 15 pc, aucune inventée à moins de 4,3 al, ni visible à l'œil nu, ni là où le catalogue est complet" % pres.size())
+	_tests_reelles(g1)
 	# l'identifiant permet de la retrouver
 	var e0: Dictionary = liste[liste.size() / 2]
 	var g4 = Galaxie.creer(Galaxie.VOIE_LACTEE)
@@ -334,5 +340,89 @@ func _tests_saut_en_jeu() -> void:
 	var c = jeu.lumiere.compagne
 	_resultat(absf(float(c.temperature) - float(e["temperature"])) < 1.0 and String(c.nom) == String(e["nom"]),
 		"Lumière de l'étoile", "emplacement « compagne » : %s, %.0f K (étoile : %.0f K), rayon %.3f Soleil" % [c.nom, float(c.temperature), float(e["temperature"]), float(c.rayon) / 6.957e8])
+	jeu.queue_free()
+	await _attendre(3)
+
+
+func _tests_reelles(g) -> void:
+	var t0 := Time.get_ticks_msec()
+	var pres: Array = g.etoiles_autour(g.maison, 3.0)
+	var ms := Time.get_ticks_msec() - t0
+	var trouve := {}
+	for e in pres:
+		trouve[String(e["nom"])] = e
+	var ok := trouve.has("Sirius") and trouve.has("Proxima Centauri") and trouve.has("Barnard's Star")
+	var detail := "%d vraies étoiles lues (%d ms) ; " % [g.nombre_reelles, ms]
+	if ok:
+		var si: Dictionary = trouve["Sirius"]
+		var dsi := _dist(si["p"], g.maison) / Galaxie.ANNEE_LUMIERE_PC
+		var dpr := _dist(trouve["Proxima Centauri"]["p"], g.maison) / Galaxie.ANNEE_LUMIERE_PC
+		ok = absf(dsi - 8.6) < 0.1 and absf(dpr - 4.24) < 0.05 and absf(float(si["temperature"]) - 9940.0) < 300.0
+		detail += "Sirius à %.2f al (%s, %.0f K), Proxima à %.2f al" % [dsi, si["type"], float(si["temperature"]), dpr]
+	_resultat(ok, "Les vraies étoiles proches", detail)
+	var rep = Reperes.new()
+	var n0: int = rep.systemes.size()
+	var i: int = rep.ajouter_etoile_galaxie(g, trouve.get("Rigil Kentaurus", {"id": "x"})) if trouve.has("Rigil Kentaurus") else -1
+	_resultat(i >= 0 and i < n0 and String(rep.systemes[i]["nom"]) == "Alpha du Centaure", "Une vraie étoile déjà dans le jeu",
+		"Rigil Kentaurus → système « %s »" % (rep.systemes[i]["nom"] if i >= 0 else "?"))
+
+
+func _tests_ciel() -> void:
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var t0 := Time.get_ticks_msec()
+	var c := CielGalaxie.calculer(g, g.maison, 0.0, 9096)
+	var ms := Time.get_ticks_msec() - t0
+	var noms: PackedStringArray = c["noms"]
+	var fond: Vector4 = c["fond"]
+	_resultat(noms.size() > 7000 and noms[0] == "Sirius" and absf(fond.y / CielGalaxie.FOND_SOLEIL.y - 1.0) < 0.01,
+		"Le ciel calculé depuis la maison", "%d étoiles à l'œil nu (%d ms), la plus brillante : %s ; lueur de la bande ×%.3f" % [noms.size(), ms, noms[0], fond.y / CielGalaxie.FOND_SOLEIL.y])
+	var o := PackedFloat64Array([-3000.0, 0.0, 10.0])
+	t0 = Time.get_ticks_msec()
+	var c2 := CielGalaxie.calculer(g, o, 0.0, 9096)
+	var f2: Vector4 = c2["fond"]
+	var centre: Vector3 = c2["centre"]
+	var vers: PackedFloat64Array = g.g_vers_ciel(PackedFloat64Array([1.0, 0.0, 0.0]))
+	_resultat(int(c2["nombre"]) > 500 and f2.y > fond.y and f2.z > fond.z and centre.dot(Vector3(vers[0], vers[1], vers[2])) > 0.999,
+		"Le ciel à 10 000 al du centre", "%d étoiles (%d ms) ; bande ×%.2f, bulbe ×%.2f plus lumineux qu'à la maison" % [int(c2["nombre"]), Time.get_ticks_msec() - t0, f2.y / fond.y, f2.z / fond.z])
+	var haut := PackedFloat64Array([-8178.0, 0.0, 3000.0])
+	var f3: Vector4 = CielGalaxie.lueur_galaxie(g, haut)[2]
+	_resultat(f3.y < 0.3 * fond.y and f3.w > fond.w, "Le ciel vu de très au-dessus du disque", "bande ×%.3f, largeur %.2f rad" % [f3.y / fond.y, f3.w])
+	# l'idée de Gwenaël : la zone préparée se resserre quand on va vite
+	var lente := CielGalaxie.zone_a_preparer(g.maison, PackedFloat64Array([0.0, 50.0, 0.0]), 1000.0)
+	var rapide := CielGalaxie.zone_a_preparer(g.maison, PackedFloat64Array([0.0, 290000.0, 0.0]), 10.0)
+	var copie = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var n: int = CielGalaxie.preparer(copie, rapide)
+	var g2 = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var repris: int = g2.fusionner_cache(copie)
+	var t1 := Time.get_ticks_usec()
+	var la: Array = g2.etoiles_autour(rapide[0], float(rapide[1]))
+	var us := Time.get_ticks_usec() - t1
+	_resultat(float(lente[1]) > 14.0 and float(rapide[1]) < 3.0 and la.size() == n and repris > 0,
+		"Préparer la route (idée de Gwenaël)", "zone de %.1f pc à 50 km/s, %.1f pc à 0,97 c, à %.2f pc devant ; %d étoiles préparées à part, reprises (%d cubes) et relues en %d µs" % [
+		float(lente[1]), float(rapide[1]), _dist(rapide[0], g.maison), n, repris, us])
+
+
+func _tests_ciel_en_jeu() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var ok_maison: bool = jeu.ciel_galaxie != null and not jeu.ciel_galaxie.actif
+	var g = jeu.galaxie
+	var loin: Array = g.etoiles_autour(PackedFloat64Array([g.maison[0] + 60.0, g.maison[1], g.maison[2]]), 6.0, 0.5)
+	var e: Dictionary = loin[0]
+	jeu.sauter_vers_etoile(e["id"])
+	for i in 600:
+		await get_tree().process_frame
+		if jeu.ciel_galaxie.actif:
+			break
+	var c = jeu.ciel_galaxie
+	var actif: bool = c.actif and jeu.reperes.ciel_galaxie
+	var detail := "à la maison : ciel de Yale (%s) ; après le saut vers %s (%.0f al) : ciel de la galaxie %s, %d calcul(s)" % [
+		ok_maison, e["nom"], _dist(e["p"], g.maison) / Galaxie.ANNEE_LUMIERE_PC, actif, c.calculs]
+	# retour à la maison : le vrai ciel revient
+	jeu.clics["remettre_orbite"] = true
+	await _attendre(10)
+	_resultat(ok_maison and actif and not c.actif and not jeu.reperes.ciel_galaxie, "Jeu : le ciel loin de la maison",
+		detail + " ; revenu : Yale (%s)" % (not c.actif))
 	jeu.queue_free()
 	await _attendre(3)

@@ -29,6 +29,7 @@ const Plan = preload("res://scripts/atelier/plan.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
+const CielJeu = preload("res://scripts/galaxie/ciel_jeu.gd")
 
 # =====================================================================
 # CONSTANTES
@@ -94,6 +95,7 @@ var galaxie = Galaxie.creer(Partie.graine_du_vol())
 var carte_galaxie: Control = null    # la carte de la galaxie (F9), quand elle est ouverte
 var destination_galaxie := ""        # identifiant de l'étoile choisie sur la carte
 var systeme_destination := -1        # … devenue un vrai système (repère, gravité, lumière) : son indice
+var ciel_galaxie = null              # le ciel recalculé loin de la maison (galaxie/ciel_jeu.gd)
 ## Einstein B : distance (centre du trou noir) du saut d'essai vers Gaia BH1 : 50 000 km, une orbite
 ## d'une minute. L'ombre y fait 0,08° (5 pixels) et les étoiles derrière lui bougent de façon visible.
 const DISTANCE_TROU_NOIR := 5.0e7
@@ -1051,6 +1053,23 @@ func position_galaxie() -> PackedFloat64Array:
 	return PackedFloat64Array([m[0] + d[0] / Galaxie.PARSEC, m[1] + d[1] / Galaxie.PARSEC, m[2] + d[2] / Galaxie.PARSEC])
 
 
+## Le ciel de la galaxie (étape 4) : recalculé (dans un fil de calcul à part) quand on est loin de la maison, ou
+## tout de suite dans une galaxie inventée ; la route du vaisseau est préparée en même temps.
+func _suivre_ciel_galaxie() -> void:
+	if ciel_galaxie == null:
+		ciel_galaxie = CielJeu.new(galaxie, lumiere if avec_lumiere else null, reperes)
+	var vm := reperes.vitesse_maison(vaisseau)
+	var vg: PackedFloat64Array = galaxie.ciel_vers_g(PackedFloat64Array([vm[0] / 1000.0, vm[1] / 1000.0, vm[2] / 1000.0]))
+	var v0: PackedFloat64Array = galaxie.vitesse_maison
+	ciel_galaxie.mettre_a_jour(position_galaxie(), PackedFloat64Array([v0[0] + vg[0], v0[1] + vg[1], v0[2] + vg[2]]),
+		annees_de_vol(), float(acc_temps))
+
+
+func _exit_tree() -> void:
+	if ciel_galaxie != null:
+		ciel_galaxie.finir()
+
+
 ## La carte de la galaxie (F9), par-dessus le vol (qui continue) ; l'image 3D n'est plus calculée derrière.
 func ouvrir_carte_galaxie() -> void:
 	if carte_galaxie != null:
@@ -1361,7 +1380,7 @@ func _ligne_air() -> String:
 	var t_nez := "COQUE (nez)   %.0f °C" % (v.temperature_nez - 273.15)
 	if v.temperature_nez > v.t_limite_coque:
 		t_nez += "  TROP CHAUD (une vraie coque fondrait)"
-	if v.densite_air <= 0.0:
+	if v.densite_air <= 0.0 or v.atmosphere == null:   # juste après un saut, l'air n'est pas encore relu
 		return "AIR           aucun (vide)      " + t_nez
 	var a = v.aero
 	var p := float(v.atmosphere.etat(v.distance_centre() - v.rayon_planete)[2])
@@ -1454,6 +1473,7 @@ func _process(delta: float) -> void:
 	_animer_lueurs()
 	_animer_amortisseurs(delta)
 	_mettre_a_jour_cockpit(delta)
+	_suivre_ciel_galaxie()
 	if avec_lumiere:
 		_placer_lumiere(delta)
 	else:

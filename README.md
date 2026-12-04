@@ -628,6 +628,15 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   quelques années-lumière (molette, glisser, clic sur une étoile). « Choisir comme destination » : l'étoile
   devient un vrai système (`reperes.ajouter_etoile_galaxie` : repère, gravité, lumière ; ligne DESTINATION au
   tableau) ; « Saut d'essai » : en orbite autour d'elle tout de suite (comme M pour le trou noir).
+- Vraies étoiles proches (Voie lactée) : catalogue HYG v4.1 (`scripts/galaxie/etoiles_hyg.bin`, 17 707 étoiles :
+  toutes celles visibles à l'œil nu et toutes celles à moins de 25 pc), converti par `outils/convertir_hyg.py`.
+  Elles sont sur la carte, avec leur vraie distance, et on peut y aller. Données : HYG Database, David Nash
+  (astronexus), licence CC BY-SA 4.0 — https://github.com/astronexus/HYG-Database.
+- Le ciel loin de la maison (`scripts/galaxie/ciel_galaxie.gd`, `ciel_jeu.gd`) : quand on s'éloigne de plus d'une
+  demi-année-lumière, le ciel est recalculé depuis la galaxie (étoiles jusqu'à la magnitude 6,5 et lueur de la
+  Voie lactée vue d'où on est), en arrière-plan, sans arrêter le jeu.
+- Idée de Gwenaël : la zone est préparée d'avance là où va le vaisseau (sa vitesse × 20 s). Lentement, on prépare
+  une boule de 15 pc autour ; très vite (proche de la lumière), seulement une petite zone (2 pc) sur la route.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

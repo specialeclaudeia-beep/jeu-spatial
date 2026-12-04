@@ -122,6 +122,10 @@ ciel_centre_galaxie={
 "type": "vec3",
 "value": Vector3(-0.0549, -0.4840, 0.8734)
 }
+ciel_galaxie_fond={
+"type": "vec4",
+"value": Vector4(7e-05, 0.00036, 0.0007, 0.14)
+}
 compagnon_direction={
 "type": "vec3",
 "value": Vector3(-0.55, 0.35, -0.75)

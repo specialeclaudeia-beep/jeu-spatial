@@ -37,11 +37,42 @@ func _faire() -> void:
 			c.zoomer_sur_vaisseau(500.0 * Galaxie.ANNEE_LUMIERE_PC)
 			await _capture(dossier.path_join("%02d_voie_lactee_1000_al.png" % n))
 			n += 1
-			c.zoomer_sur_vaisseau(25.0 * Galaxie.ANNEE_LUMIERE_PC)
-			if c.etoiles_vues.size() > 0:
-				c.choisir(c.etoiles_vues[c.etoiles_vues.size() / 3]["e"])
-			await _capture(dossier.path_join("%02d_voie_lactee_50_al_etoile_choisie.png" % n))
+			c.zoomer_sur_vaisseau(12.0 * Galaxie.ANNEE_LUMIERE_PC)
+			for s in c.etoiles_vues:
+				if s["e"]["nom"] == "Sirius":
+					c.choisir(s["e"])
+			await _capture(dossier.path_join("%02d_voie_lactee_24_al_sirius.png" % n))
 			n += 1
 		c.queue_free()
 		await process_frame
+	# le ciel dans le jeu : à la maison, puis à 190 années-lumière (saut d'essai vers une étoile inventée)
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	root.add_child(jeu)
+	for i in 30:
+		await process_frame
+	jeu.vue_interieure = false
+	jeu._appliquer_vue()
+	jeu.tete = Vector2(0.6, 2.5)
+	jeu.hud.visible = false
+	for i in 10:
+		await process_frame
+	await _capture(dossier.path_join("%02d_ciel_maison.png" % n))
+	n += 1
+	var g = jeu.galaxie
+	var loin: Array = g.etoiles_autour(PackedFloat64Array([g.maison[0] + 60.0, g.maison[1], g.maison[2]]), 6.0, 0.5)
+	jeu.sauter_vers_etoile(loin[0]["id"])
+	for i in 900:
+		await process_frame
+		if jeu.ciel_galaxie.actif:
+			break
+	jeu.vue_interieure = false
+	jeu._appliquer_vue()
+	jeu.hud.visible = false
+	jeu.tete = Vector2(0.3, -0.6)   # dos à l'étoile : on regarde le ciel
+	for i in 120:
+		await process_frame
+	await _capture(dossier.path_join("%02d_ciel_a_190_al.png" % n))
+	n += 1
+	jeu.queue_free()
+	await process_frame
 	quit()
