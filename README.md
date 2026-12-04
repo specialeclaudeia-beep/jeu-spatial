@@ -646,6 +646,17 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 
+## Vitesse d'affichage (fil « 20 i/s », 04/12/2026)
+- **Fusion des pièces immobiles** (`scripts/fusion_statique.gd`) : au lancement du vol, les surfaces du vaisseau et du
+  cockpit de même matière et de même parent sont dessinées d'un seul coup (chaque sommet garde sa couleur, son métal,
+  sa rugosité). Même image, environ un tiers d'ordres de dessin en moins. Ce qui bouge, s'allume ou se clique reste à
+  part. `-- --mesure --sans-fusion` mesure l'ancien dessin.
+- **Calcul des poussées repris** quand les ordres n'ont pas changé depuis le pas précédent (résultat identique).
+- **Écrans du cockpit à tour de rôle** : toujours 10 fois par seconde chacun, mais un seul par image.
+- **Profil** (cloud ou PC) : `godot --path . res://outils/profil/profil_rendu.tscn -- --depart hangar|orbite`
+  (options `--sans Planete,Etoiles,vaisseau,ombres,moitie`, `--capture <préfixe>`) : ordres de dessin, triangles,
+  temps des scripts et de la physique, par vue.
+
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
   que des lois : le vaisseau lui-même vient de son plan.

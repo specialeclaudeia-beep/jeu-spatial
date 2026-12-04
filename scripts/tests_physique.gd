@@ -16,6 +16,8 @@ const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
 const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
+const FusionStatique = preload("res://scripts/fusion_statique.gd")
+const Cockpit = preload("res://scripts/cockpit.gd")
 const R := 600000.0
 const GM := 9.81 * 600000.0 * 600000.0
 
@@ -319,6 +321,7 @@ func _lancer() -> void:
 	_tests_masses_mobiles()
 	_tests_vie_a_bord()
 	_tests_helios9()
+	_tests_vitesse_images()
 
 	var duree := (Time.get_ticks_msec() - debut) / 1000.0
 	var couleur := "#5fe08a" if reussis == total else "#ffcc55"
@@ -3592,3 +3595,85 @@ func _test_helios_rotation_qui_s_arrete() -> void:
 		"HELIOS-9 : programme du tangage lancé, la rotation s'arrête",
 		"Gaz à fond 20 s, lacet 1 s, stabilisateur 4 s. Avec le programme : rotation finale %.4f rad/s (au plus %.3f), poussée max %.0f kN, gauche = droite : %s. Sans : %.4f rad/s (au plus %.3f), %.0f kN." % [
 		float(avec["w"]), float(avec["w_max"]), float(avec["poussee"]) / 1000.0, avec["sym"], float(sans["w"]), float(sans["w_max"]), float(sans["poussee"]) / 1000.0])
+
+
+# =====================================================================
+# TESTS : FIL « 20 i/s » (04/12/2026) — plus vite, mais le même jeu
+# =====================================================================
+func _tests_vitesse_images() -> void:
+	# 1. Calcul des poussées repris quand les ordres ne changent pas : exactement le même résultat que le calcul refait.
+	var v = _nouveau(false)
+	var ecart_max := 0.0
+	var repris := 0
+	for ordre in [[0.6, 0.3, -0.2, 0.1], [0.6, 0.3, -0.2, 0.1], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.5, 0.0]]:
+		var cle_avant: Array = v._cle_repartition
+		v.commander(ordre[0], ordre[1], ordre[2], ordre[3])
+		if v._cle_repartition == cle_avant:
+			repris += 1
+		var repris_niveaux: PackedFloat64Array = v._niveaux.duplicate()
+		v._version_repartition += 1   # oblige à refaire le calcul
+		v.commander(ordre[0], ordre[1], ordre[2], ordre[3])
+		for i in repris_niveaux.size():
+			ecart_max = maxf(ecart_max, absf(repris_niveaux[i] - v._niveaux[i]))
+	_resultat(ecart_max == 0.0 and repris == 2, "Vitesse : calcul des poussées repris",
+		"Mêmes ordres que le tick d'avant : résultat repris %d fois sur 2 attendues ; écart avec le calcul refait : %s (attendu 0)." % [repris, str(ecart_max)])
+
+	# 2. Fusion des pièces immobiles : moins de surfaces, mêmes triangles, les pièces qui bougent ou s'allument gardées.
+	var scene := Node3D.new()
+	add_child(scene)
+	var pilote := Node3D.new()
+	scene.add_child(pilote)
+	var ext: Node3D = (load("res://modeles/vaisseau/vaisseau_exterieur.glb") as PackedScene).instantiate()
+	var cpt: Node3D = (load("res://modeles/vaisseau/cockpit.glb") as PackedScene).instantiate()
+	pilote.add_child(ext)
+	pilote.add_child(cpt)
+	var o = Objets.new()
+	o.convertir(ext, pilote)
+	o.convertir(cpt, pilote)
+	var avant := _bilan_dessin(pilote)
+	var caches := []
+	for n in ext.find_children("*", "Node3D", true, false):
+		var e = n.get_meta("extras", {})
+		if e is Dictionary and bool(e.get("cacher_en_vue_cockpit", false)):
+			caches.append(n)
+	var r1: Dictionary = FusionStatique.fusionner(ext, [ext.find_child("Point_droide", true, false)], caches)
+	var r2: Dictionary = FusionStatique.fusionner(cpt, [], [])
+	var apres := _bilan_dessin(pilote)
+	# ce que le jeu fait bouger ou allumer est toujours là
+	var gardes := ["Charniere_haut_droit", "Train_avant", "Roue_avant", "Pivot_tuyere_centrale", "Moteur_levage_droit",
+		"Lueur_moteur_central", "Panache_moteur_central", "Fuselage", "Verriere", "Cockpit_verriere", "Ecran_centre",
+		"Levier_gaz", "Manche", "Voyant_train", "Bouton_pause"]
+	var manquent := PackedStringArray()
+	for nom in gardes:
+		if pilote.find_child(nom, true, false) == null:
+			manquent.append(nom)
+	var c = Cockpit.new(cpt)
+	var commandes_ok: bool = c.levier_gaz != null and c.manche != null and c.voyants.size() >= 12 and c.cliquables.size() >= 15
+	var boite_ok: bool = avant["boite"].position.distance_to(apres["boite"].position) < 0.001 and avant["boite"].size.distance_to(apres["boite"].size) < 0.001
+	var ok: bool = apres["surfaces"] <= avant["surfaces"] * 0.75 and apres["triangles"] == avant["triangles"] and boite_ok \
+		and manquent.is_empty() and commandes_ok and int(r1["avant"]) + int(r2["avant"]) == avant["surfaces"]
+	_resultat(ok, "Vitesse : fusion des pièces immobiles",
+		"Surfaces dessinées : %d → %d ; triangles : %d → %d (identiques) ; boîte du vaisseau inchangée : %s ; pièces qui bougent ou s'allument gardées : %s ; leviers, voyants et boutons du cockpit retrouvés : %s." % [
+			avant["surfaces"], apres["surfaces"], avant["triangles"], apres["triangles"], "oui" if boite_ok else "NON",
+			"oui" if manquent.is_empty() else "NON (" + ", ".join(manquent) + ")", "oui" if commandes_ok else "NON"])
+	scene.queue_free()
+
+
+func _bilan_dessin(racine: Node3D) -> Dictionary:
+	var surfaces := 0
+	var triangles := 0
+	var boite := AABB()
+	var premier := true
+	for n in racine.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or mi.is_queued_for_deletion():
+			continue
+		surfaces += mi.mesh.get_surface_count()
+		for s in mi.mesh.get_surface_count():
+			var a := mi.mesh.surface_get_arrays(s)
+			var ix = a[Mesh.ARRAY_INDEX]
+			triangles += ((ix as PackedInt32Array).size() if ix != null and (ix as PackedInt32Array).size() > 0 else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		var b: AABB = racine.global_transform.affine_inverse() * mi.global_transform * mi.get_aabb()
+		boite = b if premier else boite.merge(b)
+		premier = false
+	return {"surfaces": surfaces, "triangles": triangles, "boite": boite}

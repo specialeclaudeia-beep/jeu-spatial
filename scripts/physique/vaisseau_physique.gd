@@ -667,6 +667,12 @@ var _appels_depuis_calcul := 0
 var couple_max := Vector3.ZERO   # N·m, rotation maximale demandée pour un ordre de 1 sur chaque axe
 var _echelle_rotation := Vector3.ONE   # N·m, rotation qui vaut « 1 » dans le calcul des poussées (voir _preparer_repartition)
 var _echelle_force := 1.0
+## Dernier calcul des poussées (voir commander) : ses ordres, son résultat. _version_repartition change dès que les
+## propulseurs, le centre de gravité ou le profil de départ changent (le résultat ne serait plus le même).
+var _version_repartition := 0
+var _cle_repartition := []
+var _ecart_repartition := PackedFloat64Array()
+var _niveaux_repartition := PackedFloat64Array()
 const POIDS_ROTATION := 2.0      # la rotation compte plus que la poussée quand les deux ne sont pas possibles
 const SOBRIETE := 0.001          # à résultat égal : moteurs proches des gaz, petits propulseurs coupés
 const TOURS_CALCUL := 10         # nombre de passes du calcul (léger : environ 2 000 opérations)
@@ -768,6 +774,7 @@ func _preparer_repartition() -> void:
 			POIDS_ROTATION * c2.z / _echelle_rotation.z]))
 		_niveaux[i] = 0.0
 	_profil = _profil_de_base()
+	_version_repartition += 1
 
 
 ## Profil de départ simple : moteurs qui poussent dans la direction commandée à 1, les autres et les petits
@@ -793,7 +800,20 @@ func commander(gaz: float, tangage: float, lacet: float, roulis: float, force_co
 	_appels_depuis_calcul += 1
 	if _recalcul_poussee and _appels_depuis_calcul >= 6:
 		_calculer_poussee_max()
-	var e := _repartir(gaz * _poussee_avant_vraie, gaz, tangage, lacet, roulis, force_cote)
+	# Fil « 20 i/s » : le calcul des poussées (~2 000 opérations) donne toujours le même résultat pour les mêmes
+	# ordres et la même configuration. Ordres inchangés depuis le tick précédent (manche lâché, gaz fixes) : on
+	# reprend le résultat au lieu de le refaire 120 fois par seconde. Rien ne change dans la physique.
+	var cle := [gaz * _poussee_avant_vraie, gaz, tangage, lacet, roulis, force_cote, direction_poussee(), _version_repartition]
+	var e: PackedFloat64Array
+	if cle == _cle_repartition:
+		e = _ecart_repartition
+		for i in _niveaux.size():
+			_niveaux[i] = _niveaux_repartition[i]
+	else:
+		e = _repartir(gaz * _poussee_avant_vraie, gaz, tangage, lacet, roulis, force_cote)
+		_cle_repartition = cle
+		_ecart_repartition = e
+		_niveaux_repartition = _niveaux.duplicate()
 	_reste_rotation = Vector3(e[3], e[4], e[5]) / POIDS_ROTATION
 	# les moteurs reçoivent une consigne (ils mettent un peu de temps à la suivre),
 	# les propulseurs d'orientation réagissent tout de suite
@@ -924,6 +944,7 @@ func _calculer_poussee_max() -> void:
 	_recalcul_poussee = false
 	_appels_depuis_calcul = 0
 	_poussee_avant_vraie = _chercher_poussee_max()
+	_version_repartition += 1
 	poussee_avant_max = _poussee_avant_vraie * facteur_poussee
 
 
@@ -946,6 +967,7 @@ func _chercher_poussee_max() -> float:
 	if bas > 0.0:
 		_repartir(bas, 1.0, 0.0, 0.0, 0.0, Vector3.ZERO, TOURS_PROFIL, depart)
 		_profil = _niveaux.duplicate()
+		_version_repartition += 1
 		# les deux propulseurs d'une paire symétrique au même niveau (la moyenne d'une solution équilibrée et de son
 		# image dans le miroir est encore équilibrée) : sinon, pendant que les moteurs montent en puissance, l'écart
 		# entre la gauche et la droite ferait tourner le vaisseau en lacet

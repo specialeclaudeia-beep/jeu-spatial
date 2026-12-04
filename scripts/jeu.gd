@@ -12,6 +12,7 @@ const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const EcranTouches = preload("res://scripts/ecran_touches.gd")
 const EcranHelios9 = preload("res://scripts/helios9/ecran_helios9.gd")
+const FusionStatique = preload("res://scripts/fusion_statique.gd")
 const LumiereJeu = preload("res://scripts/lumiere_jeu.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
@@ -334,6 +335,7 @@ func _ready() -> void:
 	if depart == Partie.DEPART_HANGAR:
 		_poser_devant_hangar()   # après le relief et les astres : il se pose sur le vrai sol
 	_creer_hud()
+	_fusionner_pieces_immobiles()
 	_appliquer_vue()
 	# HELIOS-9 (étape E) : l'ordinateur de bord connaît les propulseurs par leur nom de l'atelier (rien ne tourne
 	# avant la touche F6, qui installe et lance les programmes)
@@ -353,6 +355,34 @@ func _ready() -> void:
 	son.name = "Son"
 	add_child(son)
 	son.installer(vaisseau, pilote, camera, oeil_pilote)
+
+
+## Fil « 20 i/s » : les pièces immobiles du vaisseau et du cockpit qui ont la même matière sont réunies
+## (scripts/fusion_statique.gd) : même dessin, beaucoup moins d'ordres de dessin pour la carte
+## graphique. « -- --sans-fusion » garde l'ancien dessin (pour comparer la vitesse).
+var surfaces_avant_fusion := 0
+var surfaces_apres_fusion := 0
+
+
+func _fusionner_pieces_immobiles() -> void:
+	if not avec_lumiere or "--sans-fusion" in OS.get_cmdline_user_args():
+		return
+	var exclus: Array = []
+	if modele_droide != null:
+		exclus.append(modele_droide)
+	for l in lueurs:
+		exclus.append(l[0])
+	for pa in panaches:
+		exclus.append(pa[0])
+	surfaces_avant_fusion = 0
+	surfaces_apres_fusion = 0
+	for racine in [exterieur, cockpit]:
+		var r: Dictionary = FusionStatique.fusionner(racine, exclus, caches_en_cockpit)
+		surfaces_avant_fusion += int(r["avant"])
+		surfaces_apres_fusion += int(r["apres"])
+	maillages_exterieurs.clear()
+	for m in exterieur.find_children("*", "GeometryInstance3D", true, false):
+		maillages_exterieurs.append(m)
 
 
 ## Départ « devant le hangar » : posé sur ses roues, à l'arrêt, nez à l'opposé du Soleil du départ.

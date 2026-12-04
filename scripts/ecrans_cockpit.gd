@@ -20,6 +20,7 @@ const DISTANCE_RADAR_MAX := 1.0e7   # m : bord du radar (10 000 km), échelle lo
 var ecrans := {}                 # nom -> {viewport, dessin (Control), mesh}
 var infos := {}
 var _temps := 0.0
+var _suivant := 0
 var police: Font
 
 
@@ -53,12 +54,16 @@ func _init(cockpit: Node3D, parent: Node) -> void:
 func mettre_a_jour(nouvelles: Dictionary, delta: float, actif: bool) -> void:
 	infos = nouvelles
 	_temps += delta
-	if not actif or _temps < 1.0 / FREQUENCE:
+	# Fil « 20 i/s » : chaque écran est toujours redessiné FREQUENCE fois par seconde, mais pas tous à la même
+	# image : un écran à la fois, à tour de rôle (sinon une image sur six faisait les cinq d'un coup, petit à-coup).
+	var n := ecrans.size()
+	if not actif or n == 0 or _temps < 1.0 / (FREQUENCE * n):
 		return
 	_temps = 0.0
-	for nom in ecrans:
-		(ecrans[nom]["dessin"] as Control).queue_redraw()
-		(ecrans[nom]["viewport"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+	var nom: String = ecrans.keys()[_suivant % n]
+	_suivant += 1
+	(ecrans[nom]["dessin"] as Control).queue_redraw()
+	(ecrans[nom]["viewport"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 # =====================================================================
