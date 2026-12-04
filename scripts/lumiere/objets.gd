@@ -147,6 +147,8 @@ func _creer_corps(faces: PackedVector3Array) -> void:
 ## Perce un trou dans l'ombre d'un maillage (boîte donnée dans le repère de `reference`) : par exemple la
 ## coque sous la verrière, qui sinon mettrait tout le cockpit à l'ombre.
 func percer_ombre(mi: MeshInstance3D, boite: AABB, reference: Node3D) -> void:
+	if mi.mesh == null:
+		return   # pièce enlevée dans l'atelier (vaisseau neuf : pas de fuselage)
 	var inv := _transformation(mi, reference).affine_inverse()
 	var b := AABB(inv * boite.position, Vector3.ZERO)
 	for k in 8:

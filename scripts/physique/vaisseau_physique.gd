@@ -518,6 +518,8 @@ func progression(a: Dictionary) -> float:
 ## Angle de la charnière d'une aile (degrés, autour de l'axe Z du vaisseau) pour l'ouverture actuelle.
 ## Sert aussi à l'affichage : le modèle 3D et la physique tournent exactement pareil.
 func angle_aile(nom: String) -> float:
+	if not ailes_def.has(nom) or not articulations.has(ailes_def[nom]["articulation"]):
+		return 0.0   # pas cette aile (vaisseau neuf de l'atelier)
 	var a: Dictionary = articulations[ailes_def[nom]["articulation"]]
 	return lerpf(float(a["angle_0_deg"]), float(a["angle_1_deg"]), progression(a))
 
@@ -1627,6 +1629,13 @@ func _forces_sol(base: Basis) -> Array:
 	var points := []
 	compression_roues.fill(0.0)
 	var nr := roues.size()
+	# 04/12/2026 : un vaisseau LÉGER (vaisseau neuf de l'atelier, 700 kg) posé sur beaucoup de points de coque :
+	# avec la dureté de la coque du chasseur (8,4 t), chaque pas de 1/240 s renverrait plus de vitesse
+	# qu'il n'en a (le calcul s'emballe, le vaisseau s'envole). La dureté et les frottements de la coque
+	# sont alors adoucis pour que l'amortissement total reste sous la moitié de ce qu'un pas peut absorber
+	# (la coque s'enfonce de quelques millimètres de plus). Le chasseur n'est pas touché (facteurs = 1).
+	var k_coque := minf(1.0, 0.5 * masse / (maxf(coque_points.size(), 1) * amorti_coque * PAS_SOL)) if amorti_coque > 0.0 else 1.0
+	var k_frot := minf(1.0, 0.5 * masse / (maxf(nr + coque_points.size(), 1) * VISCOSITE_SOL * PAS_SOL))
 	if train >= 1.0:
 		for k in nr:
 			points.append([roues[k], k, k, k])
@@ -1692,7 +1701,7 @@ func _forces_sol(base: Basis) -> Array:
 			else:
 				_prise_butee[k_roue] = 0
 		else:
-			fn = raideur_coque * c - amorti_coque * vn
+			fn = (raideur_coque * c - amorti_coque * vn) * k_coque
 		fn = maxf(fn, 0.0)
 		if fn <= 0.0:
 			continue
@@ -1712,7 +1721,7 @@ func _forces_sol(base: Basis) -> Array:
 				axe_roule = axe_roule.normalized()
 				ecart -= axe_roule * ecart.dot(axe_roule)
 				vt -= axe_roule * vt.dot(axe_roule)
-		var ft := -ecart * RAIDEUR_COTE - vt * VISCOSITE_SOL
+		var ft := (-ecart * RAIDEUR_COTE - vt * VISCOSITE_SOL) * k_frot
 		# frein de parc serré : la roue bloquée est accrochée au sol dans tous les sens (comme un patin),
 		# jusqu'à l'adhérence du pneu
 		var ft_max := (ADHERENCE_PNEU if roue else FROTTEMENT) * fn
@@ -1720,7 +1729,7 @@ func _forces_sol(base: Basis) -> Array:
 			prise_glisse[ip] += vt.length()   # prise du son : ça dérape ou ça racle
 			# ça glisse : la force est limitée et l'accroche suit le point
 			ft = ft.normalized() * ft_max
-			var e_ok := ecart.normalized() * minf(ecart.length(), ft_max / RAIDEUR_COTE)
+			var e_ok := ecart.normalized() * minf(ecart.length(), ft_max / (RAIDEUR_COTE * k_frot))
 			var e_p := _vers_planete_dir(e_ok)
 			accroche = PackedFloat64Array([ici[0] - e_p.x, ici[1] - e_p.y, ici[2] - e_p.z])
 		elif axe_roule != Vector3.ZERO:
@@ -1733,7 +1742,7 @@ func _forces_sol(base: Basis) -> Array:
 			# ne dépasse pas (résistance + frein × adhérence) × la force qui appuie (pas de rebond à l'arrêt)
 			var v_roule := v_point.dot(axe_roule)
 			var mu_roule := RESISTANCE_ROULEMENT + serrage * ADHERENCE_PNEU
-			ft += axe_roule * clampf(-v_roule * VISCOSITE_SOL, -mu_roule * fn, mu_roule * fn)
+			ft += axe_roule * clampf(-v_roule * VISCOSITE_SOL * k_frot, -mu_roule * fn, mu_roule * fn)
 			# la roue ne peut pas accrocher le sol plus fort que le pneu (déraper de côté + freiner)
 			var ft_roue := (ADHERENCE_PNEU + RESISTANCE_ROULEMENT) * fn
 			if ft.length() > ft_roue:

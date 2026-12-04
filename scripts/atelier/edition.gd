@@ -906,6 +906,58 @@ func texte() -> String:
 	return sortie + t.substr(debut)
 
 
+## Points de la coque du vaisseau vide : les 4 coins du fond du cockpit (mesurés sur le modèle v27 : fond
+## à −0,45 m, baignoire de ±0,78 m de large, de −1,3 à +0,9 m de long).
+const APPUIS_COCKPIT := [["avant_gauche", [-0.75, -0.45, -1.3]], ["avant_droit", [0.75, -0.45, -1.3]],
+	["arriere_gauche", [-0.75, -0.45, 0.9]], ["arriere_droit", [0.75, -0.45, 0.9]]]
+
+
+## NOUVEAU VAISSEAU (04/12/2026). base "" : un vaisseau VIDE, seulement le cockpit du chasseur (le pilote
+## est dedans : le jeu en a besoin) ; on y pose ensuite moteurs, ailes, armature… Sinon : une copie du plan
+## « base » (un vaisseau du jeu ou un des tiens). Le vaisseau est tout de suite enregistré dans dossier, sous
+## nom (« _2 », « _3 »… si ce nom est déjà pris). Rend {"chemin": fichier} ou {"erreur": texte}.
+static func creer_nouveau(nom_vaisseau: String, base := "", dossier := DOSSIER) -> Dictionary:
+	var source_plan := base if base != "" else Plan.PLAN_PAR_DEFAUT
+	var d = JSON.parse_string(FileAccess.get_file_as_string(source_plan))
+	if not d is Dictionary or String(d.get("format", "")) != Plan.FORMAT:
+		return {"erreur": "plan de départ illisible : " + source_plan}
+	if base == "":
+		var gardees := []
+		var arts_utilisees := {}
+		for e in d.get("pieces", []):
+			if e is Dictionary and not e.has("modele") and MODULES_INDISPENSABLES.has(String(e.get("module", ""))):
+				gardees.append(e)
+				if e.has("articulation"):
+					arts_utilisees[String(e["articulation"])] = true
+		# le fond de la baignoire du cockpit touche le sol (sans eux, rien ne tiendrait le vaisseau : les points
+		# de coque du chasseur sont sur le fuselage, parti avec lui)
+		for c in APPUIS_COCKPIT:
+			gardees.append({"id": "Cockpit_appui_" + String(c[0]), "type": "contact_coque", "point": c[1], "module": "cockpit"})
+		d["pieces"] = gardees
+		# les articulations du chasseur (ailes, tuyère, vérins) partent avec leurs pièces
+		var arts := []
+		for a in d.get("articulations", []):
+			if a is Dictionary and arts_utilisees.has(String(a.get("id", ""))):
+				arts.append(a)
+		d["articulations"] = arts
+		var noms_modules := {}
+		for m in MODULES_INDISPENSABLES:
+			noms_modules[m] = String((d.get("modules", {}) as Dictionary).get(m, m))
+		d["modules"] = noms_modules
+		d["description"] = "Vaisseau neuf : seulement le cockpit (le pilote, la verrière, les écrans). À toi de poser le reste."
+	d.erase("atelier")
+	var nom_propre := nom_vaisseau.strip_edges()
+	if nom_propre == "":
+		nom_propre = "Nouveau vaisseau"
+	d["nom"] = nom_propre
+	var ed = load("res://scripts/atelier/edition.gd").new(d, "")
+	ed.modifie = true
+	var err: Error = ed.enregistrer(dossier)
+	if err != OK:
+		return {"erreur": "impossible d'enregistrer (%s)" % error_string(err)}
+	return {"chemin": ed.chemin}
+
+
 ## Enregistre une COPIE du vaisseau (« … (copie) ») dans un nouveau fichier ; l'original reste.
 func enregistrer_copie(dossier := DOSSIER) -> Error:
 	_avant()

@@ -141,7 +141,9 @@ static func _rayon_radar(d: float, r_max: float) -> float:
 
 
 func _etat(c: Control) -> void:
-	var m: Array = infos.get("moteurs", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	var m: Array = (infos.get("moteurs", []) as Array).duplicate()
+	while m.size() < 7:
+		m.append(0.0)   # vaisseau avec moins de moteurs que le chasseur (vaisseau neuf de l'atelier)
 	_lignes(c, "ÉTAT DU VAISSEAU", [
 		["GAZ    %s %3d %%" % [_barre(infos["gaz"]), int(round(infos["gaz"] * 100.0))]],
 		["MOTEURS HG %s HD %s" % [_barre(m[0], 5), _barre(m[1], 5)]],
