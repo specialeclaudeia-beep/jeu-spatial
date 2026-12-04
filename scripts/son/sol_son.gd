@@ -137,11 +137,12 @@ func detecter(c: Capteurs, oreille: Vector3, dt: float) -> void:
 	if _attenuation.size() != c.points_sol.size():
 		_preparer(c, oreille)
 	var t := c.temps
+	var nr := mini(3, c.sol_butee.size())   # roues (0 à 3 : un vaisseau neuf de l'atelier peut n'en avoir aucune)
 	for k in c.points_sol.size():
 		var v := c.sol_choc[k]
 		if v > 0.03 and t - _dernier[k] >= ECART_CHOC:
 			_dernier[k] = t
-			if k < 3:
+			if k < nr:
 				# pneu (et jambe) : la part du vaisseau que porte la roue arrive à v
 				var e := 0.5 * c.poids / 9.81 * float(PART_ROUE[k]) * v * v
 				evenements.append(["pneu_toucher", CHOC_PNEU_DB + _db(e / E_REF) - _attenuation[k], c.points_sol[k], k, clampf(v / 2.0, 0.0, 1.0)])
@@ -152,7 +153,7 @@ func detecter(c: Capteurs, oreille: Vector3, dt: float) -> void:
 			else:
 				var e := 0.5 * c.poids / 9.81 * PART_COQUE * v * v
 				evenements.append(["coque_choc", CHOC_COQUE_DB + _db(e / E_REF) - _attenuation[k], c.points_sol[k], k, clampf(v / 3.0, 0.0, 1.0)])
-	for k in 3:
+	for k in nr:
 		var appuie := c.sol_fn[k] > 0.0
 		_en_l_air[k] = 0.0 if appuie else _en_l_air[k] + dt
 		var vb := c.sol_butee[k]
@@ -177,15 +178,17 @@ func detecter(c: Capteurs, oreille: Vector3, dt: float) -> void:
 				evenements.append(["gravier", GRAVIER_DB + _db(e / E_GRAVIER) - _attenuation[k], c.points_sol[k], k,
 					clampf(sqrt(e / (4.0 * E_GRAVIER)), 0.0, 1.0), true])
 	# freins qui se serrent
-	if c.au_sol and ((c.frein > 0.05 and _frein <= 0.05) or (c.frein_parc and not _parc)):
+	if nr >= 2 and c.au_sol and ((c.frein > 0.05 and _frein <= 0.05) or (c.frein_parc and not _parc)):
 		evenements.append(["frein_serrage", 74.0 - _attenuation[1], c.points_sol[1], 1, 0.3 if c.frein_parc and not _parc else 0.8])
 	_frein = c.frein
 	_parc = c.frein_parc
 	# vérins : départ, arrêt, verrouillage au bout de la course
-	_verin("train", c.train_sorti, true, (c.points_sol[0] + c.points_sol[1] + c.points_sol[2]) / 3.0, oreille)
+	if nr >= 3:
+		_verin("train", c.train_sorti, true, (c.points_sol[0] + c.points_sol[1] + c.points_sol[2]) / 3.0, oreille)
 	_verin("ailes", c.ailes, true, Vector3(1.5, 0.0, 1.0), oreille)
 	_verin("vertical", c.vertical, false, Vector3(0.0, 0.0, 3.0), oreille)
-	_verin("direction", c.braquage, false, c.points_sol[0], oreille, true)
+	if nr >= 1:
+		_verin("direction", c.braquage, false, c.points_sol[0], oreille, true)
 
 
 func _verin(nom: String, x: float, verrou: bool, pos: Vector3, oreille: Vector3, silencieux := false) -> void:

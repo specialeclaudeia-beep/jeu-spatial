@@ -613,6 +613,18 @@ environ 5 ms par tick dans le cloud (un tick dure 16,7 ms). Mesurer sur ce PC : 
 `%APPDATA%\Godot\app_userdata\Jeu spatial\helios9\mesures-pc.md`. Choix provisoires : points 51 à 55 de
 `helios9/LISEZMOI.md`.
 
+## La galaxie
+
+La galaxie entière est simulée par ses lois (`scripts/galaxie/galaxie.gd`) : disque mince et épais, bras spiraux,
+bulbe, halo d'étoiles et halo de matière noire ; gravité (Miyamoto-Nagai + Hernquist + NFW : 233 km/s au Soleil,
+un tour en ≈ 216 millions d'années) ; mouvement des étoiles (épicycles de Lindblad). Les étoiles sont fabriquées
+à la demande par cubes de 10 pc à partir d'une GRAINE (même graine = mêmes étoiles) : masses de Kroupa, âge, vie
+de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou noir), étoiles doubles.
+- Graine 0 = la Voie lactée : le Soleil à sa vraie place, les vraies étoiles visibles (catalogue de Yale) et nos
+  systèmes réels gardés ; pas d'étoile inventée visible à l'œil nu depuis la maison ni à moins de 4,3 al.
+- Autre graine = une autre galaxie inventée (taille, masse, bras, place de la maison).
+- Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
+
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît
   que des lois : le vaisseau lui-même vient de son plan.

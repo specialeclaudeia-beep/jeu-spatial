@@ -135,6 +135,10 @@ func lire(v, dt: float) -> void:
 		angles_ailes.resize(4)
 		angles_ailes_ouvertes.resize(4)
 		for k in 4:
+			if not v.ailes_def.has(NOMS_AILES[k]):   # vaisseau sans cette aile (vaisseau neuf de l'atelier)
+				charnieres[k] = Vector3.ZERO
+				angles_ailes_ouvertes[k] = 0.0
+				continue
 			var a: Dictionary = v.ailes_def[NOMS_AILES[k]]
 			charnieres[k] = a["charniere"]
 			angles_ailes_ouvertes[k] = float(a["ouvert"])
@@ -282,7 +286,7 @@ func _lire_sol(v) -> void:
 		sol_fn[k] = v.prise_fn[k] / n
 		sol_glisse[k] = v.prise_glisse[k] / n
 		sol_f[k] = v.prise_f_sol[k] / n if v.prise_n > 0 else Vector3.ZERO
-	for k in 3:
+	for k in mini(3, sol_butee.size()):   # un vaisseau neuf de l'atelier peut n'avoir aucune roue
 		sol_butee[k] = v.prise_butee[k]
 		sol_roule[k] = v.prise_roule[k] / n
 		sol_frein[k] = v.prise_frein[k] / n

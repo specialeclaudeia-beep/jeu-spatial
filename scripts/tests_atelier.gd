@@ -91,6 +91,7 @@ func _ready() -> void:
 	_tests_pieces_mobiles()
 	_tests_vie_a_bord()
 	_tests_ordinateurs()
+	_tests_nouveau_vaisseau()
 	_tests_capteurs()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
@@ -104,6 +105,7 @@ func _ready() -> void:
 	await _tests_ecran_etape6()
 	await _tests_ecran_etape7()
 	await _tests_ecran_etape8()
+	await _tests_ecran_nouveau()
 	if partie_avant != null:
 		Engine.set_meta("partie", partie_avant)
 	else:
@@ -2855,6 +2857,119 @@ func _tests_ordinateurs() -> void:
 		"Ordinateurs : la fiche, et l'adresse qui ne bouge pas",
 		"fiche « %s » : adresse %s, voit %s ; après en avoir enlevé un : %s" % [f["titre"], adresse, voit,
 			reste.map(func(o): return "%s %s" % [o["nom"], o["ip"]])])
+
+
+# =====================================================================
+# 04/12/2026 — CRÉER UN VAISSEAU NEUF
+# =====================================================================
+## Laisse un vaisseau posé au sol pendant « secondes » ; rend [hauteur du centre de gravité au-dessus du
+## sol (m), vitesse (m/s)].
+static func _pose_puis(p, secondes: float) -> Array:
+	var v = VaisseauPhysique.new(p)
+	v.gm = GRAVITE_SURFACE * RAYON_PLANETE * RAYON_PLANETE
+	v.rayon_planete = RAYON_PLANETE
+	v.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	for i in roundi(secondes * 240.0):
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		v.pas(1.0 / 240.0)
+	return [Vector3(v.px, v.py, v.pz).length() - RAYON_PLANETE, Vector3(v.vx, v.vy, v.vz).length()]
+
+
+func _tests_nouveau_vaisseau() -> void:
+	_vider_dossier(DOSSIER_ESSAI)
+	# 1. un vaisseau vide : seulement le cockpit (et ses 4 appuis), enregistré tout de suite, nom gardé
+	var r: Dictionary = Edition.creer_nouveau("Mon cargo", "", DOSSIER_ESSAI)
+	var chemin := String(r.get("chemin", ""))
+	var p = Plan.new()
+	var lu: bool = chemin != "" and p.charger(chemin)
+	var modules := {}
+	var appuis := 0
+	for e in p.donnees.get("pieces", []):
+		modules[String(e.get("module", "?"))] = true
+		if String(e.get("type", "")) == "contact_coque":
+			appuis += 1
+	var ok: bool = lu and p.valide() and chemin == DOSSIER_ESSAI + "mon_cargo.plan.json" and String(p.donnees["nom"]) == "Mon cargo" \
+		and modules.keys() == ["cockpit"] and appuis == 4 and p.articulations.is_empty() and p.pieces_de_type("moteur").is_empty()
+	_resultat(ok, "Nouveau vaisseau : vide, seulement le cockpit", "%s : %d pièces, modules %s, %d appuis, %d articulations, erreurs %s" % [
+		chemin, p.pieces.size(), modules.keys(), appuis, p.articulations.size(), p.erreurs])
+	# 2. même nom encore : un autre fichier (« _2 »), le premier n'est pas écrasé ; copie du chasseur
+	var r2: Dictionary = Edition.creer_nouveau("Mon cargo", "", DOSSIER_ESSAI)
+	var r3: Dictionary = Edition.creer_nouveau("Chasseur à moi", Plan.PLAN_PAR_DEFAUT, DOSSIER_ESSAI)
+	var p3 = Plan.new()
+	p3.charger(String(r3.get("chemin", "")))
+	ok = String(r2.get("chemin", "")) == DOSSIER_ESSAI + "mon_cargo_2.plan.json" and FileAccess.file_exists(chemin) \
+		and p3.valide() and p3.pieces.size() == Plan.par_defaut().pieces.size() and String(p3.donnees["nom"]) == "Chasseur à moi"
+	_resultat(ok, "Nouveau vaisseau : même nom, ou copie du chasseur", "%s ; copie : %s, %d pièces (chasseur : %d)" % [
+		r2.get("chemin", r2.get("erreur")), r3.get("chemin", r3.get("erreur")), p3.pieces.size(), Plan.par_defaut().pieces.size()])
+	# 3. posé au sol, il tient sur le fond du cockpit (sans appuis, il passait au travers du sol)
+	var sol: Array = _pose_puis(p, 3.0)
+	ok = sol[0] > 0.6 and sol[0] < 1.2 and sol[1] < 0.05
+	_resultat(ok, "Nouveau vaisseau : il tient posé au sol", "centre de gravité à %s m du sol, vitesse %s m/s après 3 s" % [
+		snappedf(sol[0], 0.001), snappedf(sol[1], 0.0001)])
+	# 4. une armature tracée sous le cockpit : ses connecteurs touchent le sol, le vaisseau est posé dessus
+	var ed = Edition.new(p.donnees, chemin)
+	ed.tracer_poutre({"point": Vector3(-1.5, -1.5, -1.5)}, {"point": Vector3(1.5, -1.5, -1.5)})
+	var rp: Dictionary = ed.tracer_poutre({"point": Vector3(-1.5, -1.5, 1.5)}, {"point": Vector3(1.5, -1.5, 1.5)})
+	var pa = ed.plan()
+	var sol2: Array = _pose_puis(pa, 3.0)
+	ok = rp["erreur"] == "" and pa.valide() and pa.pieces_de_type("contact_coque").size() == 8 and sol2[0] > sol[0] + 0.9 and sol2[1] < 0.05
+	_resultat(ok, "Nouveau vaisseau : posé sur son armature", "%d points qui touchent le sol ; centre de gravité à %s m du sol (sans armature : %s m)" % [
+		pa.pieces_de_type("contact_coque").size(), snappedf(sol2[0], 0.001), snappedf(sol[0], 0.001)])
+	# 5. le contrôle avant le vol le laisse partir (avertissements seulement : pas de moteur, pas de train)
+	var c = ControleVol.new(p)
+	_resultat(not c.bloque(), "Nouveau vaisseau : Jouer est possible", "bloque : %s, avertit : %s" % [c.bloque(), c.avertit()])
+	_vider_dossier(DOSSIER_ESSAI)
+
+
+## Le parcours à l'écran : l'accueil (« Nouveau vaisseau », un nom, « Vide »), puis l'atelier qui l'ouvre,
+## où l'on pose un moteur ; et le bouton « Nouveau » de l'atelier.
+func _tests_ecran_nouveau() -> void:
+	_vider_dossier(DOSSIER_ESSAI)
+	var ac = (load(SCENE_ACCUEIL) as PackedScene).instantiate()
+	ac.dossier_vaisseaux = DOSSIER_ESSAI
+	ac.ouvrir_apres_creation = false
+	add_child(ac)
+	await get_tree().process_frame
+	ac.montrer_nouveau()
+	var choix: int = ac.liste_bases.item_count
+	var premier: String = ac.liste_bases.get_item_text(0)
+	ac.champ_nom_nouveau.text = "Essai nouveau"
+	var chemin: String = ac.creer_nouveau()
+	var ok: bool = chemin == DOSSIER_ESSAI + "essai_nouveau.plan.json" and Partie.plan_choisi() == chemin and not ac.panneau_nouveau.visible \
+		and premier.begins_with("Vide") and choix >= 2 and ac.texte_vaisseau.text == "Vaisseau : Essai nouveau"
+	_resultat(ok, "Écran : Nouveau vaisseau (accueil)", "%d départs (« %s »…) ; créé : %s ; « %s »" % [choix, premier, chemin, ac.texte_vaisseau.text])
+	ac.queue_free()
+	await get_tree().process_frame
+	# l'atelier s'ouvre sur lui : 22 pièces, on y pose un moteur
+	var at = (load(SCENE_ATELIER) as PackedScene).instantiate()
+	at.dossier_vaisseaux = DOSSIER_ESSAI
+	at.rouvrir_apres_nouveau = false
+	add_child(at)
+	await _attendre_atelier()
+	var n0: int = at.plan.pieces.size()
+	var nom0: String = at.champ_nom.text
+	var boite: AABB = at.boite_vaisseau()
+	var r: Dictionary = at.edition.tracer_poutre({"point": Vector3(0.0, -0.45, 0.9)}, {"point": Vector3(0.0, -0.45, 3.0)})
+	await _attendre_atelier()
+	var ids: Array = at.edition.ajouter("moteur_ionique", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.45, 3.4)))
+	await _attendre_atelier()
+	ok = n0 == 22 and nom0 == "Essai nouveau" and r["erreur"] == "" and ids.size() == 1 and at.plan.valide() and at.plan.pieces_de_type("moteur").size() == 1 \
+		and boite.position.y > -2.0
+	_resultat(ok, "Écran : l'atelier ouvre le vaisseau neuf, on y construit", "%d pièces au départ, « %s », boîte %s ; poutre %s, moteur %s ; %d pièces" % [
+		n0, nom0, boite, r["erreur"] if r["erreur"] != "" else "posée", ids, at.plan.pieces.size()])
+	# « Nouveau » dans l'atelier : celui-ci est enregistré, un autre vaisseau vide est créé et choisi
+	var neuf: String = at.nouveau_vaisseau()
+	var avant: String = at.edition.chemin   # enregistré juste avant de créer le neuf
+	var j = JSON.parse_string(FileAccess.get_file_as_string(avant))
+	var moteurs_gardes := 0
+	for e in (j.get("pieces", []) if j is Dictionary else []):
+		if String(e.get("modele", "")) == "moteur_ionique":
+			moteurs_gardes += 1
+	ok = neuf == DOSSIER_ESSAI + "nouveau_vaisseau.plan.json" and Partie.plan_choisi() == neuf and moteurs_gardes == 1
+	_resultat(ok, "Écran : bouton Nouveau de l'atelier", "créé %s ; le précédent enregistré avec %d moteur" % [neuf, moteurs_gardes])
+	at.queue_free()
+	await get_tree().process_frame
+	_vider_dossier(DOSSIER_ESSAI)
 
 
 # =====================================================================

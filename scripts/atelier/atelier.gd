@@ -77,6 +77,7 @@ var plan
 var analyse
 var edition                              # le plan en cours de construction (annuler, refaire, enregistrer)
 var dessin                               # dessin du vaisseau : modules enlevés cachés, pièces posées dessinées
+var rouvrir_apres_nouveau := true        # « Nouveau » rouvre l'atelier sur le vaisseau neuf (les tests : non)
 var dossier_vaisseaux := Edition.DOSSIER # où les vaisseaux sont enregistrés (les tests en prennent un autre)
 var vaisseau_pose                        # la physique, posée sur le sol du hangar (donne la pose du modèle)
 ## Étape 7 : pose essayée dans le hangar ({ailes, train, vertical}) ; vide : celle du hangar (train sorti,
@@ -2452,6 +2453,32 @@ func enregistrer_copie() -> void:
 	montrer_avis("Copie enregistrée : « %s ». C'est elle que tu modifies maintenant." % edition.nom())
 
 
+## « Nouveau » : enregistre ce vaisseau s'il a changé, crée un vaisseau vide (seulement le cockpit) et
+## rouvre l'atelier dessus. Son nom se change en haut, à gauche. Rend le fichier créé ("" : raté).
+func nouveau_vaisseau() -> String:
+	if edition.modifie and not enregistrer():
+		return ""
+	var pris := {}
+	for p in Partie.plans_disponibles():
+		pris[String(p["nom"])] = true
+	if dossier_vaisseaux != Edition.DOSSIER:
+		for f in DirAccess.get_files_at(dossier_vaisseaux):
+			pris[String(f).trim_suffix(".plan.json")] = true
+	var nom := "Nouveau vaisseau"
+	var k := 2
+	while pris.has(nom) or FileAccess.file_exists(dossier_vaisseaux + Edition.nom_fichier(nom) + ".plan.json"):
+		nom = "Nouveau vaisseau %d" % k
+		k += 1
+	var r := Edition.creer_nouveau(nom, "", dossier_vaisseaux)
+	if r.has("erreur"):
+		montrer_avis("Impossible de créer le vaisseau : " + String(r["erreur"]))
+		return ""
+	Partie.choisir_plan(String(r["chemin"]))
+	if rouvrir_apres_nouveau:
+		get_tree().change_scene_to_file.call_deferred(Partie.SCENE_ATELIER)
+	return String(r["chemin"])
+
+
 func _sauvegarde_auto() -> void:
 	if edition != null and edition.modifie and edition.plan().valide():
 		enregistrer()
@@ -2532,7 +2559,7 @@ func _barre_haut() -> Control:
 	h.add_child(Style.label("ATELIER", 20, Style.ACCENT))
 	champ_nom = LineEdit.new()
 	champ_nom.text = edition.nom()
-	champ_nom.custom_minimum_size = Vector2(230, 0)
+	champ_nom.custom_minimum_size = Vector2(200, 0)
 	champ_nom.tooltip_text = "Nom du vaisseau (Entrée pour le changer). Chaque vaisseau a son fichier."
 	champ_nom.text_submitted.connect(func(t): renommer(t); champ_nom.release_focus())
 	champ_nom.focus_exited.connect(func(): renommer(champ_nom.text))
@@ -2561,6 +2588,10 @@ func _barre_haut() -> Control:
 	sauver.tooltip_text = "Enregistrer le vaisseau (Ctrl + S). Il s'enregistre aussi tout seul toutes les 2 minutes."
 	sauver.pressed.connect(enregistrer)
 	h.add_child(sauver)
+	var nouveau := Style.bouton("Nouveau", 14)
+	nouveau.tooltip_text = "Commencer un vaisseau neuf : seulement le cockpit, tu poses le reste (celui-ci est enregistré d'abord)"
+	nouveau.pressed.connect(nouveau_vaisseau)
+	h.add_child(nouveau)
 	var copie := Style.bouton("Copie", 14)
 	copie.tooltip_text = "Enregistrer une copie sous un autre nom (l'original reste)"
 	copie.pressed.connect(enregistrer_copie)
