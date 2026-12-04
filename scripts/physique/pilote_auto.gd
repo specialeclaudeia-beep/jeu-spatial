@@ -11,6 +11,11 @@ extends RefCounted
 ##   CAP      : garde le nez pointé dans la direction qu'il avait à l'activation (roulis compris).
 ##   ARRET    : annule la vitesse par rapport à la planète : le vaisseau finit en vol stationnaire, à plat.
 ##   ATTERRIR : comme ARRET, mais il descend ensuite et se pose doucement (train sorti, moins de 2 m/s).
+##   ORBITE   : se met en orbite ronde autour de l'astre principal (à l'altitude actuelle, ou plus haut
+##              si elle est trop basse), puis moteurs coupés.
+##   ALLER    : va jusqu'à un astre (la lune, la planète…) : accélère vers lui (3 g au plus), se
+##              retourne, freine, s'arrête à H_ARRIVEE au-dessus de son sol, puis passe en ARRET
+##              (vol stationnaire). Il contourne l'astre principal s'il est sur le chemin.
 ##
 ## Comment il freine (tout est calculé à partir de la vraie poussée du vaisseau) :
 ##  - Il passe en vol vertical (la tuyère tourne vers le haut) : le vaisseau n'a PAS besoin de se
@@ -26,7 +31,7 @@ extends RefCounted
 ##    temps accéléré, le pilote auto garde le contrôle. Il limite lui-même l'accélération du temps
 ##    quand c'est dangereux (limite_temps).
 
-enum { AUCUN, CAP, ARRET, ATTERRIR }
+enum { AUCUN, CAP, ARRET, ATTERRIR, ORBITE, ALLER }
 
 const VaisseauPhysiqueH = preload("res://scripts/physique/vaisseau_physique.gd")
 const PAS_JEU := 1.0 / 120.0     # s : durée d'une image du jeu à vitesse normale
@@ -76,7 +81,22 @@ const UTILISATION_URGENCE := 0.95
 const H_URGENCE := 10.0          # m : hauteur sous laquelle on ne veut jamais descendre
 const H_PLANCHER_URGENCE := 70.0 # m : en urgence, le vaisseau remonte au moins jusqu'à cette hauteur avant de revenir au vol vertical
 
+# --- orbite et voyage vers un astre ---
+const TAU_VOYAGE := 3.0          # s : temps pour corriger un écart de vitesse (orbite, voyage)
+const ZONE_MORTE := 0.05         # m/s² : écart trop petit pour rallumer les moteurs
+const H_ORBITE_MIN := 5000.0     # m : orbite jamais plus basse (et au moins 5 % du rayon de l'astre)
+const V_CROISIERE := 3000.0      # m/s : vitesse de croisière vers un astre
+const PART_FREIN := 0.5          # part de l'accélération maximale prévue pour freiner (le reste : se retourner, marge)
+const H_ARRIVEE := 5000.0        # m : s'arrête à cette hauteur au-dessus du sol de l'astre visé
+const MARGE_CONTOURNER := 0.15   # part du rayon ajoutée pour contourner l'astre principal (au moins 30 km)
+
 var mode := AUCUN
+## ALLER : nom de l'astre visé (« lune », « planète »…, comme dans vaisseau.autres_astres).
+var destination := ""
+## Nom de l'astre principal (celui de vaisseau.gm, au centre du repère) : réglé par le jeu.
+var corps_principal := "planète"
+var distance_restante := 0.0       # m : ALLER, distance jusqu'au point d'arrivée (affichage)
+var _r_orbite := 0.0               # m : ORBITE, rayon visé
 var cible := Quaternion.IDENTITY   # orientation visée
 var gaz := 0.0
 var ordres := Vector3.ZERO         # tangage, lacet, roulis (-1..1)
@@ -133,10 +153,29 @@ func activer(m: int, v) -> void:
 	gaz = 0.0
 	ordres = Vector3.ZERO
 	force_cote = Vector3.ZERO
+	distance_restante = 0.0
+	if m == ORBITE and v.gm > 0.0:
+		var rp: float = maxf(v.rayon_planete, 0.0)
+		_r_orbite = maxf(v.distance_centre(), rp + maxf(H_ORBITE_MIN, 0.05 * rp))
+	if m == ALLER or m == ORBITE:
+		phase = "en route"
+
+
+## Va jusqu'à l'astre « nom ». Renvoie "" si c'est parti, sinon la raison du refus.
+func aller_vers(nom: String, v) -> String:
+	if v.au_sol:
+		return "Le vaisseau est posé : il faut d'abord décoller."
+	if nom != corps_principal and _astre(v, nom).is_empty():
+		return "Je ne connais pas cet astre ici."
+	activer(ALLER, v)
+	destination = nom
+	return ""
 
 
 func nom_mode() -> String:
 	match mode:
+		ORBITE: return "en orbite" if arrete else "mise en orbite"
+		ALLER: return "vers %s : %s, encore %s" % [destination, phase, _km(distance_restante)]
 		CAP: return "garder le cap"
 		ARRET: return "vaisseau arrêté" if arrete else "s'arrêter"
 		ATTERRIR:
@@ -156,6 +195,10 @@ func calculer(v, duree_s: float) -> void:
 			_calme = ordres.length() < 0.02 and v.omega.length() < 0.0005
 		ARRET, ATTERRIR:
 			_calculer_arret(v, duree_s)
+		ORBITE:
+			_calculer_orbite(v, duree_s)
+		ALLER:
+			_calculer_aller(v, duree_s)
 		_:
 			ordres = Vector3.ZERO
 
@@ -175,6 +218,8 @@ func periode_controle(_v) -> float:
 func limite_temps(v) -> int:
 	if mode == AUCUN or mode == CAP:
 		return 1000
+	if mode == ORBITE or mode == ALLER:
+		return _limite_temps_voyage(v)
 	if v.au_sol or v.rayon_planete <= 0.0:
 		return 1000 if v.au_sol else 100
 	var e := _etat(v)
@@ -582,6 +627,171 @@ func _arret_dans_le_vide(v, e: Etat, duree_s: float) -> void:
 	var alignement := clampf(2.0 - 2.0 * poussee.angle_to(dir) / ANGLE_POUSSEE, 0.0, 1.0)
 	if v.poussee_avant_max > 0.0:
 		gaz = clampf(a.dot(poussee) * v.masse / v.poussee_avant_max, 0.0, 1.0) * alignement
+
+
+# =====================================================================
+# ORBITE ET VOYAGE VERS UN ASTRE
+# =====================================================================
+static func _km(m: float) -> String:
+	return "%.0f km" % (m / 1000.0) if absf(m) >= 10000.0 else "%.0f m" % m
+
+
+## Astre de vaisseau.autres_astres nommé « nom » : [position, vitesse, accélération (Vector3, repère
+## actuel), rayon] ; l'astre principal est au centre et ne bouge pas. [] s'il n'existe pas.
+func _astre(v, nom: String) -> Array:
+	if nom == corps_principal:
+		return [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, float(v.rayon_planete)]
+	for a in v.autres_astres:
+		if String(a["nom"]) != nom:
+			continue
+		if not a.has("position"):
+			return [Vector3(a["x"], a["y"], a["z"]), Vector3.ZERO, Vector3.ZERO, float(a.get("rayon", 0.0))]
+		var f: Callable = a["position"]
+		var t: float = v.temps_univers
+		var h := 1.0
+		var p0: PackedFloat64Array = f.call(t - h)
+		var p1: PackedFloat64Array = f.call(t)
+		var p2: PackedFloat64Array = f.call(t + h)
+		var vit := Vector3((p2[0] - p0[0]) / (2.0 * h), (p2[1] - p0[1]) / (2.0 * h), (p2[2] - p0[2]) / (2.0 * h))
+		var acc := Vector3((p2[0] - 2.0 * p1[0] + p0[0]) / (h * h), (p2[1] - 2.0 * p1[1] + p0[1]) / (h * h),
+			(p2[2] - 2.0 * p1[2] + p0[2]) / (h * h))
+		return [Vector3(p1[0], p1[1], p1[2]), vit, acc, float(a.get("rayon", 0.0))]
+	return []
+
+
+## Pousse pour obtenir l'accélération « a » (m/s², repère monde, gravité NON comprise) avec la poussée
+## principale : le nez (ou la tuyère) vise la direction, les moteurs ne s'allument que bien alignés.
+func _pousser(v, a: Vector3, duree_s: float) -> void:
+	if a.length() < ZONE_MORTE:
+		ordres = _ordres_orientation(v, cible, duree_s)
+		return
+	var base := Basis(v.orientation)
+	var poussee: Vector3 = base * v.direction_poussee()
+	var dir := a.normalized()
+	cible = _orientation_vers(v, poussee, dir)
+	ordres = _ordres_orientation(v, cible, duree_s)
+	var alignement := clampf(2.0 - 2.0 * poussee.angle_to(dir) / ANGLE_POUSSEE, 0.0, 1.0)
+	if v.poussee_avant_max > 0.0:
+		gaz = clampf(a.dot(poussee) * v.masse / v.poussee_avant_max, 0.0, 1.0) * alignement
+
+
+func _acc_max(v) -> float:
+	return minf(ACC_MAX, v.poussee_avant_max / v.masse) if v.poussee_avant_max > 0.0 else ACC_MAX
+
+
+## Gravité ici (m/s², repère monde).
+func _g(v) -> Vector3:
+	var g: Array = v.gravite(v.px, v.py, v.pz)
+	return Vector3(g[0], g[1], g[2])
+
+
+## ORBITE : vitesse voulue = vitesse d'une orbite ronde, à l'horizontale (dans le sens où il va déjà,
+## sinon vers l'est), plus une petite vitesse verticale pour rejoindre le rayon visé.
+func _calculer_orbite(v, duree_s: float) -> void:
+	if v.gm <= 0.0 or v.au_sol:
+		ordres = Vector3.ZERO
+		return
+	if v.vertical_consigne > 0.5:
+		v.passer_vol_vertical(false)
+	var pos := Vector3(v.px, v.py, v.pz)
+	var r := pos.length()
+	var haut := pos / r
+	var vit := Vector3(v.vx, v.vy, v.vz)
+	var vh := vit - haut * vit.dot(haut)
+	var u := vh.normalized() if vh.length() > 1.0 else Vector3.UP.cross(haut)
+	if u.length() < 0.1:
+		u = Vector3.RIGHT
+	u = u.normalized()
+	var vr := clampf((_r_orbite - r) / 60.0, -50.0, 50.0)
+	var v_voulue := u * sqrt(v.gm / r) + haut * vr
+	var ecart := v_voulue - vit
+	# fini quand l'orbite elle-même est ronde (moins de 1 km entre le point le plus bas et le plus haut),
+	# à la bonne hauteur ; moteurs coupés tant qu'elle reste à moins de 5 km d'écart
+	var o: Dictionary = v.orbite()
+	var rondeur: float = float(o["apo"]) - float(o["peri"]) if float(o["apo"]) != INF else INF
+	var milieu: float = 0.5 * (float(o["apo"]) + float(o["peri"])) + v.rayon_planete
+	if arrete and rondeur < 5000.0:
+		phase = "en orbite"
+		ordres = _ordres_orientation(v, cible, duree_s)
+		return
+	arrete = rondeur < 1000.0 and absf(milieu - _r_orbite) < 2000.0
+	if arrete:
+		cible = v.orientation
+		phase = "en orbite"
+		ordres = _ordres_orientation(v, cible, duree_s)
+		return
+	phase = "mise en orbite à %s" % _km(_r_orbite - v.rayon_planete)
+	# ce qui reste de la pesanteur une fois retiré l'effet du virage (vitesse horizontale)
+	var g := _g(v)
+	var g_eff := g.dot(haut) + vh.length_squared() / r     # négatif : vers le bas
+	_pousser(v, (ecart / TAU_VOYAGE - haut * g_eff).limit_length(_acc_max(v)), duree_s)
+
+
+## ALLER : vitesse voulue vers le point d'arrivée, assez faible pour pouvoir freiner à temps ;
+## la gravité (de tous les astres) est compensée, moins celle que subit aussi l'astre visé.
+func _calculer_aller(v, duree_s: float) -> void:
+	var c := _astre(v, destination)
+	if c.is_empty() or v.au_sol:
+		ordres = Vector3.ZERO
+		return
+	if v.vertical_consigne > 0.5:
+		v.passer_vol_vertical(false)
+	var pos := Vector3(v.px, v.py, v.pz)
+	var vers: Vector3 = (c[0] as Vector3) - pos
+	var dc := vers.length()
+	var d := dc - float(c[3]) - H_ARRIVEE
+	distance_restante = maxf(d, 0.0)
+	var v_rel: Vector3 = Vector3(v.vx, v.vy, v.vz) - (c[1] as Vector3)
+	if destination == corps_principal:
+		v_rel = v.vitesse_par_rapport_au_sol()
+	if d < 1000.0 and v_rel.length() < 20.0:
+		# arrivé : vol stationnaire au-dessus de l'astre (s'il est devenu l'astre principal)
+		var nom := destination
+		activer(ARRET if nom == corps_principal else AUCUN, v)
+		destination = nom
+		phase = "arrivé"
+		return
+	var dir := vers / maxf(dc, 1.0)
+	# l'astre principal est sur le chemin (et ce n'est pas lui qu'on vise) : on passe à côté
+	if destination != corps_principal and v.rayon_planete > 0.0:
+		var rp: float = v.rayon_planete
+		var marge := maxf(30000.0, MARGE_CONTOURNER * rp)
+		var s := clampf(-pos.dot(vers) / maxf(dc * dc, 1.0), 0.0, 1.0)
+		var proche := pos + vers * s
+		if proche.length() < rp + marge:
+			var cote := proche if proche.length() > 1.0 else pos.cross(Vector3.UP)
+			if cote.length() < 1.0:
+				cote = pos.cross(Vector3.RIGHT)
+			var passage := cote.normalized() * (rp + 2.0 * marge)
+			dir = (passage - pos).normalized()
+			phase = "contourne %s" % corps_principal
+		else:
+			phase = ""
+	var a_max := _acc_max(v)
+	var v_mag := minf(V_CROISIERE, sqrt(2.0 * PART_FREIN * a_max * maxf(d, 0.0)))
+	if phase == "":
+		phase = "freinage" if v_rel.dot(dir) > v_mag + 5.0 else ("croisière" if v_mag >= V_CROISIERE - 1.0 else "approche")
+	var g_rel := _g(v) - (c[2] as Vector3)
+	_pousser(v, ((dir * v_mag - v_rel) / TAU_VOYAGE - g_rel).limit_length(a_max), duree_s)
+
+
+func _limite_temps_voyage(v) -> int:
+	if v.au_sol or arrete:
+		return 1000
+	var t := 1e9
+	if mode == ALLER:
+		var c := _astre(v, destination)
+		if not c.is_empty():
+			var vr: float = (Vector3(v.vx, v.vy, v.vz) - (c[1] as Vector3)).length()
+			t = distance_restante / maxf(vr, 1.0)
+	if v.rayon_planete > 0.0:
+		var vv: float = absf(v.vitesse_verticale())
+		t = minf(t, maxf(v.altitude(), 0.0) / maxf(vv, 1.0))
+	if t > 300.0:
+		return 100
+	if t > 30.0:
+		return 10
+	return 1
 
 
 # =====================================================================

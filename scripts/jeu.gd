@@ -1148,6 +1148,7 @@ func _physics_process(delta: float) -> void:
 	# Einstein A3 : plus près d'un autre système d'étoile ? On passe dans son repère.
 	if reperes.verifier(vaisseau) and autopilote_actif:
 		ordinateur.activer(PiloteAuto.AUCUN, vaisseau)   # le pilote auto ne connaît que la planète
+	ordinateur.corps_principal = "lune" if reperes.sur_lune else "planète"
 	if vaisseau.ecrase:
 		return
 	acc_effectif = temps_permis(acc_temps)
