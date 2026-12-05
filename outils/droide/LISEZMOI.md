@@ -103,3 +103,32 @@ un pilote automatique (une grosse tâche qui demande de comprendre le vaisseau).
   ```
 - Attention machine : pendant un entraînement, ne rien lancer d'autre de lourd (4 cœurs : un seul cœur pris
   ailleurs et un pas passe de 13 s à 5 min).
+
+## Version 5 (05/12/2026) : R-7 s'adapte à CHAQUE vaisseau de l'atelier
+
+Demande de Gwenaël : « je voudrais que Qwen puisse s'adapter à chaque vaisseau que je crée dans l'atelier ».
+
+Ce qui n'allait pas (mesuré sur 16 vaisseaux construits comme dans l'atelier, `vaisseaux_varies.gd`) :
+- les propulseurs d'orientation posés s'appellent « Propulseur d'orientation N » : l'apostrophe ne s'écrit pas en
+  HEL-Lang, ils étaient TOUS laissés de côté. Maintenant « Propulseur d orientation N » (`OrdinateursBord.nom_hel`) ;
+- un pilote v4 ne fait que porter le poids : sur le chasseur, c'était le stabilisateur du jeu (T) qui le tenait droit.
+  Sans lui (T est éteint au départ), ou sur un vaisseau sans propulseurs, il se retourne : un pilote écrit à la
+  main ne tenait que 8 vols sur 28.
+
+Ce qui a changé :
+- la centrale de navigation mesure aussi l'assiette : `nav1_tangage`, `nav1_roulis` (°, par rapport à l'horizontale
+  du lieu ; ils montent quand le gyroscope x / z est positif) ;
+- la fiche de vol vaut pour n'importe quel vaisseau : poids d'ICI (gravité du lieu) ; parts de poussée de 1 à N moteurs
+  (le moins d'effort pour chacun) ; avec un ou deux moteurs, le couple qui reste est tenu par des propulseurs
+  d'orientation (ils ont une part eux aussi) ; « pour se redresser » : ce que chaque moteur (ou propulseur) ajoute
+  par °/s² voulu, comme un drone ; et la RAISON quand le vaisseau ne peut pas monter droit (R-7 la dit au lieu
+  d'écrire un pilote) ;
+- le pilote v5 se redresse lui-même : `rx = 0 - (nav1_tangage + gyro1_x * 2)`, `rz = …`, puis
+  `put power(M) to (poussee * part + rx * coef_x + rz * coef_z)` ; sans gyroscope, la rotation vient de l'assiette
+  (différence d'un tick à l'autre, lissée). Pilote de référence (`banc_vol.gd`, `programme_reference`) : 24 vols sur 24
+  sans aucune aide ;
+- leçons : `banc_vol.gd -- exporter 400 vaisseaux.jsonl 5000` (400 vaisseaux variés + le chasseur, avec leur vraie
+  fiche), puis `python lecons_vaisseaux.py vaisseaux.jsonl brut.jsonl 1400 11` (un tiers renommés pour apprendre à lire
+  les noms), `verifier_exemples.gd` (1 400 / 1 400), 60 essayées en vol : 59 réussies ;
+- banc : `banc_vol.gd -- preparer_varies res://outils/droide/banc_pilote.json 16 demandes.jsonl` (vaisseaux 1000 à 1015,
+  jamais vus à l'entraînement, stabilisateur du jeu éteint).

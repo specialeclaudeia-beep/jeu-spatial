@@ -597,6 +597,26 @@ func capteurs_du_vaisseau() -> Dictionary:
 	return out
 
 
+## Si la demande est un pilote de vol (tenir une altitude, se poser, décoller…) et que la fiche du vaisseau dit qu'il
+## ne peut pas monter tout droit : la phrase de R-7 qui explique pourquoi. Sinon "".
+const MOTS_VOL := ["altitude", "stationnaire", "pose", "poser", "atterri", "décoll", "decoll", "hauteur", "au-dessus du sol",
+	"monte", "descend", "redescend", "plane", "planer"]
+
+func raison_vol_impossible(demande: String) -> String:
+	if jeu.get("vaisseau") == null or jeu.get("helios") == null or not jeu.helios.has_method("fiche_vol"):
+		return ""
+	var d := demande.to_lower()
+	var vol := false
+	for m in MOTS_VOL:
+		vol = vol or d.contains(m)
+	if not vol:
+		return ""
+	var f: Dictionary = jeu.helios.fiche_vol(jeu.vaisseau)
+	if String(f.get("raison", "")) == "":
+		return ""
+	return "Je ne peux pas écrire ce pilote : ce vaisseau ne peut pas monter tout droit (%s). Change-le dans l'atelier, ou passe en vol vertical s'il en a un." % f["raison"]
+
+
 ## La fiche de vol (poids, parts de poussée, propulseurs qui font tourner), avec le nom du gyroscope s'il y en a un.
 func fiche_du_vaisseau() -> String:
 	if jeu.get("vaisseau") == null or not jeu.helios.has_method("fiche_vol"):
@@ -615,6 +635,11 @@ func ecrire_programme(demande: String) -> String:
 	appels.append("hel_ecrire")
 	if not DroideHel.disponible():
 		return "Je n'ai pas accès au moteur HEL-Lang (extension « lumiere » absente)."
+	# 05/12 : un pilote de vol demandé pour un vaisseau qui ne peut pas monter tout droit : R-7 dit pourquoi
+	var impossible := raison_vol_impossible(demande)
+	if impossible != "":
+		appels.append("hel_vol_impossible")
+		return impossible
 	if chat == null:
 		return "R-7 hors ligne : impossible d'écrire un programme sans le modèle."
 	var noms := appareils()
@@ -667,7 +692,7 @@ func _preparer_module_hel(noms: PackedStringArray) -> bool:
 		_dire("R-7 charge son module HEL-Lang…")
 		chat_hel = await ClassDB.class_call_static("NobodyWhoChat", "create", ProjectSettings.globalize_path(MODELE_HEL), {
 			"system_prompt": DroideHel.consigne_courte(noms),
-			"n_ctx": 2048,
+			"n_ctx": 3072,   # (05/12 : la fiche d'un vaisseau à 6 moteurs et 12 propulseurs est longue)
 			"n_threads": THREADS,
 			"use_gpu": false,
 			"sampler": ClassDB.class_call_static("NobodyWhoSamplerPresets", "greedy"),

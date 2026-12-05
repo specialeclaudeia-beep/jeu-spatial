@@ -65,11 +65,13 @@ const TYPES := {
 			{"suffixe": "o2", "nom": "oxygène cabine", "unite": "kPa", "bruit": 0.02, "min": -1.0, "max": 100.0, "decimales": 2}]},
 	"centrale_navigation": {"prefixe": "nav", "nom": "Centrale de navigation", "masse_kg": 9.0,
 		"dimensions": Vector3(0.30, 0.18, 0.36),
-		"description": "Centrale inertielle recalée sur les étoiles : altitude au-dessus du sol (m), vitesse verticale (m/s, positive en montant) et vitesse par rapport au sol (m/s).",
+		"description": "Centrale inertielle recalée sur les étoiles : altitude au-dessus du sol (m), vitesse verticale (m/s, positive en montant), vitesse par rapport au sol (m/s), et assiette par rapport à l'horizontale du lieu : tangage (°, autour de son axe x : il monte quand le gyroscope x est positif) et roulis (°, autour de son axe z : il monte quand le gyroscope z est positif).",
 		"canaux": [
 			{"suffixe": "alt", "nom": "altitude", "unite": "m", "bruit": 0.5, "min": -1.0e4, "max": 1.0e12, "decimales": 1},
 			{"suffixe": "vv", "nom": "vitesse verticale", "unite": "m/s", "bruit": 0.05, "min": -3.0e8, "max": 3.0e8, "decimales": 2},
-			{"suffixe": "v", "nom": "vitesse sol", "unite": "m/s", "bruit": 0.05, "min": 0.0, "max": 3.0e8, "decimales": 2}]},
+			{"suffixe": "v", "nom": "vitesse sol", "unite": "m/s", "bruit": 0.05, "min": 0.0, "max": 3.0e8, "decimales": 2},
+			{"suffixe": "tangage", "nom": "tangage", "unite": "°", "bruit": 0.01, "min": -180.0, "max": 180.0, "decimales": 2},
+			{"suffixe": "roulis", "nom": "roulis", "unite": "°", "bruit": 0.01, "min": -180.0, "max": 180.0, "decimales": 2}]},
 }
 ## Ordre du catalogue de l'atelier.
 const ORDRE := ["accelerometre", "gyroscope", "altimetre_radar", "barometre", "pitot", "thermometre", "capteur_cabine", "centrale_navigation"]
@@ -227,7 +229,10 @@ func mesurer(modele: String, v, r: Vector3, base: Basis, r_monde: Basis, haut: V
 				return [-1.0, -1.0]
 			return [v.vie.pression_cabine() / 1000.0, v.vie.ppo2_cabine() / 1000.0]
 		"centrale_navigation":
-			return [v.altitude(), v.vitesse_verticale(), (v.vitesse_par_rapport_au_sol() as Vector3).length()]
+			# assiette (05/12/2026) : la verticale du lieu vue dans les axes de la centrale ; à plat, elle est son +Y
+			var vs: Vector3 = vers_capteur * (r_monde.inverse() * haut)
+			return [v.altitude(), v.vitesse_verticale(), (v.vitesse_par_rapport_au_sol() as Vector3).length(),
+				rad_to_deg(atan2(-vs.z, vs.y)), rad_to_deg(atan2(vs.x, vs.y))]
 	return []
 
 

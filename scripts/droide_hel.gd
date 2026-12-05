@@ -244,9 +244,45 @@ static func extraire_code(reponse: String, reparer := true) -> String:
 
 ## Petites fautes que le petit modèle fait souvent, corrigées sans rien inventer :
 ## « always repeat (5) » veut dire « repeat (5) » (répéter 5 fois).
+## 05/12 : un capteur lu dans la boucle « always repeat » sans son « ask » dans la boucle garderait sa vieille
+## valeur (0) : le pilote ne verrait jamais la rotation et le vaisseau se retournerait. On ajoute l'« ask » oublié
+## en haut de la boucle (seulement pour les capteurs du vaisseau, rien d'autre n'est inventé).
 static func corriger(code: String) -> String:
 	var re := RegEx.create_from_string("(?m)^(\\s*)always repeat\\s*\\((\\d+)\\)\\s*$")
-	return re.sub(code, "$1repeat ($2)", true)
+	return completer_ask(re.sub(code, "$1repeat ($2)", true))
+
+
+static func completer_ask(code: String) -> String:
+	if capteurs_connus.is_empty():
+		return code
+	var lignes := code.split("\n")
+	var debut := -1
+	for i in lignes.size():
+		if lignes[i].strip_edges() == "always repeat" and not lignes[i].begins_with(" "):
+			debut = i
+			break
+	if debut < 0:
+		return code
+	var demandes := {}
+	var utilises := []
+	for i in range(debut + 1, lignes.size()):
+		var t := lignes[i].strip_edges()
+		if t.begins_with("ask "):
+			demandes[t.substr(4).strip_edges()] = true
+			continue
+		for n in capteurs_connus:
+			if not utilises.has(n) and RegEx.create_from_string("(?<![\\w])" + String(n) + "(?![\\w])").search(t) != null:
+				utilises.append(n)
+	var ajout := PackedStringArray()
+	for n in utilises:
+		if not demandes.has(n):
+			ajout.append("    ask " + String(n))
+	if ajout.is_empty():
+		return code
+	var out := lignes.slice(0, debut + 1)
+	out.append_array(ajout)
+	out.append_array(lignes.slice(debut + 1))
+	return "\n".join(out)
 
 
 ## Vérification par le moteur C++ : {ok, erreurs (texte)}.
