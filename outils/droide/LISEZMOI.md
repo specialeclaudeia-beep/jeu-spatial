@@ -70,6 +70,16 @@ un pilote automatique (une grosse tâche qui demande de comprendre le vaisseau).
 - `banc_pilote.json` : 10 grosses tâches écrites à la main (jamais vues), jugées EN VOL :
   `godot … -s outils/droide/banc_vol.gd -- preparer res://outils/droide/banc_pilote.json demandes.jsonl`,
   `python evaluer_banc.py <modele> demandes.jsonl sorties.jsonl`, puis `… banc_vol.gd -- sorties.jsonl resultats.jsonl`.
+- Entraînement : v3 = 500 pas depuis Qwen3-0.6B sur 4 000 exemples (~2 h 30) ; v4 = 160 pas depuis v3 sur
+  1 280 leçons (pilotage + anciennes, ~2 h 15, une leçon de pilotage est longue : ~45 s par pas).
+- RÉSULTATS (05/12) :
+  | banc | v2 | v3 | v4 |
+  |---|---|---|---|
+  | grosses tâches de pilotage, jugées EN VOL (10) | – | 0 | **10** |
+  | phrases libres (30) | 20 | 28 | 29 |
+  | ancien banc (24) | 24 | – | 22 |
+  ia/r7-hel.gguf v4 : 371 Mo, sha256 26ea4b62de328525ebc4d82aecdf3311b577c645e84f2aaf3940a8c3f9b4eb8d
+  (15 morceaux de 24 Mo dans /mnt/project-files/droide/v4/).
 - Ce que R-7 écrit (exemple, tenir 250 m) :
   ```
   poids = 83863
