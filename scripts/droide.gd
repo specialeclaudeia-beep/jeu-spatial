@@ -512,6 +512,11 @@ static func genre_hel(ordre: String) -> String:
 		if o.contains(m):
 			parle_code = true
 	parle_code = parle_code or ordre.contains("```") or ordre.contains("\n")
+	# « écris un pilote automatique qui… » : un programme HEL-Lang à écrire (mais « active le pilote auto » reste
+	# le pilote automatique du jeu)
+	if o.contains("pilote auto") or o.contains("autopilote"):
+		for m in [" ecri", " cree", " fais un", " fais-moi", " fais moi", " code", " programme"]:
+			parle_code = parle_code or o.contains(m)
 	if not parle_code:
 		# « explique-moi always repeat », « que fait wait ? » : un mot du langage avec une question
 		var question_hel := false

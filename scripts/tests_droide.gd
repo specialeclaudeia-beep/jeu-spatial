@@ -216,6 +216,9 @@ func _partie_sans_ia(d, jeu) -> void:
 			var code := String(ex[1]).replace("{moteur}", "engine")
 			_verifier("exemple vérifié par le moteur : %s" % ex[0], bool(DroideHel.verifier(code, PackedStringArray(["engine"]))["ok"]), DroideHel.verifier(code, PackedStringArray(["engine"]))["erreurs"])
 		_verifier("un programme faux est refusé par le moteur", not bool(DroideHel.verifier("start moteur imaginaire", PackedStringArray(["engine"]))["ok"]))
+		for g in [["Écris un pilote automatique qui tient 300 m", "ecrire"], ["Fais un autopilote pour se poser", "ecrire"],
+				["Active le pilote automatique", ""]]:
+			_verifier("« %s » → %s" % [g[0], g[1] if g[1] != "" else "pas un programme"], Droide.genre_hel(g[0]) == g[1], Droide.genre_hel(g[0]))
 		# 05/12 : R-7 connaît les capteurs et la fiche de vol du vaisseau (pour écrire un pilote automatique)
 		var cap_avant: Dictionary = DroideHel.capteurs_connus
 		var fiche_avant: String = DroideHel.fiche_vaisseau
