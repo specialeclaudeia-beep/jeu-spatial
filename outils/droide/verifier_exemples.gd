@@ -17,6 +17,9 @@ func _init() -> void:
 			continue
 		var e: Dictionary = JSON.parse_string(l)
 		var apps := PackedStringArray(e["appareils"])
+		# leçons « pilote » : le vaisseau a ses capteurs et sa fiche de vol (sinon rien, comme avant)
+		DroideHel.capteurs_connus = e.get("capteurs", {})
+		DroideHel.fiche_vaisseau = String(e.get("fiche", ""))
 		var v := DroideHel.verifier(String(e["programme"]), apps)
 		if bool(v["ok"]) and String(e.get("sorte", "ecrire")) == "corriger":
 			# la leçon « corriger » n'a de sens que si le moteur refuse VRAIMENT la version abîmée

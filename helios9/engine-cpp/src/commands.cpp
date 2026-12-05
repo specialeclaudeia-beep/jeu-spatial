@@ -625,6 +625,13 @@ static void execPut(const Stmt& s, RuntimeState& st) {
     if (!deviceGiven(s, st, s.machine)) return;
     Value value = evaluate(s.exprSrc, st);
     if (st.err) return;
+    /* put power(<appareil>) to (<n>) : la puissance demandée devient celle de l'appareil (lue par le jeu comme
+       x% power) — 05/12/2026 : avant, elle n'était qu'écrite au journal et le jeu poussait toujours à fond. */
+    if (lowerText(s.name) == "power" && isNumber(value)) {
+        double w = asNumber(value);
+        if (!(w >= 0.0)) w = 0.0;   /* négatif ou NaN : 0 (un moteur ne tire pas) */
+        st.powers[s.machine] = round2(w);
+    }
     st.emit("machine", "PUT " + s.machine + " ← " + valueToText(value));
     ++st.effectCount; ++st.obsCount;
     if (st.wantsEvents()) st.evt(EngineEvent{ "machine", s.line, "", 0, { { "machine", s.machine }, { "action", "put" }, { "value", valueToText(value) } } });

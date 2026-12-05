@@ -265,6 +265,107 @@ func arreter() -> String:
 ## Chaque UPLOAD réussi est rangé tout de suite dans le catalogue du vaisseau (Gwenaël, 02/12 : en vol aussi) ;
 ## r["etiquette"] = son numéro de version « de style » (1, 1.25, 2…).
 ## k = l'ordinateur visé (−1 : celui choisi dans l'écran).
+## La fiche de vol du vaisseau, pour le droïde qui écrit un pilote automatique : son poids, comment partager la
+## poussée des moteurs qui poussent vers le haut pour monter tout droit sans basculer (équilibre des forces et
+## des couples autour du centre de gravité, calculé ici), et quels petits propulseurs font tourner dans quel sens.
+## Tout vient de la physique du vaisseau tel qu'il est maintenant (mode vertical compris).
+const G_HANGAR := 9.81
+
+func fiche_vol(vaisseau) -> Dictionary:
+	var par_id := {}
+	for t in vaisseau.moteurs + vaisseau.rcs:
+		par_id[String(t["id"])] = t
+	var cg: Vector3 = vaisseau.centre_gravite
+	var poids: float = float(vaisseau.masse) * G_HANGAR
+	# moteurs qui poussent vers le haut (repère du vaisseau : +Y en haut)
+	var levage := []
+	for n in appareils:
+		var t = par_id.get(String(appareils[n]))
+		if t == null or vaisseau.rcs.has(t):
+			continue
+		if (t["direction"] as Vector3).dot(Vector3.UP) > 0.7:
+			levage.append([String(n), t])
+	var parts := {}
+	if not levage.is_empty():
+		# poussées f_i (N) : somme = poids, couples de tangage et de roulis nuls ; la plus petite solution
+		# (f = Aᵀ (A Aᵀ)⁻¹ b), exacte quand il y a au moins trois moteurs bien placés
+		var lignes := [[], [], []]
+		for l in levage:
+			var t = l[1]
+			var d: Vector3 = t["direction"]
+			var c: Vector3 = (t["position"] as Vector3 - cg).cross(d)
+			lignes[0].append(d.y)
+			lignes[1].append(c.x)
+			lignes[2].append(c.z)
+		var m := Basis()
+		for i in 3:
+			for j in 3:
+				var s := 0.0
+				for k in levage.size():
+					s += float(lignes[i][k]) * float(lignes[j][k])
+				m[i][j] = s
+		if absf(m.determinant()) > 1e-9:
+			var y := m.inverse() * Vector3(poids, 0, 0)
+			var reste := Vector3(-poids, 0, 0)
+			var ok := true
+			for k in levage.size():
+				var f := float(lignes[0][k]) * y.x + float(lignes[1][k]) * y.y + float(lignes[2][k]) * y.z
+				ok = ok and f >= 0.0 and f <= float(levage[k][1]["poussee_max"])
+				reste += Vector3(float(lignes[0][k]), float(lignes[1][k]), float(lignes[2][k])) * f
+				parts[levage[k][0]] = snappedf(f / poids, 0.0001)
+			# pas d'équilibre possible (moteurs mal placés, trop faibles…) : pas de parts plutôt que des fausses
+			if not ok or absf(reste.x) > 0.02 * poids or Vector2(reste.y, reste.z).length() > 0.02 * poids:
+				parts.clear()
+	# petits propulseurs : l'axe qu'ils font le plus tourner (x tangage, y lacet, z roulis) et le sens
+	var rotations := {}
+	for n in appareils:
+		var t = par_id.get(String(appareils[n]))
+		if t == null or not vaisseau.rcs.has(t):
+			continue
+		var c: Vector3 = (t["position"] as Vector3 - cg).cross(t["direction"])
+		var k := 0
+		for i in 3:
+			if absf(c[i]) > absf(c[k]):
+				k = i
+		if absf(c[k]) < 0.5:
+			continue
+		var cle := "xyz"[k] + ("+" if c[k] > 0 else "-")
+		if not rotations.has(cle):
+			rotations[cle] = []
+		rotations[cle].append([String(n), absf(c[k])])
+	# seulement les propulseurs faits pour tourner (les buses de déplacement tournent un peu aussi : on les laisse)
+	for cle in rotations:
+		var fort := 0.0
+		for e in rotations[cle]:
+			fort = maxf(fort, float(e[1]))
+		var noms := []
+		for e in rotations[cle]:
+			if float(e[1]) >= 0.3 * fort:
+				noms.append(e[0])
+		rotations[cle] = noms
+	return {"poids": roundf(poids), "parts": parts, "rotations": rotations}
+
+
+## La même fiche en une phrase courte, pour la consigne du droïde (gyro = le gyroscope s'il y en a un).
+static func texte_fiche(f: Dictionary, gyro := "gyro1") -> String:
+	if f.is_empty():
+		return ""
+	var t := "poids %d N" % int(f["poids"])
+	if not (f["parts"] as Dictionary).is_empty():
+		var l := PackedStringArray()
+		for n in f["parts"]:
+			l.append("%s %s" % [n, str(f["parts"][n])])
+		t += " ; pour monter tout droit, part de la poussée : " + ", ".join(l)
+	var r: Dictionary = f["rotations"]
+	var l2 := PackedStringArray()
+	for cle in ["x+", "x-", "y+", "y-", "z+", "z-"]:
+		if r.has(cle):
+			l2.append("%s_%s %s : %s" % [gyro, cle[0], "monte" if cle[1] == "+" else "descend", " + ".join(r[cle])])
+	if not l2.is_empty():
+		t += " ; rotations : " + ", ".join(l2)
+	return t
+
+
 func installer(fichier: String, texte: String, k := -1) -> Dictionary:
 	var o := ordi(k)
 	var r := _envoyer(fichier, texte, o)

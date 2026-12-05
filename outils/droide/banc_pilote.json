@@ -1,0 +1,13 @@
+{"note": "Grosses tâches de pilotage, écrites à la main, jamais vues à l'entraînement. R-7 reçoit le vrai chasseur (appareils, capteurs, fiche de vol) et doit écrire SEUL le programme ; on le juge en le faisant voler (banc_vol.gd).",
+ "taches": [
+  {"demande": "Le vaisseau vient de décoller. Écris-moi un programme qui le fait monter jusqu'à 250 m et qui le laisse là-haut sans bouger.", "epreuve": "stationnaire", "cible": 250, "depart": 20, "duree": 150},
+  {"demande": "On est à 600 mètres. Ramène-nous au sol sans secousse.", "epreuve": "poser", "depart": 600, "duree": 260},
+  {"demande": "Aide ! On tourne dans tous les sens dans l'espace, stabilise-nous.", "epreuve": "stabiliser", "duree": 60},
+  {"demande": "Fais un vol de démonstration : on monte à 120 m, on attend 15 secondes là-haut, puis on se repose.", "epreuve": "poser", "cible": 120, "depart": 20, "duree": 200},
+  {"demande": "Reste à 80 m au-dessus du terrain en te servant de l'altimètre radar.", "epreuve": "stationnaire", "cible": 80, "depart": 150, "duree": 120},
+  {"demande": "Écris un autopilote qui garde 1000 m d'altitude et qui empêche aussi le vaisseau de tourner.", "epreuve": "stationnaire", "cible": 1000, "depart": 900, "duree": 140},
+  {"demande": "Nous sommes à 400 m, descends jusqu'à 100 m et restes-y.", "epreuve": "stationnaire", "cible": 100, "depart": 400, "duree": 200},
+  {"demande": "Programme un atterrissage automatique très doux, à moins d'un mètre par seconde au moment du contact.", "epreuve": "poser", "depart": 300, "duree": 260},
+  {"demande": "J'aimerais un pilote automatique de vol stationnaire à 50 m qui ne monte jamais à plus de 2 m/s.", "epreuve": "stationnaire", "cible": 50, "depart": 10, "duree": 120},
+  {"demande": "Avant l'amarrage, il faut arrêter toutes nos rotations. Écris le programme.", "epreuve": "stabiliser", "duree": 60}
+ ]}

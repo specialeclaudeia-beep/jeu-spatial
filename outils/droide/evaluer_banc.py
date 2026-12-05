@@ -23,7 +23,7 @@ with open(sortie, "w", encoding="utf-8") as f:
         ids = tok(texte, return_tensors="pt", add_special_tokens=False)
         t0 = time.time()
         with torch.no_grad():
-            out = m.generate(**ids, max_new_tokens=220, do_sample=False)
+            out = m.generate(**ids, max_new_tokens=int(e.get("max_tokens", 220)), do_sample=False)
         e["sortie"] = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True).strip()
         e["secondes"] = round(time.time() - t0, 1)
         f.write(json.dumps(e, ensure_ascii=False) + "\n")

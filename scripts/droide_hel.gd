@@ -168,9 +168,23 @@ static func consigne_code(demande: String, appareils: PackedStringArray) -> Stri
 ## Consigne courte du modèle ENTRAÎNÉ sur HEL-Lang (outils/droide) : il a appris le langage, il n'a besoin
 ## que des noms des appareils. Courte = rapide à lire pour le petit processeur (quelques secondes de moins).
 static func consigne_courte(appareils: PackedStringArray) -> String:
-	return "Tu écris, expliques et corriges des programmes HEL-Lang pour les ordinateurs du vaisseau. " \
+	return consigne_complete(appareils, capteurs_connus, fiche_vaisseau)
+
+
+## La consigne avec ce que le droïde sait du vaisseau : capteurs (nom HEL → ce qu'il mesure) et fiche de vol
+## (poids, parts de poussée pour monter tout droit, propulseurs qui font tourner) : de quoi écrire un pilote.
+static func consigne_complete(appareils: PackedStringArray, capteurs: Dictionary, fiche: String) -> String:
+	var t := "Tu écris, expliques et corriges des programmes HEL-Lang pour les ordinateurs du vaisseau. " \
 		+ "Pour écrire ou corriger, réponds seulement avec le code ; pour expliquer, réponds en français simple. " \
 		+ "Appareils : " + ", ".join(appareils.slice(0, 30)) + "."
+	if not capteurs.is_empty():
+		var l := PackedStringArray()
+		for n in capteurs:
+			l.append("%s (%s)" % [n, capteurs[n]])
+		t += " Capteurs : " + ", ".join(l) + "."
+	if fiche != "":
+		t += " Vaisseau : " + fiche + "."
+	return t
 
 
 ## Demande faite au module entraîné pour expliquer un programme (même forme qu'à l'entraînement).
@@ -236,12 +250,21 @@ static func corriger(code: String) -> String:
 
 
 ## Vérification par le moteur C++ : {ok, erreurs (texte)}.
+## Les capteurs du vaisseau posés dans l'atelier : nom HEL → ce qu'il mesure (« altitude, m »). Donnés par le jeu
+## (droide.gd) ; R-7 les cite dans sa consigne et le moteur les accepte dans `ask`.
+static var capteurs_connus := {}
+static var fiche_vaisseau := ""    # OrdinateursBord.texte_fiche : poids, parts de poussée, rotations
+
+
 static func verifier(code: String, appareils: PackedStringArray) -> Dictionary:
 	if not disponible():
 		return {"ok": false, "erreurs": "le moteur HEL-Lang (extension « lumiere ») n'est pas chargé"}
 	if code.strip_edges() == "":
 		return {"ok": false, "erreurs": "programme vide"}
-	var r: Dictionary = ClassDB.class_call_static("Helios9", "check", code + "\n", appareils, true, NOM_MACHINE)
+	var valeurs := {}
+	for n in capteurs_connus:
+		valeurs[n] = 0.0
+	var r: Dictionary = ClassDB.class_call_static("Helios9", "check", code + "\n", appareils, true, NOM_MACHINE, valeurs)
 	var e := PackedStringArray()
 	for d in r.get("errors", []):
 		e.append("ligne %s : %s" % [d.get("line", "?"), d.get("message", d)])
