@@ -566,17 +566,26 @@ func _regler_ombre_lune(oui: bool) -> void:
 ## Loin du sol, l'ombre n'a plus qu'à couvrir le vaisseau : une seule zone (une carte d'ombre dessinée
 ## au lieu de deux, moitié moins de travail pour la carte graphique), et plus fine. Cockpit : 12 m autour
 ## de l'œil (le pilote, l'habitacle, le nez, les ailes proches) ; vue extérieure : 40 m (caméra à 24 m
-## du centre + longueur du vaisseau). Près du sol : les deux zones d'origine (0-20 m, 20-200 m).
+## du centre + longueur du vaisseau).
+## Près du sol (fil « 20 i/s », idée 3 acceptée par Gwenaël le 05/12 « teste, on verra ») : une seule zone
+## aussi, plus grande (50 m en cockpit, 80 m dehors), pour l'ombre du vaisseau sur le sol. Avant : deux zones
+## (0-20 m, 20-200 m), donc le vaisseau dessiné deux fois de plus à chaque image. Ce qui change : au-delà
+## de 50 / 80 m (bout des longues ombres du soir), l'ombre s'efface doucement. `--ombre-2-zones` : l'ancien réglage.
 const CARTE_OMBRE := 2048
 const OMBRE_PROCHE_COCKPIT := 12.0
 const OMBRE_PROCHE_EXTERIEUR := 40.0
+const OMBRE_SOL_COCKPIT := 50.0
+const OMBRE_SOL_EXTERIEUR := 80.0
+var ombre_2_zones := "--ombre-2-zones" in OS.get_cmdline_user_args()
 var _zones_ombre := -1.0
 
 
 func _regler_zones_ombre() -> void:
 	if not lumiere_soleil:
 		return
-	var d := 0.0 if (_ombre_sol or _ombre_lune) else (OMBRE_PROCHE_COCKPIT if vue_interieure else OMBRE_PROCHE_EXTERIEUR)
+	var d := OMBRE_PROCHE_COCKPIT if vue_interieure else OMBRE_PROCHE_EXTERIEUR
+	if _ombre_sol or _ombre_lune:
+		d = 0.0 if ombre_2_zones else (OMBRE_SOL_COCKPIT if vue_interieure else OMBRE_SOL_EXTERIEUR)
 	if d == _zones_ombre:
 		return
 	_zones_ombre = d

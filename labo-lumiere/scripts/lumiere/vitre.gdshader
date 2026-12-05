@@ -17,6 +17,13 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 uniform float indice = 1.49;
 uniform sampler2D image_derriere : hint_screen_texture, filter_nearest;
 
+// Fil « 20 i/s » : profondeur logarithmique donnée aux coins des triangles (voir objet_commun).
+void vertex() {
+	vec4 pos_vue = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	POSITION = PROJECTION_MATRIX * pos_vue;
+	POSITION.z = profondeur_log_clip(-pos_vue.z, POSITION.w);
+}
+
 void fragment() {
 	vec3 p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);   // vers l'œil
@@ -36,5 +43,4 @@ void fragment() {
 	vec3 apres = oeil_vers_ecran(l_derriere * part_transmise + l_reflet, FRAGCOORD.xy, TIME);
 	ALBEDO = clamp(derriere + apres - avant, 0.0, 1.0);
 	ALPHA = 1.0;
-	DEPTH = profondeur_log(-VERTEX.z);
 }

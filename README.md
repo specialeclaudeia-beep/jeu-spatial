@@ -656,6 +656,16 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
 - **Profil** (cloud ou PC) : `godot --path . res://outils/profil/profil_rendu.tscn -- --depart hangar|orbite`
   (options `--sans Planete,Etoiles,vaisseau,ombres,moitie`, `--capture <préfixe>`) : ordres de dessin, triangles,
   temps des scripts et de la physique, par vue.
+- **Idées acceptées par Gwenaël le 05/12** :
+  - *Profondeur aux coins des triangles* : vaisseau, cockpit et verrière ne calculent plus leur profondeur
+    logarithmique pour chaque pixel (`profondeur_log_clip`, dans `vertex()`) ; la carte graphique saute les
+    pixels cachés avant de les colorier. Mêmes formes à l'écran (captures comparées).
+  - *Rotation lissée* : l'orientation affichée est prise entre les deux derniers pas de physique
+    (`orientation_affichee`, au plus 1/120 s de retard). La physique ne change pas. `--sans-lissage` : l'ancien affichage.
+  - *Une seule zone d'ombre près du sol* (50 m en cockpit, 80 m dehors) au lieu de deux (0-200 m) : le vaisseau
+    n'est plus dessiné deux fois de plus pour les ombres (au hangar en cockpit : 375 → 214 ordres de dessin).
+    Le bout des très longues ombres du soir s'efface. `--ombre-2-zones` : l'ancien réglage.
+  - Refusée : résolution automatique jusqu'à 50 % (elle reste à 70 % au plus bas).
 
 ## Organisation
 - `scripts/physique/vaisseau_physique.gd` : toute la physique (indépendante de l'affichage). Elle ne connaît

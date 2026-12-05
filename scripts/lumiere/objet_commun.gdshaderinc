@@ -38,6 +38,16 @@ void vertex() {
 	pos_maillage = VERTEX;
 	sommet_matiere = CUSTOM0;
 	sommet_rugosite = UV2.x;
+	// Fil « 20 i/s » (idée 1, acceptée par Gwenaël le 05/12) : la profondeur logarithmique est calculée
+	// ICI, aux coins des triangles, et plus pour chaque pixel. Tant qu'un pixel écrivait lui-même sa
+	// profondeur, la carte graphique devait le colorier en entier avant de savoir s'il était caché ;
+	// maintenant elle sait d'avance et saute les pixels cachés (comme les jeux depuis les années 2000).
+	// Passe des ombres (vue du Soleil, orthographique) : rien ne change.
+	vec4 pos_vue = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	POSITION = PROJECTION_MATRIX * pos_vue;
+	if (PROJECTION_MATRIX[3][3] < 0.5) {
+		POSITION.z = profondeur_log_clip(-pos_vue.z, POSITION.w);
+	}
 }
 
 void fragment() {
@@ -92,9 +102,6 @@ void fragment() {
 		if (all(greaterThan(pos_maillage, trou_min)) && all(lessThan(pos_maillage, trou_max))) {
 			discard;
 		}
-		DEPTH = FRAGCOORD.z;
-	} else {
-		DEPTH = profondeur_log(-VERTEX.z);
 	}
 }
 
