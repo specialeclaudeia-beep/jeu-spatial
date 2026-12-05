@@ -28,6 +28,12 @@ float profondeur_log(float prof) {
 	return 1.0 - clamp(log2(max(prof, affichage_pres) / affichage_pres) / log2(affichage_loin / affichage_pres), 0.0, 1.0);
 }
 
+// La même profondeur, donnée au coin d'un triangle (vertex()) : z du « repère de découpe » tel que la
+// carte graphique retrouve profondeur_log après la division par w (z/w entre -1 et 1 → 0 à 1).
+float profondeur_log_clip(float prof, float w) {
+	return (2.0 * profondeur_log(prof) - 1.0) * w;
+}
+
 // Lumière moyenne d'un cône de petites faces (même loi que planete.gdshader), ici pour une source
 // étendue : la planète vue comme un disque de sinus de demi-angle sb dans la direction s.
 float eclairage_cone(vec3 n, float sb, vec3 s) {

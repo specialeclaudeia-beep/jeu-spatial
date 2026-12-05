@@ -117,6 +117,13 @@ var force_cote := Vector3.ZERO       # force de côté demandée par le pilote a
 var en_pause := false
 var acc_temps := 1
 var acc_effectif := 1                # accélération du temps réellement appliquée (le pilote auto peut la limiter)
+## Fil « 20 i/s », idée 2 (acceptée par Gwenaël le 05/12) : rotation LISSÉE à l'écran. La physique avance par
+## pas fixes de 1/120 s ; à 20 images/s, une image en contient tantôt 5, tantôt 7, et la vue tournait par
+## à-coups. On affiche l'orientation entre l'avant-dernier et le dernier pas, à la part du pas déjà écoulée
+## (comme une vidéo en direct qui garde un léger retard pour rester fluide : ici au plus 1/120 s).
+## La physique elle-même ne change pas. `--sans-lissage` : l'ancien affichage.
+var lissage := not ("--sans-lissage" in OS.get_cmdline_user_args())
+var _orientation_avant := Quaternion.IDENTITY
 var autopilote_actif := false        # le pilote auto calcule les ordres cette image
 var aide_visible := true
 var ordres := Vector3.ZERO           # tangage, lacet, roulis demandés (-1..1)
@@ -1271,6 +1278,7 @@ func _lire_ordres(delta: float) -> void:
 # SIMULATION
 # =====================================================================
 func _physics_process(delta: float) -> void:
+	_orientation_avant = vaisseau.orientation
 	if en_pause or vaisseau.ecrase or _vol_fige():
 		return
 	# Einstein A3 : plus près d'un autre système d'étoile ? On passe dans son repère.
@@ -1500,7 +1508,7 @@ func _process(delta: float) -> void:
 	if ecran_helios != null:
 		return   # l'écran HELIOS-9 cache tout : rien à redessiner derrière (le vol continue dans _physics_process)
 	# (près de la lune, les axes de la physique tournent avec elle : on dessine dans ceux de la maison)
-	pilote.basis = reperes.base_affichage() * Basis(vaisseau.orientation)
+	pilote.basis = reperes.base_affichage() * Basis(orientation_affichee())
 	_suivre_g(delta)
 	_bouger_tete(delta)
 	_animer_modele()
@@ -1520,6 +1528,16 @@ func _process(delta: float) -> void:
 		_compteur_t = 0.0
 		compteur.text = "%d images/s   image 3D à %d %%" % [roundi(Engine.get_frames_per_second()), roundi(echelle_image * 100.0)]
 	_placer_marqueurs()
+
+
+## Orientation du vaisseau à l'écran (voir `lissage`) : entre les deux derniers pas de physique.
+## f : part du pas écoulée (par défaut celle que donne Godot).
+func orientation_affichee(f := -1.0) -> Quaternion:
+	if not lissage or en_pause or _orientation_avant.dot(vaisseau.orientation) < 0.9:
+		return vaisseau.orientation   # (grand saut : recommencer, changement de repère… on ne lisse pas)
+	if f < 0.0:
+		f = Engine.get_physics_interpolation_fraction()
+	return _orientation_avant.slerp(vaisseau.orientation, f).normalized()
 
 
 ## La tête du pilote, sur son cou (ressort amorti), recule quand le vaisseau accélère : on sent les G.

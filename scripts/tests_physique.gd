@@ -830,7 +830,7 @@ func _tests_lumiere() -> void:
 	l.mettre_a_jour(1.0 / 60.0, jour, Vector3.ZERO, Basis.IDENTITY, Vector3.ZERO)
 	var loin_l: bool = not l._ombre_lune and (l.lumiere_soleil.light_cull_mask & LumiereJeu.COUCHE_LUNE) == 0 \
 		and bool(l.lune.materiau.get_shader_parameter("sans_lumiere_godot"))
-	_resultat(absf(alt_l - 2.0) < 0.05 and ombre_l and rel_l > 0.99 and loin_l and cote_zones == 200.0 and us_rel < 2000.0,
+	_resultat(absf(alt_l - 2.0) < 0.05 and ombre_l and rel_l > 0.99 and loin_l and cote_zones == LumiereJeu.OMBRE_SOL_COCKPIT and us_rel < 2000.0,
 		"Sol : l'ombre du vaisseau sur la lune",
 		"Œil à %.3f m du sol de la lune (attendu 2) : la lune reçoit l'ombre du vaisseau : %s (ombres jusqu'à %.0f m). Soleil au zénith : montagnes de la lune %.0f %% visibles (calcul %.0f µs). À 100 km de la planète : la lune n'est plus dans les ombres : %s." % [
 			alt_l, "oui" if ombre_l else "NON", cote_zones, rel_l * 100.0, us_rel, "oui" if loin_l else "NON"])
@@ -3657,6 +3657,66 @@ func _tests_vitesse_images() -> void:
 			avant["surfaces"], apres["surfaces"], avant["triangles"], apres["triangles"], "oui" if boite_ok else "NON",
 			"oui" if manquent.is_empty() else "NON (" + ", ".join(manquent) + ")", "oui" if commandes_ok else "NON"])
 	scene.queue_free()
+
+	# 3. Profondeur calculée aux coins des triangles : plus aucun pixel du vaisseau, du cockpit ou de la
+	#    verrière n'écrit lui-même sa profondeur (la carte graphique peut sauter les pixels cachés).
+	var sans_depth := true
+	var avec_coins := true
+	for f in ["res://scripts/lumiere/objet_commun.gdshaderinc", "res://scripts/lumiere/vitre.gdshader"]:
+		var code := FileAccess.get_file_as_string(f)
+		if code.contains("DEPTH ="):
+			sans_depth = false
+		if not code.contains("profondeur_log_clip("):
+			avec_coins = false
+	_resultat(sans_depth and avec_coins, "Vitesse : profondeur aux coins des triangles",
+		"Vaisseau, cockpit et verrière : profondeur écrite par pixel : %s (attendu non) ; donnée aux coins : %s." % [
+			"non" if sans_depth else "OUI", "oui" if avec_coins else "NON"])
+
+	# 4. Rotation lissée à l'écran : entre les deux derniers pas de physique, sans toucher à la physique.
+	var j = Jeu.new()
+	j.vaisseau = _nouveau(false)
+	var q0 := Quaternion(Vector3.UP, 0.0)
+	var q1 := Quaternion(Vector3.UP, deg_to_rad(2.0))
+	j._orientation_avant = q0
+	j.vaisseau.orientation = q1
+	var a_debut: float = rad_to_deg(j.orientation_affichee(0.0).get_angle())
+	var a_milieu: float = rad_to_deg(j.orientation_affichee(0.5).get_angle())
+	var a_fin: float = rad_to_deg(j.orientation_affichee(1.0).get_angle())
+	j._orientation_avant = Quaternion(Vector3.RIGHT, PI)   # grand saut (recommencer) : pas de lissage
+	var saut_ok: bool = j.orientation_affichee(0.5).is_equal_approx(q1)
+	j.lissage = false
+	j._orientation_avant = q0
+	var sans_ok: bool = j.orientation_affichee(0.5).is_equal_approx(q1)
+	var ok4: bool = absf(a_debut) < 1e-4 and absf(a_milieu - 1.0) < 1e-3 and absf(a_fin - 2.0) < 1e-3 and saut_ok and sans_ok \
+		and j.vaisseau.orientation == q1
+	_resultat(ok4, "Vitesse : rotation lissée à l'écran",
+		"Le vaisseau a tourné de 2° pendant le dernier pas : à l'écran %.2f° au début du pas, %.2f° au milieu, %.2f° à la fin ; grand saut affiché tel quel : %s ; --sans-lissage : %s ; physique inchangée." % [
+			a_debut, a_milieu, a_fin, "oui" if saut_ok else "NON", "oui" if sans_ok else "NON"])
+	j.free()
+
+	# 5. Près du sol : une seule zone d'ombre (50 m en cockpit, 80 m dehors) ; `--ombre-2-zones` : l'ancien réglage.
+	var sc := Node3D.new()
+	add_child(sc)
+	var cam5 := Camera3D.new()
+	sc.add_child(cam5)
+	var l = LumiereJeu.new()
+	sc.add_child(l)
+	l.preparer(cam5, R, GM)
+	l._ombre_sol = true
+	var res := []
+	for reglage in [[true, false], [false, false], [true, true]]:
+		l.vue_interieure = reglage[0]
+		l.ombre_2_zones = reglage[1]
+		l._zones_ombre = -1.0
+		l._regler_zones_ombre()
+		res.append([l.lumiere_soleil.directional_shadow_mode, l.lumiere_soleil.directional_shadow_max_distance])
+	var O := DirectionalLight3D.SHADOW_ORTHOGONAL
+	var ok5: bool = res[0] == [O, 50.0] and res[1] == [O, 80.0] and res[2] == [DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, 200.0]
+	_resultat(ok5, "Vitesse : une seule zone d'ombre près du sol",
+		"Près du sol : cockpit %s sur %.0f m, dehors %s sur %.0f m ; avec --ombre-2-zones : %s sur %.0f m (avant)." % [
+			"1 zone" if res[0][0] == O else "2 zones", res[0][1], "1 zone" if res[1][0] == O else "2 zones", res[1][1],
+			"1 zone" if res[2][0] == O else "2 zones", res[2][1]])
+	sc.queue_free()
 
 
 func _bilan_dessin(racine: Node3D) -> Dictionary:
