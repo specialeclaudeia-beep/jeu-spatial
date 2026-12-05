@@ -43,3 +43,53 @@ Paquets Python : torch (CPU), transformers, peft, safetensors, gguf.
    ratés « coupe haut gauche ET haut droit si… » (le 2e stop sort du si), « quand on appuie sur g » (syntaxe
    inventée, refusée par le moteur), « allume nez haut puis nez bas 3 fois » (oublie nez bas).
    ia/r7-hel.gguf v2 : 371 Mo, sha256 f2daff466f168ad10479741fbc2f6fe080848d0e2847a27da10b4f4239576db6.
+
+## Version 3 et 4 (nuit du 04 au 05/12/2026) : phrases libres, puis PILOTE AUTOMATIQUE
+
+Demande de Gwenaël : donner à R-7 le vaisseau, tous ses capteurs et le code, et qu'il écrive SEUL, en HEL-Lang,
+un pilote automatique (une grosse tâche qui demande de comprendre le vaisseau).
+
+- v3 : `generer_exemples.py` dit les mêmes choses de beaucoup plus de façons (« Dès que…, … », impératifs,
+  touches, plusieurs actions sous un même `if`…). Banc `banc_libre.json` (30 demandes tournées librement).
+- Moteur : `put power(x) to (N)` était accepté mais IGNORÉ (le propulseur restait à fond). Corrigé dans
+  `helios9/engine-cpp/src/commands.cpp` (la valeur, en newtons, règle la poussée) ; extension recompilée.
+- Fiche de vol (`OrdinateursBord.fiche_vol` / `texte_fiche`) : poids ; part de la poussée de chaque moteur qui
+  pousse vers le haut pour monter TOUT DROIT (forces et couples autour du centre de gravité : chasseur en vol
+  vertical = central 0,5828, levage gauche 0,2087, levage droit 0,2085) ; propulseurs qui font tourner
+  (gyro1_x monte : nez bas + queue haut…). R-7 la reçoit dans sa consigne avec la liste des capteurs.
+  Elle n'a des parts qu'en mode vol vertical (sinon aucun moteur ne pousse vers le haut).
+- `banc_vol.gd` : installe un programme sur l'ordinateur de bord du vrai chasseur (physique du jeu, capteurs
+  nav1, radar1, gyro1, accel1 posés comme dans l'atelier), vole et juge : stationnaire (±10 m pendant les
+  15 dernières s, < 2 m/s, penché < 15°, sans toucher le sol), poser (< 2 m/s au contact), stabiliser (rotation
+  finale < 0,01 rad/s, stabilisateur du jeu coupé).
+- `lecons_pilote.py` : leçons tenir une altitude, tenir une hauteur au-dessus du sol (radar, et altitude quand
+  le radar ne voit rien), se poser doucement, arrêter les rotations, décoller-tenir-se poser, tenir + stabiliser.
+  Vaisseaux inventés (noms, poids, parts, capteurs au hasard) pour apprendre à LIRE la fiche, et 30 % de vrai
+  chasseur. 2 800 exemples (1 700 de pilotage + 1 100 anciennes leçons à revoir) acceptés par le moteur ;
+  67 programmes du chasseur essayés en vol : 67 réussis.
+- `banc_pilote.json` : 10 grosses tâches écrites à la main (jamais vues), jugées EN VOL :
+  `godot … -s outils/droide/banc_vol.gd -- preparer res://outils/droide/banc_pilote.json demandes.jsonl`,
+  `python evaluer_banc.py <modele> demandes.jsonl sorties.jsonl`, puis `… banc_vol.gd -- sorties.jsonl resultats.jsonl`.
+- Ce que R-7 écrit (exemple, tenir 250 m) :
+  ```
+  poids = 83863
+  gain = poids / 20
+  cible = 250
+  start central
+  start levage gauche
+  start levage droit
+  always repeat
+      ask nav1_alt
+      ask nav1_vv
+      voulue = (cible - nav1_alt) / 10
+      if voulue > 3
+      then voulue = 3
+      if voulue < -3
+      then voulue = -3
+      poussee = poids + (voulue - nav1_vv) * gain
+      put power(central) to (poussee * 0.5828)
+      put power(levage gauche) to (poussee * 0.2087)
+      put power(levage droit) to (poussee * 0.2085)
+  ```
+- Attention machine : pendant un entraînement, ne rien lancer d'autre de lourd (4 cœurs : un seul cœur pris
+  ailleurs et un pas passe de 13 s à 5 min).
