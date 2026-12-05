@@ -23,6 +23,7 @@ const DOSSIER := "user://tests_helios9_ecran"
 const DOSSIER_CATALOGUES := "user://tests_helios9_catalogues"
 const Catalogue = preload("res://scripts/helios9/catalogue.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
+const BancVol = preload("res://outils/droide/banc_vol.gd")
 
 var reussis := 0
 var rates := 0
@@ -59,6 +60,7 @@ func _ready() -> void:
 	await _tests_plusieurs_ordinateurs()
 	await _tests_ordinateurs_poses()
 	await _tests_capteurs()
+	_tests_pilote()
 	_vider(DOSSIER_CATALOGUES)
 	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
@@ -1203,6 +1205,34 @@ func _tests_capteurs() -> void:
 			(e.composants["radar1"] as Label).text if dans_liste else "?"])
 	e.queue_free()
 	await _attendre(2)
+
+
+## 05/12 : « put power(x) to (N) » règle vraiment la poussée (avant, la valeur était ignorée : plein gaz), la fiche de
+## vol du vaisseau (poids, parts de poussée, propulseurs qui font tourner) et un vrai pilote HEL-Lang qui tient l'altitude.
+func _tests_pilote() -> void:
+	_vider(DOSSIER)
+	var w = BancVol.vaisseau("stationnaire", 200.0)
+	var h = OrdinateursBord.new(w)
+	h.dossier = DOSSIER
+	h.installer("puissance.program", "start central\nhaut = 50000\nput power(central) to (haut)\nwait (600)\n", 0)
+	for i in 6:
+		h.avancer(1.0 / 60.0, w)
+	var niv := float(h.niveaux.get("moteur_central", -1.0))
+	_resultat(absf(niv - 0.25) < 0.001, "HEL-Lang : put power règle la poussée",
+		"put power(central) to (50000) sur un moteur de 200 kN : niveau %.3f (attendu 0,25)" % niv)
+	var f: Dictionary = h.fiche_vol(w)
+	var somme := 0.0
+	for n in f["parts"]:
+		somme += float(f["parts"][n])
+	var ok_fiche: bool = absf(somme - 1.0) < 0.01 and absf(float(f["parts"].get("central", 0.0)) - 0.583) < 0.01 \
+		and (f["rotations"].get("x+", []) as Array).has("nez bas") and (f["rotations"].get("z-", []) as Array).has("bout aile haut gauche")
+	_resultat(ok_fiche, "Fiche de vol du chasseur (pour R-7)", OrdinateursBord.texte_fiche(f))
+	var code := "poids = %d\ngain = poids / 20\ncible = 200\nstart central\nstart levage gauche\nstart levage droit\nalways repeat\n" % int(f["poids"]) \
+		+ "    ask nav1_alt\n    ask nav1_vv\n    voulue = (cible - nav1_alt) / 10\n    poussee = poids + (voulue - nav1_vv) * gain\n"
+	for n in f["parts"]:
+		code += "    put power(%s) to (poussee * %s)\n" % [n, str(f["parts"][n])]
+	var r: Dictionary = BancVol.voler({"programme": code, "epreuve": "stationnaire", "cible": 200, "depart": 200, "duree": 30})
+	_resultat(bool(r["reussi"]), "Pilote HEL-Lang : tenir 200 m (banc de vol)", String(r["bilan"]))
 
 
 func _journal_contient(h, texte: String) -> bool:

@@ -574,8 +574,34 @@ func hel(genre: String, ordre: String) -> String:
 ## Noms des appareils que les programmes peuvent commander (ceux du vaisseau, sinon des noms d'exemple).
 func appareils() -> PackedStringArray:
 	if jeu.get("helios") != null:
+		DroideHel.capteurs_connus = capteurs_du_vaisseau()
+		DroideHel.fiche_vaisseau = fiche_du_vaisseau()
 		return jeu.helios.noms_appareils()
 	return PackedStringArray(["engine", "cooler"])
+
+
+## Les capteurs posés dans l'atelier : nom HEL → « ce qu'il mesure, unité » (vide sans capteur).
+func capteurs_du_vaisseau() -> Dictionary:
+	var out := {}
+	var c = jeu.helios.capteurs if jeu.get("helios") != null else null
+	if c == null:
+		return out
+	for p in c.liste:
+		for k in p["canaux"]:
+			out[String(k["hel"])] = "%s, %s" % [k["nom"], k["unite"]]
+	return out
+
+
+## La fiche de vol (poids, parts de poussée, propulseurs qui font tourner), avec le nom du gyroscope s'il y en a un.
+func fiche_du_vaisseau() -> String:
+	if jeu.get("vaisseau") == null or not jeu.helios.has_method("fiche_vol"):
+		return ""
+	var gyro := "rotation"
+	for n in DroideHel.capteurs_connus:
+		if String(n).begins_with("gyro") and String(n).ends_with("_x"):
+			gyro = String(n).trim_suffix("_x")
+			break
+	return jeu.helios.texte_fiche(jeu.helios.fiche_vol(jeu.vaisseau), gyro)
 
 
 ## Le petit modèle écrit le programme, puis le VRAI moteur le vérifie. S'il est refusé, R-7 a droit à
