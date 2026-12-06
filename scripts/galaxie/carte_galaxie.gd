@@ -10,6 +10,7 @@ extends Control
 signal ferme
 signal destination_choisie(id: String)
 signal saut_demande(id: String)
+signal systeme_demande(id: String)
 
 const Style = preload("res://scripts/atelier/style.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
@@ -46,6 +47,7 @@ var fiche: Label
 var fiche_planetes: Label
 var bouton_destination: Button
 var bouton_saut: Button
+var bouton_systeme: Button
 
 
 func _ready() -> void:
@@ -117,6 +119,12 @@ func _creer_panneau() -> void:
 		if not choisie.is_empty():
 			saut_demande.emit(String(choisie["id"])))
 	v.add_child(bouton_saut)
+	bouton_systeme = Style.bouton("Voir son système (planètes, lunes)", 14)
+	bouton_systeme.disabled = true
+	bouton_systeme.pressed.connect(func():
+		if not choisie.is_empty():
+			systeme_demande.emit(String(choisie["id"])))
+	v.add_child(bouton_systeme)
 	var aide := Style.label("Molette ou + / − : zoom · glisser : déplacer · clic : choisir une étoile · Échap ou F9 : fermer", 12, Style.TEXTE_DOUX)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(aide)
@@ -357,8 +365,10 @@ func _maj_fiche() -> void:
 	if choisie.is_empty():
 		bouton_destination.disabled = true
 		bouton_saut.disabled = true
+		bouton_systeme.disabled = true
 		return
 	bouton_saut.disabled = false
+	bouton_systeme.disabled = false
 	var e := choisie
 	var p: PackedFloat64Array = galaxie.position_etoile(e, t_annees)
 	var d := sqrt(pow(p[0] - vaisseau[0], 2) + pow(p[1] - vaisseau[1], 2) + pow(p[2] - vaisseau[2], 2))

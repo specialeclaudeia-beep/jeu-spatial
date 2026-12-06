@@ -681,6 +681,7 @@ static func _etoile_galaxie(nom: String, e: Dictionary, p: PackedFloat64Array) -
 ## t = son heure. Les places du ciel après la planète et la lune de la maison sont les leurs.
 var lux_planetes := PackedFloat64Array()   # éclairement reçu de chaque planète (tests, affichage)
 var directions_planetes := PackedVector3Array()
+var lux_lunes := PackedFloat64Array()       # les lunes de la planète la plus proche
 
 
 func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
@@ -691,8 +692,25 @@ func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
 	var places: int = Etoiles.PLACES_EN_PLUS - 2
 	var s: Dictionary = systemes[courant]
 	var liste: Array = s.get("planetes", [])
-	lux_planetes.resize(liste.size())
-	directions_planetes.resize(liste.size())
+	# les astres : toutes les planètes, puis les lunes de la planète la plus proche de l'œil
+	var astres := []
+	var plus_proche := -1
+	var d_min := INF
+	for k in liste.size():
+		var c := Planetes.position(liste[k], t)
+		astres.append([c, float(liste[k]["rayon"]) * Planetes.R_TERRE, float(liste[k]["albedo"])])
+		var d := Vector3(c[0] - oeil[0], c[1] - oeil[1], c[2] - oeil[2]).length()
+		if d < d_min:
+			d_min = d
+			plus_proche = k
+	var n_pl := astres.size()
+	if plus_proche >= 0:
+		for l in liste[plus_proche].get("lunes", []):
+			if astres.size() < places:
+				astres.append([Planetes.position_lune(liste[plus_proche], l, t), float(l["rayon"]) * Planetes.R_TERRE, float(l["albedo"])])
+	lux_planetes.resize(n_pl)
+	directions_planetes.resize(n_pl)
+	lux_lunes.resize(astres.size() - n_pl)
 	var etoile: Dictionary = s["etoiles"][0]
 	var t_et := float(etoile["temperature"])
 	# lux reçus à 1 UA de l'étoile (le Soleil : 126 600 lux), selon sa luminosité et sa couleur vue par l'œil
@@ -700,21 +718,23 @@ func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
 	for k in places:
 		var lg := -40.0
 		var dir := Vector3.BACK
-		if k < liste.size():
-			var p: Dictionary = liste[k]
-			var c := Planetes.position(p, t)
+		if k < astres.size():
+			var c: PackedFloat64Array = astres[k][0]
+			var rp: float = astres[k][1]
 			var dv := Vector3(c[0] - oeil[0], c[1] - oeil[1], c[2] - oeil[2])
 			var d := dv.length()
-			var rp: float = float(p["rayon"]) * Planetes.R_TERRE
 			var dc := sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
 			var e := 0.0
 			if d > rp and dc > 0.0:
 				var vers_etoile := Vector3(-c[0], -c[1], -c[2]) / dc
 				var alpha := vers_etoile.angle_to(-dv / d)
 				var phase := (sin(alpha) + (PI - alpha) * cos(alpha)) / PI
-				e = e_1ua * pow(UA / dc, 2.0) * (2.0 / 3.0) * float(p["albedo"]) * phase * pow(rp / d, 2.0)
-			lux_planetes[k] = e
-			directions_planetes[k] = dv / d
+				e = e_1ua * pow(UA / dc, 2.0) * (2.0 / 3.0) * float(astres[k][2]) * phase * pow(rp / d, 2.0)
+			if k < n_pl:
+				lux_planetes[k] = e
+				directions_planetes[k] = dv / d
+			else:
+				lux_lunes[k - n_pl] = e
 			if e > 0.0:
 				lg = log(e) / log(10.0)
 				dir = dv / d

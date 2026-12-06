@@ -9,6 +9,7 @@ const Partie = preload("res://scripts/partie.gd")
 const Reperes = preload("res://scripts/physique/reperes.gd")
 const CielGalaxie = preload("res://scripts/galaxie/ciel_galaxie.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
+const CarteSysteme = preload("res://scripts/galaxie/carte_systeme.gd")
 const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
 
 var reussis := 0
@@ -23,7 +24,9 @@ func _ready() -> void:
 	await _tests_choix_et_carte()
 	_tests_systemes()
 	_tests_planetes()
+	_tests_lunes()
 	await _tests_saut_en_jeu()
+	await _tests_carte_systeme()
 	_tests_ciel()
 	await _tests_ciel_en_jeu()
 	print("=== Galaxie : %d / %d réussis ===" % [reussis, reussis + rates])
@@ -481,6 +484,139 @@ func _tests_planetes() -> void:
 		"trou noir : aucune ; naine blanche : la plus proche à %.1f UA (les proches ont été avalées)" % proche)
 	# 6. Assez de places dans le ciel
 	_resultat(Etoiles.PLACES_EN_PLUS - 2 >= Planetes.MAX_PLANETES, "Places dans le ciel", "%d places pour %d planètes au plus" % [Etoiles.PLACES_EN_PLUS - 2, Planetes.MAX_PLANETES])
+
+
+## Les lunes (idée de Gwenaël du 06/12) : par graine, et seulement là où la physique les permet.
+func _tests_lunes() -> void:
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var ets: Array = g.etoiles_autour(PackedFloat64Array([g.maison[0] + 300.0, g.maison[1], g.maison[2]]), 12.0)
+	var dans_hill := true
+	var hors_roche := true
+	var face := true
+	var masse_ok := true
+	var position_ok := true
+	var geantes := 0
+	var geantes_avec := 0
+	var rocheuses := 0
+	var rocheuses_avec := 0
+	var n_lunes := 0
+	var titans := 0
+	var exemple := ""
+	for e in ets:
+		for p in Planetes.systeme(e, 0):
+			var lunes: Array = p["lunes"]
+			n_lunes += lunes.size()
+			if float(p["masse"]) >= 50.0:
+				geantes += 1
+				if lunes.size() > 0:
+					geantes_avec += 1
+					var somme := 0.0
+					for l in lunes:
+						somme += float(l["masse"])
+					if somme / float(p["masse"]) > 1e-3 or somme / float(p["masse"]) < 1e-5:
+						masse_ok = false
+					if exemple == "" and lunes.size() >= 3:
+						exemple = Planetes.resume(p) + " : " + " | ".join(lunes.map(func(l): return Planetes.resume_lune(l)))
+			elif bool(p["sol"]):
+				rocheuses += 1
+				if lunes.size() > 0:
+					rocheuses_avec += 1
+			if bool(p.get("meme_face", false)) and lunes.size() > 0:
+				face = false
+			for l in lunes:
+				if l["type"] == Planetes.TITAN:
+					titans += 1
+				if float(l["distance"]) > 0.4 * float(p["rayon_hill"]) * 1.0001:
+					dans_hill = false
+				if float(l["distance"]) < 2.5 * float(p["rayon"]) * Planetes.R_TERRE:
+					hors_roche = false
+				var pl := Planetes.position(p, 1.0e7)
+				var pu := Planetes.position_lune(p, l, 1.0e7)
+				var d := Vector3(pu[0] - pl[0], pu[1] - pl[1], pu[2] - pl[2]).length()
+				if absf(d / float(l["distance"]) - 1.0) > 1e-5:   # axes en 32 bits
+					position_ok = false
+	_resultat(dans_hill and hors_roche and position_ok, "Lunes sur des orbites possibles",
+		"%d grosses lunes, toutes entre la limite de Roche et 0,4 rayon de Hill, à la bonne distance de leur planète" % n_lunes)
+	_resultat(face, "Pas de lune autour d'une planète qui montre la même face à son étoile", "")
+	var part_g := float(geantes_avec) / maxf(geantes, 1)
+	var part_r := float(rocheuses_avec) / maxf(rocheuses, 1)
+	_resultat(geantes > 0 and part_g > 0.8 and part_r < 0.3 and part_r > 0.0, "Les géantes ont des lunes, les rocheuses rarement",
+		"géantes avec lunes : %.0f %% ; rocheuses avec une grosse lune : %.0f %%" % [100.0 * part_g, 100.0 * part_r])
+	_resultat(masse_ok and titans > 0, "Lunes des géantes comme Jupiter et Saturne",
+		"masse totale ≈ 1/10 000 de la planète ; %d lunes à l'air épais (comme Titan) ; %s" % [titans, exemple])
+	# notre Lune passerait la règle : à 384 400 km de la Terre, bien dans 0,4 rayon de Hill (≈ 600 000 km)
+	var hill_terre := Planetes.UA * pow(1.0 / (3.0 * Planetes.M_SOLEIL_EN_TERRES), 1.0 / 3.0)
+	_resultat(3.844e8 < 0.4 * hill_terre, "Notre Lune tient la règle", "rayon de Hill de la Terre : %.0f km" % (hill_terre / 1000.0))
+
+
+## La carte du système (F10, idée de Gwenaël du 06/12).
+func _tests_carte_systeme() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	# à la maison : Soleil, Terre, Lune ; le vaisseau (au sol) est sur la Terre
+	jeu.ouvrir_carte_systeme()
+	await _attendre(3)
+	var c = jeu.carte_systeme
+	var noms := []
+	for k in c.corps:
+		noms.append(k["nom"])
+	var t: float = c._t()
+	var pv: PackedFloat64Array = c.vaisseau.call()
+	var i_terre: int = noms.find("Terre")
+	var pt: PackedFloat64Array = c.position_corps(i_terre, t)
+	var d_terre := Vector3(pv[0] - pt[0], pv[1] - pt[1], pv[2] - pt[2]).length()
+	var i_lune: int = noms.find("Lune")
+	var pl: PackedFloat64Array = c.position_corps(i_lune, t)
+	var d_lune := Vector3(pl[0] - pt[0], pl[1] - pt[1], pl[2] - pt[2]).length()
+	var d_soleil := Vector3(pt[0], pt[1], pt[2]).length() / Planetes.UA
+	_resultat(noms.has("Soleil") and i_terre >= 0 and i_lune >= 0 and d_terre < 7.4e6 and absf(d_lune / 3.844e8 - 1.0) < 0.07 and absf(d_soleil - 1.0) < 0.03,
+		"Carte du système de la maison (F10)", "%s ; vaisseau à %.0f km du centre de la Terre ; Lune à %.0f km ; Terre à %.3f UA du Soleil" % [", ".join(noms), d_terre / 1000.0, d_lune / 1000.0, d_soleil])
+	c.choisir(i_lune, true)
+	await _attendre(2)
+	_resultat(c.fiche.text.contains("Lune") and c.demi < 1.0e9, "Zoom sur la Lune", "vue de %s de large" % CarteSysteme.distance_texte(2.0 * c.demi))
+	jeu.fermer_carte_systeme()
+	await _attendre(2)
+	# une étoile de la galaxie : depuis la carte F9, « Voir son système »
+	var g = jeu.galaxie
+	var e := {}
+	for x in g.etoiles_autour(g.maison, 15.0, 0.5):
+		var s := Planetes.systeme(x, int(g.graine))
+		var avec_lunes := false
+		for p in s:
+			avec_lunes = avec_lunes or not (p["lunes"] as Array).is_empty()
+		if avec_lunes and s.size() >= 3:
+			e = x
+			break
+	jeu.ouvrir_carte_galaxie()
+	await _attendre(2)
+	jeu.carte_galaxie.choisir(e)
+	jeu.carte_galaxie.bouton_systeme.pressed.emit()
+	await _attendre(3)
+	c = jeu.carte_systeme
+	var liste := Planetes.systeme(e, int(g.graine))
+	var attendu := 1
+	var i_planete := -1
+	for p in liste:
+		attendu += 1 + (p["lunes"] as Array).size()
+	for k in c.corps.size():
+		if c.corps[k]["genre"] == "planete" and i_planete < 0:
+			i_planete = k
+	c.choisir(i_planete, true)
+	await _attendre(2)
+	_resultat(jeu.carte_galaxie == null and c != null and c.corps.size() == attendu and c.fiche.text.contains("masse") and c.fiche.text.contains("UA"),
+		"Carte du système d'une autre étoile", "%s : %d astres (étoile, planètes, lunes) ; fiche : %s" % [e["nom"], c.corps.size(), c.fiche.text.replace("\n", " | ").left(220)])
+	jeu.fermer_carte_systeme()
+	# l'écran du milieu du cockpit en mode carte (F11) : le modèle du système où l'on est
+	jeu.ecran_carte = true
+	await _attendre(3)
+	var m = jeu._carte_pour_cockpit()
+	var infos: Dictionary = jeu._infos_cockpit() if jeu.has_method("_infos_cockpit") else {}
+	_resultat(m != null and m.nom_systeme == "la maison" and infos.get("carte") == m, "Carte sur l'écran du cockpit (F11)",
+		"%s : %d astres ; touche %s" % [m.nom_systeme if m != null else "?", m.corps.size() if m != null else 0, jeu.commandes.resume("ecran_carte")])
+	jeu.ecran_carte = false
+	jeu.queue_free()
+	await _attendre(3)
 
 
 func _tests_reelles(g) -> void:

@@ -693,6 +693,15 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   surtout au-delà de la ligne des glaces, même face tournée vers l'étoile quand elle est proche. Visibles dans la
   fiche F9 et, après un saut, en points brillants dans le ciel (`reperes.regler_planetes`). Pas encore de sol
   ni de gravité propre (étape suivante). Captures : `outils/captures_planetes.gd`.
+- Les lunes (`planetes.gd`, `_lunes`) : seulement entre la limite de Roche et 0,4 rayon de Hill ; quelques grosses lunes
+  régulières autour des géantes (masse totale ≈ 1/10 000 de la planète, comme Jupiter et Saturne) plus des petites ;
+  une grosse lune après un choc géant pour 1 rocheuse sur 4 environ ; aucune autour d'une planète qui montre la même
+  face à son étoile. Air des lunes par la même règle (des « Titan » existent). Dans le ciel : les lunes de la planète
+  la plus proche.
+- F10 : la carte du système (`scripts/galaxie/carte_systeme.gd`, idée de Gwenaël) : vue de dessus, orbites, planètes,
+  lunes, vaisseau, zoom du système entier jusqu'aux lunes, fiche de chaque astre. Aussi « Voir son système » sur la
+  carte F9 (n'importe quelle étoile), et F11 : l'écran du milieu du cockpit passe du radar à la carte.
+  Captures : `outils/captures_carte_systeme.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

@@ -141,6 +141,9 @@ static func systeme(e: Dictionary, graine: int) -> Array:
 		var p := _planete(r, e, b, a_now, l_jeune, t_jeune, age, m_now)
 		p["nom"] = "%s %s" % [String(e.get("nom", "?")), LETTRES[liste.size()]]
 		_orbite(r, p, plan, m_now)
+		var rl := RandomNumberGenerator.new()
+		rl.seed = Galaxie._melange([graine, String(e["id"]).hash(), liste.size(), 0x4C554E45])
+		_lunes(rl, p, m_now)
 		liste.append(p)
 	return liste
 
@@ -323,14 +326,132 @@ static func _planete(r: RandomNumberGenerator, e: Dictionary, b: Dictionary, a: 
 		else:
 			p["jour"] = r.randf_range(9.0, 18.0) * 3600.0
 		p["inclinaison_axe"] = minf(absf(r.randfn(0.0, 25.0)), 179.0)
-	# lunes (nombre seulement, pour l'instant)
-	if m >= 50.0:
-		p["lunes"] = r.randi_range(4, 80)
-	elif m >= 10.0:
-		p["lunes"] = r.randi_range(2, 30)
-	else:
-		p["lunes"] = 1 if (not p["meme_face"] and r.randf() < 0.25) else 0
 	return p
+
+
+## LES LUNES. Une lune ne tient que dans la sphère de Hill de sa planète (là où la planète attire plus que
+## l'étoile ne la lui arrache) : au-delà d'environ 0,4 rayon de Hill, les orbites ne sont plus stables
+## (Domingos 2006). Plus près que la limite de Roche (≈ 2,5 rayons de la planète), la marée la casse (anneaux).
+##  - Les géantes fabriquent leurs lunes dans leur propre disque : quelques grosses lunes régulières, dans le
+##    plan de leur équateur, dont la masse totale fait environ 1/10 000 de la planète (Canup et Ward 2006, comme
+##    Jupiter et Saturne), plus une foule de petites lunes capturées.
+##  - Une planète rocheuse a une grosse lune après un choc géant (comme la Terre), parfois de petites lunes
+##    capturées (comme Mars). Une planète qui montre toujours la même face à son étoile n'en garde pas : la marée
+##    de l'étoile freine la planète, et la lune finit par tomber ou s'échapper.
+## Chaque lune montre toujours la même face à sa planète. Son air est gardé ou perdu par la même règle que les
+## planètes (Titan garde un air épais, Ganymède et Callisto non).
+const MAX_LUNES := 6
+
+
+static func _lunes(r: RandomNumberGenerator, p: Dictionary, m_etoile: float) -> void:
+	var lunes := []
+	var petites := 0
+	var m_p: float = p["masse"]
+	var r_p: float = float(p["rayon"]) * R_TERRE
+	var a_p: float = float(p["a"]) * UA
+	var hill := a_p * pow(m_p / (3.0 * maxf(m_etoile, 0.05) * M_SOLEIL_EN_TERRES), 1.0 / 3.0)
+	var d_max := 0.4 * hill
+	var d_min := 2.5 * r_p
+	p["rayon_hill"] = hill
+	var glacee := float(p["eau"]) > 0.1 or float(p["temperature_equilibre"]) < 170.0
+	if bool(p.get("meme_face", false)) or d_max < 3.0 * d_min:
+		p["lunes"] = lunes
+		p["petites_lunes"] = 0
+		return
+	if m_p >= 10.0 and not bool(p["sol"]):
+		# lunes régulières d'une géante
+		var n := r.randi_range(1, 4) if m_p < 50.0 else r.randi_range(2, MAX_LUNES)
+		var masse_totale := m_p * pow(10.0, r.randfn(-4.0, 0.25))
+		var d := r_p * r.randf_range(2.8, 6.0)
+		var poids := []
+		var somme := 0.0
+		for k in n:
+			var w := pow(10.0, r.randf_range(-1.0, 0.0))
+			poids.append(w)
+			somme += w
+		for k in n:
+			if d > d_max:
+				break
+			lunes.append({"distance": d, "masse": masse_totale * float(poids[k]) / somme, "reguliere": true})
+			d *= r.randf_range(1.5, 2.3)
+		petites = r.randi_range(5, 80) if m_p >= 50.0 else r.randi_range(2, 25)
+	elif bool(p["sol"]):
+		if m_p > 0.1 and m_p < 8.0 and r.randf() < 0.25:
+			# choc géant : une grosse lune (la Lune fait 1/81 de la Terre, à 60 rayons terrestres)
+			var d := r_p * pow(10.0, r.randf_range(log(12.0) / log(10.0), log(80.0) / log(10.0)))
+			if d < d_max:
+				lunes.append({"distance": d, "masse": m_p * pow(10.0, r.randf_range(-2.7, -1.6)), "reguliere": false})
+		if r.randf() < 0.2:
+			petites = r.randi_range(1, 2)
+	# la fiche de chaque grosse lune
+	var axe: Vector3 = p["normale"]
+	var tilt := deg_to_rad(float(p.get("inclinaison_axe", 0.0)))
+	var x0: Vector3 = p["axe_x"]
+	var normale_eq := axe.rotated(x0, tilt).normalized()   # plan de l'équateur de la planète
+	var rayons: float = p["rayons_durs"]
+	for k in lunes.size():
+		var l: Dictionary = lunes[k]
+		var m: float = l["masse"]
+		var rho := 1900.0 if glacee else 3340.0
+		var rayon_m := pow(3.0 * m * M_TERRE / (4.0 * PI * rho), 1.0 / 3.0)
+		l["nom"] = "%s %s" % [String(p.get("nom", "?")), ["I", "II", "III", "IV", "V", "VI"][k]]
+		l["rayon"] = rayon_m / R_TERRE
+		l["glacee"] = glacee
+		var v_lib := sqrt(2.0 * G_SI * m * M_TERRE / rayon_m) / 1000.0
+		l["v_liberation"] = v_lib
+		l["gravite"] = G_SI * m * M_TERRE / (rayon_m * rayon_m)
+		var marge := marge_rivage(v_lib, rayons) + r.randfn(0.0, 0.35)
+		l["marge_air"] = marge
+		var t_eq := float(p["temperature_equilibre"])
+		if marge > 0.0 and t_eq < 200.0:
+			l["pression"] = pow(10.0, r.randfn(0.0, 0.4))
+			l["air"] = "azote et méthane"
+			l["type"] = TITAN
+			l["albedo"] = 0.25
+		elif marge > 0.0:
+			l["pression"] = pow(10.0, r.randfn(-1.0, 0.6))
+			l["air"] = "azote, gaz carbonique"
+			l["type"] = DESERT
+			l["albedo"] = 0.3
+		else:
+			l["pression"] = 0.0
+			l["air"] = ""
+			l["type"] = GLACE if glacee else SANS_AIR
+			l["albedo"] = 0.6 if glacee else 0.12
+		l["temperature"] = temperature_sol(t_eq * pow((1.0 - float(l["albedo"])) / (1.0 - float(p["albedo"])), 0.25), float(l["pression"]))
+		var gm_p := G_SI * m_p * M_TERRE
+		var dist: float = l["distance"]
+		l["periode"] = TAU * sqrt(dist * dist * dist / gm_p)
+		l["jour"] = l["periode"]
+		l["gm_planete"] = gm_p
+		# orbite ronde, dans l'équateur de la planète (régulière) ou penchée (capturée, choc)
+		var n := normale_eq
+		if not bool(l["reguliere"]):
+			n = normale_eq.rotated(x0, deg_to_rad(r.randfn(0.0, 10.0))).normalized()
+		var ux := (x0 - n * x0.dot(n)).normalized().rotated(n, r.randf() * TAU)
+		l["axe_x"] = ux
+		l["axe_y"] = n.cross(ux)
+		l["anomalie_0"] = r.randf() * TAU
+	p["lunes"] = lunes
+	p["petites_lunes"] = petites
+
+
+## Position (m, centrée sur l'étoile) de la lune l de la planète p au temps t.
+static func position_lune(p: Dictionary, l: Dictionary, t: float) -> PackedFloat64Array:
+	var c := position(p, t)
+	var o := position_autour(l, t)
+	return PackedFloat64Array([c[0] + o[0], c[1] + o[1], c[2] + o[2]])
+
+
+## Position (m) de la lune l autour de sa planète au temps t (orbite ronde).
+static func position_autour(l: Dictionary, t: float) -> PackedFloat64Array:
+	var d: float = l["distance"]
+	var ang := float(l["anomalie_0"]) + TAU * t / float(l["periode"])
+	var ux: Vector3 = l["axe_x"]
+	var uy: Vector3 = l["axe_y"]
+	var c := cos(ang) * d
+	var s := sin(ang) * d
+	return PackedFloat64Array([ux.x * c + uy.x * s, ux.y * c + uy.y * s, ux.z * c + uy.z * s])
 
 
 ## L'orbite : un peu elliptique (moins pour les systèmes serrés), presque dans le plan du système.
@@ -352,6 +473,7 @@ static func _orbite(r: RandomNumberGenerator, p: Dictionary, plan: Vector3, m_et
 	p["normale"] = n
 	p["anomalie_0"] = r.randf() * TAU
 	p["gm_etoile"] = GM_SOLEIL * maxf(m_etoile, 0.05)
+	p["plan_systeme"] = plan
 
 
 ## Position (m, 64 bits, centrée sur l'étoile) de la planète p au temps t (s) : vraie ellipse de Kepler.
@@ -380,7 +502,98 @@ static func resume(p: Dictionary) -> String:
 	if bool(p["sol"]):
 		var pr: float = p["pression"]
 		air = "" if pr <= 0.0 else " · air %s bar" % _court(pr)
-	return "%s · %s UA · %s · %s · %s%s" % [lettre, _court(float(p["a"])), p["type"], masse, t, air]
+	var n_lunes: int = (p["lunes"] as Array).size() + int(p.get("petites_lunes", 0)) if p.get("lunes") is Array else 0
+	var lunes := "" if n_lunes == 0 else (" · 1 lune" if n_lunes == 1 else " · %d lunes" % n_lunes)
+	return "%s · %s UA · %s · %s · %s%s%s" % [lettre, _court(float(p["a"])), p["type"], masse, t, air, lunes]
+
+
+## La fiche complète d'une planète (carte du système), en lignes simples.
+static func fiche(p: Dictionary) -> String:
+	var m: float = p["masse"]
+	var l := []
+	l.append(String(p["type"]))
+	l.append("masse : %s" % (("%s Jupiter (%s Terre)" % [_court(m / 317.83), _court(m)]) if m >= 50.0 else ("%s Terre" % _court(m))))
+	l.append("rayon : %s km (%s Terre)" % [_milliers(float(p["rayon"]) * R_TERRE / 1000.0), _court(float(p["rayon"]))])
+	l.append("pesanteur : %s g" % _court(float(p["gravite"]) / 9.80665))
+	l.append("vitesse de libération : %s km/s" % _court(float(p["v_liberation"])))
+	l.append("distance à l'étoile : %s UA (excentricité %s)" % [_court(float(p["a"])), _court(float(p["excentricite"]))])
+	l.append("un tour de l'étoile : %s" % duree(float(p["periode"])))
+	if bool(p.get("meme_face", false)):
+		l.append("montre toujours la même face à son étoile")
+	else:
+		l.append("un jour : %s · axe penché de %d°" % [duree(float(p["jour"])), int(round(float(p["inclinaison_axe"])))])
+	l.append("température : %d °C (sans air : %d °C)" % [int(round(float(p["temperature"]) - 273.15)), int(round(float(p["temperature_equilibre"]) - 273.15))])
+	if bool(p["sol"]):
+		if float(p["pression"]) > 0.0:
+			l.append("air : %s, %s bar au sol" % [p["air"], _court(float(p["pression"]))])
+			l.append("épaisseur de l'air (hauteur d'échelle) : %s km" % _court(float(p.get("hauteur_echelle", 0.0)) / 1000.0))
+		else:
+			l.append("pas d'air : son étoile l'a arraché (rivage cosmique)")
+		var eau: float = p["eau"]
+		if bool(p["eau_liquide"]):
+			l.append("eau liquide : " + ("un océan sur toute la planète" if eau > 0.01 else "des mers et des continents"))
+		elif eau > 1e-4 and float(p["temperature"]) <= 273.15:
+			l.append("eau : gelée")
+		elif eau > 1e-4 and float(p["pression"]) > 0.0:
+			l.append("eau : en vapeur dans l'air")
+		else:
+			l.append("eau : presque pas")
+	else:
+		l.append("pas de sol : %s, de plus en plus dense en descendant" % p["air"])
+	if bool(p.get("enveloppe_perdue", false)):
+		l.append("son enveloppe d'hydrogène a été arrachée par l'étoile")
+	var lunes: Array = p.get("lunes", [])
+	var petites: int = p.get("petites_lunes", 0)
+	if lunes.is_empty() and petites == 0:
+		l.append("aucune lune")
+	else:
+		l.append("lunes : %d grosse%s%s" % [lunes.size(), "s" if lunes.size() > 1 else "", (" et %d petites" % petites) if petites > 0 else ""])
+		for lu in lunes:
+			l.append("  " + resume_lune(lu))
+	return "\n".join(l)
+
+
+static func resume_lune(l: Dictionary) -> String:
+	var nom := String(l["nom"]).get_slice(" ", String(l["nom"]).get_slice_count(" ") - 1)
+	return "%s · %s km · %s · %s km de rayon · %d °C" % [nom, _milliers(float(l["distance"]) / 1000.0), l["type"],
+		_milliers(float(l["rayon"]) * R_TERRE / 1000.0), int(round(float(l["temperature"]) - 273.15))]
+
+
+static func fiche_lune(l: Dictionary) -> String:
+	var t := []
+	t.append(String(l["type"]))
+	t.append("masse : %s Terre (%s Lune)" % [_court(float(l["masse"])), _court(float(l["masse"]) / 0.0123)])
+	t.append("rayon : %s km" % _milliers(float(l["rayon"]) * R_TERRE / 1000.0))
+	t.append("pesanteur : %s g" % _court(float(l["gravite"]) / 9.80665))
+	t.append("à %s km de sa planète · un tour en %s" % [_milliers(float(l["distance"]) / 1000.0), duree(float(l["periode"]))])
+	t.append("montre toujours la même face à sa planète")
+	t.append("température : %d °C" % int(round(float(l["temperature"]) - 273.15)))
+	if float(l["pression"]) > 0.0:
+		t.append("air : %s, %s bar au sol" % [l["air"], _court(float(l["pression"]))])
+	else:
+		t.append("pas d'air")
+	t.append("née %s" % ("dans le disque de sa planète" if bool(l["reguliere"]) else "d'un choc géant"))
+	return "\n".join(t)
+
+
+## Une durée lisible : heures, jours ou années.
+static func duree(s: float) -> String:
+	var h := s / 3600.0
+	if h < 48.0:
+		return "%s h" % _court(h)
+	var j := h / 24.0
+	if j < 700.0:
+		return "%s jours" % _court(j)
+	return "%s ans" % _court(j / 365.25)
+
+
+static func _milliers(x: float) -> String:
+	var s := str(int(round(x)))
+	var t := ""
+	while s.length() > 3:
+		t = " " + s.substr(s.length() - 3) + t
+		s = s.substr(0, s.length() - 3)
+	return s + t
 
 
 static func _court(x: float) -> String:
