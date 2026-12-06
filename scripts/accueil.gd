@@ -18,6 +18,7 @@ const Plan = preload("res://scripts/atelier/plan.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
 
 var _etoiles := PackedVector3Array()   # x, y (0..1), éclat
 var liste_plans: ItemList
@@ -41,6 +42,9 @@ var choix_modes := {}                  # mode → bouton
 var champ_graine: SpinBox
 var texte_galaxie: Label
 var _mode_galaxie := Partie.GALAXIE_VOIE_LACTEE
+## Reprendre le vol enregistré (06/12/2026, scripts/sauvegarde_vol.gd) : visible seulement s'il y en a un.
+var bouton_reprendre: Button
+var fichier_vol := SauvegardeVol.FICHIER   # (les tests en prennent un autre)
 
 
 func _ready() -> void:
@@ -95,6 +99,10 @@ func _creer_interface() -> void:
 	jouer.tooltip_text = "Le vaisseau part posé au sol, devant le hangar (F3 dans le jeu : retour à l'atelier)"
 	jouer.pressed.connect(jouer_maintenant)
 	centre.add_child(jouer)
+	bouton_reprendre = _gros_bouton("REPRENDRE LE VOL", "")
+	bouton_reprendre.pressed.connect(reprendre_vol)
+	centre.add_child(bouton_reprendre)
+	maj_bouton_reprendre()
 	var nouveau := _gros_bouton("NOUVEAU VAISSEAU", "Créer un vaisseau : vide (seulement le cockpit) ou copie d'un autre, puis le construire dans l'atelier")
 	nouveau.pressed.connect(montrer_nouveau)
 	centre.add_child(nouveau)
@@ -432,6 +440,44 @@ func jouer_maintenant(forcer := false) -> bool:
 		return false
 	_changer("Chargement du jeu…\nLe vaisseau part posé au sol, devant le hangar.\nDans le jeu, F3 ouvre l'atelier.",
 		func(): Partie.lancer_jeu(get_tree(), Partie.DEPART_HANGAR))
+	return true
+
+
+## Le bouton « Reprendre le vol » : caché s'il n'y a pas de vol enregistré ; sinon il dit où et quand.
+func maj_bouton_reprendre() -> void:
+	var d := SauvegardeVol.lire(fichier_vol)
+	bouton_reprendre.visible = not d.is_empty()
+	if not d.is_empty():
+		bouton_reprendre.text = "REPRENDRE LE VOL\n" + SauvegardeVol.resume(d)
+		bouton_reprendre.tooltip_text = "Le vol enregistré (F5 dans le jeu, ou tout seul chaque minute et en quittant) reprend exactement là"
+
+
+## « Reprendre le vol » : le contrôle avant le vol sur le vaisseau du vol enregistré, puis le jeu.
+func reprendre_vol(forcer := false) -> bool:
+	if chargement.visible:
+		return false
+	fermer_fenetre_controle()
+	var d := SauvegardeVol.lire(fichier_vol)
+	if d.is_empty():
+		maj_bouton_reprendre()
+		return false
+	var chemin := String(d.get("plan", ""))
+	if not FileAccess.file_exists(chemin):
+		chemin = Partie.plan_choisi()   # vaisseau effacé depuis : le vaisseau actuel reprend le vol
+	var plan = Plan.par_defaut()
+	if chemin != Plan.PLAN_PAR_DEFAUT:
+		plan = Plan.new()
+		plan.charger(chemin)
+	controle = ControleVol.new(plan)
+	if controle.bloque() or (controle.avertit() and not forcer):
+		var boutons := [["Ouvrir l'atelier", ouvrir_atelier, controle.bloque()], ["Revenir", fermer_fenetre_controle, false]]
+		if not controle.bloque():
+			boutons.append(["▶  Reprendre quand même", func(): reprendre_vol(true), true])
+		fenetre_controle = controle.fenetre(boutons)
+		add_child(fenetre_controle)
+		return false
+	_changer("Chargement du vol enregistré…\n" + SauvegardeVol.resume(d),
+		func(): Partie.reprendre_vol(get_tree(), fichier_vol))
 	return true
 
 
