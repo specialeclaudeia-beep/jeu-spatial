@@ -48,6 +48,7 @@ const ACTIONS := [
 	["recommencer", "Recommencer", "l:82", "b:4"],                    # R, Créer
 	["remettre_orbite", "Remettre en orbite", "l:79", ""],            # O
 	["atelier", "Retour à l'atelier (recharge l'atelier)", "p:4194334", ""],   # F3
+	["sauver_vol", "Enregistrer le vol (pour le reprendre depuis l'accueil)", "p:4194336", ""],   # F5 (06/12)
 	["vanne_cabine", "Vanne de la cabine : vider l'air / refermer", "p:4194335", ""],   # F4 (atelier, étape 8)
 	["helios9", "HELIOS-9 : lancer / arrêter les programmes", "p:4194337", ""],   # F6 (HELIOS-9, étape E)
 	["helios9_ecran", "HELIOS-9 : écran de programmation", "p:4194338", ""],   # F7 (HELIOS-9, étape F)

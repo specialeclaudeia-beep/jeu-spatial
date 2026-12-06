@@ -20,6 +20,8 @@ const DOSSIERS_PLANS := ["res://vaisseaux/", "user://vaisseaux/"]
 ## Lieux de départ du vol.
 const DEPART_HANGAR := "hangar"   # posé au sol devant le hangar (choix de Gwenaël, Q19)
 const DEPART_ORBITE := "orbite"   # en orbite à 250 km (ancien départ, et mode --mesure)
+const DEPART_REPRISE := "reprise" # le vol enregistré (sauvegarde_vol.gd) : là où on l'a quitté
+const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
 
 const CLE := "partie"
 
@@ -74,6 +76,34 @@ static func lancer_jeu(arbre: SceneTree, lieu := DEPART_HANGAR) -> void:
 	choisir_depart(lieu)
 	nouveau_vol()
 	arbre.change_scene_to_file(SCENE_JEU)
+
+
+## « Reprendre le vol » (06/12/2026) : le vol enregistré, avec son vaisseau et sa galaxie. Faux s'il n'y en a pas.
+static func reprendre_vol(arbre: SceneTree, chemin := SauvegardeVol.FICHIER) -> bool:
+	var d := SauvegardeVol.lire(chemin)
+	if d.is_empty():
+		return false
+	var e := _etat()
+	e["reprise"] = d
+	var plan := String(d.get("plan", ""))
+	if plan != "" and FileAccess.file_exists(plan):
+		e["plan"] = plan
+		e["plan_lu"] = true
+	choisir_depart(DEPART_REPRISE)
+	if arbre != null:
+		arbre.change_scene_to_file(SCENE_JEU)
+	return true
+
+
+## Le vol à reprendre ({} si ce n'est pas une reprise). Le jeu le prend une fois (prendre_reprise).
+static func reprise() -> Dictionary:
+	return _etat().get("reprise", {}) if depart() == DEPART_REPRISE else {}
+
+
+static func prendre_reprise() -> Dictionary:
+	var d := reprise()
+	_etat().erase("reprise")
+	return d
 
 
 static func aller_atelier(arbre: SceneTree) -> void:
@@ -143,6 +173,9 @@ static func choisir_galaxie(mode: String, graine := 1) -> void:
 ## La graine du vol en cours (0 = Voie lactée). Au hasard : tirée une fois au lancement du vol (nouveau_vol).
 static func graine_du_vol() -> int:
 	var e := _galaxie_lue()
+	var r := reprise()
+	if not r.is_empty():
+		return int(r.get("graine", Galaxie.VOIE_LACTEE))   # la galaxie du vol enregistré
 	match String(e["galaxie_mode"]):
 		GALAXIE_GRAINE:
 			return int(e["galaxie_graine"])
