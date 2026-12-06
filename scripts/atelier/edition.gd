@@ -729,6 +729,64 @@ func remplir_tout(reglages := {}, sym := false) -> int:
 	return faits.size()
 
 
+## HABILLER LE CHÂSSIS (06/12/2026) : pose le fuselage, c'est-à-dire remplit les zones libres qui sont DEHORS
+## (vues de l'extérieur : d'un côté au moins, rien de l'armature ne les cache), pas les cloisons à
+## l'intérieur. Réglages : ceux des prochains panneaux (forme lisse par défaut). Une seule fois Ctrl + Z pour
+## tout enlever. Renvoie le nombre de panneaux posés.
+func habiller(reglages := {}, sym := false) -> int:
+	var r := reglages.duplicate()
+	if not r.has("forme"):
+		r["forme"] = "lisse"
+	var g := Armature.graphe(donnees)
+	var zones := Armature.zones(donnees, g)
+	var libres := zones.filter(func(z): return String(z["rempli"]) == "" and zone_dehors(z, zones, g))
+	if libres.is_empty():
+		return 0
+	_avant()
+	var faits := {}
+	for z in libres:
+		faits[String(z["cle"])] = _nouveau_panneau(z["noeuds"], r)
+	if sym:
+		for z in libres:
+			var jn: Array = (z["noeuds"] as Array).map(func(i): return _sym_noeud(String(i)))
+			var k := Armature.cle(jn)
+			if not jn.has("") and k != String(z["cle"]) and faits.has(k):
+				element(faits[String(z["cle"])])["symetrique"] = faits[k]
+	Armature.refaire(donnees)
+	_apres()
+	return faits.size()
+
+
+## Vrai si cette zone de l'armature est DEHORS : depuis son milieu, d'un côté ou de l'autre, aucune autre
+## zone (libre ou remplie) n'est sur le chemin (une cloison au milieu d'un fuselage en a des deux côtés).
+static func zone_dehors(z: Dictionary, zones: Array, g: Dictionary) -> bool:
+	var pts := (z["noeuds"] as Array).map(func(i): return Armature.position(g["connecteurs"][String(i)]))
+	var n := Armature.normale(pts)
+	if n.length() < 1e-9:
+		return false
+	n = n.normalized()
+	var c := Vector3.ZERO
+	for p in pts:
+		c += p
+	c /= float(pts.size())
+	for sens in [1.0, -1.0]:
+		var d: Vector3 = n * sens
+		var cache := false
+		for autre in zones:
+			if String(autre["cle"]) == String(z["cle"]):
+				continue
+			var q := (autre["noeuds"] as Array).map(func(i): return Armature.position(g["connecteurs"][String(i)]))
+			for t in Catalogue.triangles_panneau(q):
+				if Geometry3D.ray_intersects_triangle(c + d * 0.001, d, q[t[0]], q[t[1]], q[t[2]]) != null:
+					cache = true
+					break
+			if cache:
+				break
+		if not cache:
+			return true
+	return false
+
+
 static func _zone(zones: Array, k: String) -> Dictionary:
 	for z in zones:
 		if String(z["cle"]) == k:

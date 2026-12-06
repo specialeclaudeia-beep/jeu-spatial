@@ -41,6 +41,7 @@ const Armature = preload("res://scripts/atelier/armature.gd")
 const Objets = preload("res://scripts/lumiere/objets.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
+const AirCoque = preload("res://scripts/physique/air_coque.gd")
 const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const DOSSIER_ESSAI := "user://essais_atelier_etape3/"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
@@ -93,6 +94,7 @@ func _ready() -> void:
 	_tests_ordinateurs()
 	_tests_nouveau_vaisseau()
 	_tests_capteurs()
+	_tests_de_a_a_z()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -2959,15 +2961,16 @@ func _tests_ecran_nouveau() -> void:
 	await _attendre_atelier()
 	var n0: int = at.plan.pieces.size()
 	var nom0: String = at.champ_nom.text
+	var guide: String = at.fiche_titre.text if at.fiche.visible else "(pas de fiche)"
 	var boite: AABB = at.boite_vaisseau()
 	var r: Dictionary = at.edition.tracer_poutre({"point": Vector3(0.0, -0.45, 0.9)}, {"point": Vector3(0.0, -0.45, 3.0)})
 	await _attendre_atelier()
 	var ids: Array = at.edition.ajouter("moteur_ionique", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.45, 3.4)))
 	await _attendre_atelier()
-	ok = n0 == 22 and nom0 == "Essai nouveau" and r["erreur"] == "" and ids.size() == 1 and at.plan.valide() and at.plan.pieces_de_type("moteur").size() == 1 \
+	ok = n0 == 22 and nom0 == "Essai nouveau" and guide == "Construire ton vaisseau de A à Z" and r["erreur"] == "" and ids.size() == 1 and at.plan.valide() and at.plan.pieces_de_type("moteur").size() == 1 \
 		and boite.position.y > -2.0
-	_resultat(ok, "Écran : l'atelier ouvre le vaisseau neuf, on y construit", "%d pièces au départ, « %s », boîte %s ; poutre %s, moteur %s ; %d pièces" % [
-		n0, nom0, boite, r["erreur"] if r["erreur"] != "" else "posée", ids, at.plan.pieces.size()])
+	_resultat(ok, "Écran : l'atelier ouvre le vaisseau neuf, on y construit", "%d pièces au départ, « %s », fiche « %s », boîte %s ; poutre %s, moteur %s ; %d pièces" % [
+		n0, nom0, guide, boite, r["erreur"] if r["erreur"] != "" else "posée", ids, at.plan.pieces.size()])
 	# « Nouveau » dans l'atelier : celui-ci est enregistré, un autre vaisseau vide est créé et choisi
 	var neuf: String = at.nouveau_vaisseau()
 	var avant: String = at.edition.chemin   # enregistré juste avant de créer le neuf
@@ -3072,3 +3075,184 @@ func _tests_capteurs() -> void:
 			mesure = String(l[1])
 	_resultat(mesure.begins_with("ask radar1") and mesure.contains("au hangar : ") and mesure.contains(" m"),
 		"Capteurs : la fiche", "« %s »" % mesure)
+
+
+# =====================================================================
+# 06/12/2026 — CONSTRUIRE SON VAISSEAU DE A À Z : châssis, fuselage lisse, pièces, vol
+# =====================================================================
+## Un châssis : des cadres rectangulaires (largeur l, de y0 à y1) aux z donnés, reliés par 4 longerons.
+static func _chassis(ed, zs: Array, l := 1.6, y0 := -0.45, y1 := 0.6, fixe_premier := "", reglages := {}) -> void:
+	var cadres := []
+	for i in zs.size():
+		var z: float = zs[i]
+		var c := [Vector3(-l * 0.5, y0, z), Vector3(l * 0.5, y0, z), Vector3(l * 0.5, y1, z), Vector3(-l * 0.5, y1, z)]
+		var fixe: String = fixe_premier if i == 0 else ""
+		for k in 4:
+			ed.tracer_poutre({"point": c[k], "fixe_a": fixe}, {"point": c[(k + 1) % 4], "fixe_a": fixe}, reglages)
+		cadres.append(c)
+	for i in zs.size() - 1:
+		for k in 4:
+			ed.tracer_poutre({"point": cadres[i][k]}, {"point": cadres[i + 1][k]}, reglages)
+
+
+## Les points d'un panneau lisse dans le repère du vaisseau (plan aplati).
+static func _points_plan(p, id: String) -> Array:
+	for q in p.pieces:
+		if String(q["id"]) == id + "/panneau":
+			return q["sommets"]
+	return []
+
+
+func _tests_de_a_a_z() -> void:
+	# 1. une seule feuille lisse, seule : ses coins ont la normale du panneau → elle reste plate (1 m²)
+	var ed = _ed_vide()
+	ed.tracer_poutre({"point": Vector3(0, 0, 0)}, {"point": Vector3(1, 0, 0)})
+	ed.tracer_poutre({"point": Vector3(1, 0, 0)}, {"point": Vector3(1, 0, 1)})
+	ed.tracer_poutre({"point": Vector3(1, 0, 1)}, {"point": Vector3(0, 0, 1)})
+	ed.tracer_poutre({"point": Vector3(0, 0, 1)}, {"point": Vector3(0, 0, 0)})
+	var n1: int = ed.remplir_tout({"forme": "lisse"})
+	var pan: Dictionary = ed.armature(Armature.PANNEAU)[0]
+	var hauteurs := (_points_plan(ed.plan(), String(pan["id"])) as Array).map(func(q): return absf((q as Vector3).y))
+	var plat: bool = hauteurs.max() < 1e-4
+	_resultat(n1 == 1 and plat and absf(float(pan["surface_m2"]) - 1.0) < 1e-3 and ((pan["pieces"] as Array)[0] as Dictionary).has("triangles"),
+		"Fuselage lisse : une feuille seule reste plate", "%d panneau, %d points, écart au plan %.5f m, %.4f m²" % [n1, hauteurs.size(), hauteurs.max(), float(pan["surface_m2"])])
+
+	# 2. une cage cubique de 1 m habillée : 6 morceaux lisses, bombés vers l'extérieur, sans fente entre voisins
+	var ed2 = _ed_vide()
+	_chassis(ed2, [0.0, 1.0], 1.0, 0.0, 1.0)
+	var n2: int = ed2.habiller({}, false)
+	var p2 = ed2.plan()
+	var centre := Vector3(0.0, 0.5, 0.5)
+	var bombe := true
+	var surface := 0.0
+	var masse := 0.0
+	var points := []
+	for e in ed2.armature(Armature.PANNEAU):
+		var pts: Array = _points_plan(p2, String(e["id"]))
+		var milieu: Vector3 = Armature._milieu(pts)
+		bombe = bombe and milieu.distance_to(centre) > 0.53   # une face plate : 0,5 m
+		surface += float(e["surface_m2"])
+		masse += Armature.masse(e)
+		points.append(pts)
+	# sans fente : chaque point du bord d'un morceau est aussi un point d'un voisin
+	var fente := 0.0
+	for i in points.size():
+		for q in points[i]:
+			var q3: Vector3 = q
+			var sur_bord: bool = absf(absf(q3.x) - 0.5) < 0.02 and (absf(q3.y - 0.5) > 0.45 or absf(q3.z - 0.5) > 0.45) \
+				or absf(q3.y - 0.5) > 0.48 and absf(q3.z - 0.5) > 0.45
+			if not sur_bord:
+				continue
+			var d_min := INF
+			for j in points.size():
+				if j == i:
+					continue
+				for r in points[j]:
+					d_min = minf(d_min, q3.distance_to(r))
+			fente = maxf(fente, d_min)
+	var al := float(Catalogue.MATIERES["aluminium_lithium"]["densite"])
+	_resultat(n2 == 6 and bombe and surface > 6.05 and surface < 8.0 and absf(masse - surface * 0.002 * al) < 0.01 * masse and fente < 0.01 and p2.valide(),
+		"Fuselage lisse : une cage habillée, bombée, sans fente", "%d morceaux, %.3f m² (plat : 6), %.2f kg, plus grande fente %.4f m, plan valide %s" % [
+		n2, surface, masse, fente, p2.valide()])
+
+	# 3. habiller : seulement le dehors (pas la cloison du milieu) ; une fois Ctrl + Z enlève tout
+	var ed3 = _ed_vide()
+	_chassis(ed3, [0.0, 2.0, 4.0])
+	var zones_libres: int = Armature.zones(ed3.donnees).size()
+	var n3: int = ed3.habiller({}, false)
+	var cloison_libre := false
+	for z in Armature.zones(ed3.donnees):
+		var pz := (z["noeuds"] as Array).map(func(i): return Armature.position(ed3.element(String(i))))
+		if String(z["rempli"]) == "" and pz.all(func(q): return absf((q as Vector3).z - 2.0) < 1e-3):
+			cloison_libre = true
+	var lisses := ed3.armature(Armature.PANNEAU).filter(func(e): return String(e["reglages"]["forme"]) == "lisse").size()
+	ed3.annuler()
+	_resultat(zones_libres == 11 and n3 == 10 and cloison_libre and lisses == 10 and ed3.armature(Armature.PANNEAU).is_empty(),
+		"Habiller le châssis : le dehors seulement", "%d zones, %d habillées (lisses : %d), cloison du milieu laissée libre : %s ; Ctrl + Z : %d panneaux" % [
+		zones_libres, n3, lisses, cloison_libre, ed3.armature(Armature.PANNEAU).size()])
+
+	# 4. dessin : un morceau lisse = sa grille, des deux côtés, faces vers l'extérieur
+	var f_l := {}
+	for e in ed2.armature(Armature.PANNEAU):
+		for f in Armature.dessin(e):
+			if String(f["forme"]) == "panneau" and f.has("triangles"):
+				f_l = f
+	var m_l: Mesh = DessinVaisseau.maillage_forme(f_l) if not f_l.is_empty() else null
+	var tri_l: int = DessinVaisseau.triangles_de(f_l) if not f_l.is_empty() else 0
+	var faces_ok := m_l != null and m_l.get_faces().size() / 3 == tri_l
+	_resultat(faces_ok and tri_l == 64, "Fuselage lisse : le dessin", "%d triangles (32 de chaque côté), maillage : %s" % [tri_l, "oui" if m_l != null else "non"])
+
+	# 5. l'air voit la coque construite : le chasseur ne change pas ; un vaisseau neuf : son cockpit, puis son fuselage
+	var ch = Plan.par_defaut()
+	var rien: Dictionary = AirCoque.calculer(ch)
+	_vider_dossier(DOSSIER_ESSAI)
+	var cr: Dictionary = Edition.creer_nouveau("Essai A Z", "", DOSSIER_ESSAI)
+	var ed5 = Edition.new(JSON.parse_string(FileAccess.get_file_as_string(String(cr["chemin"]))), String(cr["chemin"]))
+	var a0: Dictionary = AirCoque.calculer(ed5.plan())
+	var acier := {"matiere": "acier", "section_m": 0.06, "paroi_m": 0.003}
+	_chassis(ed5, [0.9, 3.0, 5.5], 1.6, -0.45, 0.6, "Cockpit", acier)
+	ed5.habiller({}, false)
+	var p5 = ed5.plan()
+	var a1: Dictionary = AirCoque.calculer(p5)
+	var cockpit_face := 1.56 * 1.2
+	var ae0 = Aerodynamique.new(Plan.par_defaut())
+	var ae1 = Aerodynamique.new(p5)
+	_resultat(rien.is_empty() and bool(a0["remplace"]) and absf(float(a0["face"]) - cockpit_face) < 0.1 and float(a1["cote"]) > float(a0["cote"]) + 4.0
+		and float(a1["dessus"]) > float(a0["dessus"]) + 6.0 and absf((a1["centre"] as Vector3).x) < 0.02 and float(a1["section_max"]) > 1.0
+		and absf(ae1.cote - float(a1["cote"])) < 1e-6 and absf(ae0.cote - 13.07) < 1e-6,
+		"Air : il voit le fuselage construit", "chasseur : rien ne change (côté %.2f m²) ; cockpit seul : face %.2f m², côté %.2f m² ; avec le fuselage : côté %.2f, dessus %.2f, face %.2f m², plus grande section %.2f m², centre %s" % [
+		ae0.cote, float(a0["face"]), float(a0["cote"]), float(a1["cote"]), float(a1["dessus"]), float(a1["face"]), float(a1["section_max"]), a1["centre"]])
+
+	# 6. DE A À Z : châssis en acier, fuselage lisse, moteurs (un vers l'arrière, 4 de levage vers le bas), petits
+	#    propulseurs, 3 jambes de train ; le contrôle avant le vol ne bloque pas ; posé, il tient sur ses roues ;
+	#    en vol vertical il décolle ; puis il avance, et l'air le freine
+	ed5.ajouter("moteur_ionique", {"poussee_kn": 50.0}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.07, 6.1)), "")
+	var haut := Basis(Vector3.RIGHT, PI * 0.5)
+	for pm in [Vector3(-0.85, 0.0, 0.3), Vector3(0.85, 0.0, 0.3), Vector3(-0.85, 0.0, 4.5), Vector3(0.85, 0.0, 4.5)]:
+		ed5.ajouter("moteur_ionique", {"poussee_kn": 50.0}, Transform3D(haut, pm), "")
+	for z in [0.4, 5.2]:
+		for d in [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT]:
+			ed5.ajouter("propulseur", {}, Transform3D(AtelierScript.orientation_pose("propulseur", d, Vector3i.ZERO),
+				Vector3(d.x * 0.85, d.y * 0.65 + 0.07, z)), "")
+	var bj := AtelierScript.orientation_pose("jambe_train", Vector3.DOWN, Vector3i.ZERO)
+	ed5.ajouter("jambe_train", {"orientable": "oui", "charge_t": 1.5, "hauteur_m": 0.9}, Transform3D(bj, Vector3(0.0, -0.5, -1.0)), "Cockpit")
+	ed5.ajouter("jambe_train", {}, Transform3D(bj, Vector3(-0.6, -0.55, 4.0)), "")
+	ed5.ajouter("jambe_train", {}, Transform3D(bj, Vector3(0.6, -0.55, 4.0)), "")
+	var p6 = ed5.plan()
+	var cv = ControleVol.new(p6)
+	var v = VaisseauPhysique.new(p6)
+	v.gm = GRAVITE_SURFACE * RAYON_PLANETE * RAYON_PLANETE
+	v.rayon_planete = RAYON_PLANETE
+	v.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	for i in 240 * 3:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		v.pas(1.0 / 240.0)
+	var h_pose: float = v.altitude()
+	var v_pose := Vector3(v.vx, v.vy, v.vz).length()
+	v.passer_vol_vertical(true)
+	for i in 240 * 5:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		v.pas(1.0 / 240.0)
+	var verticale: float = v.poussee_verticale_max
+	for i in 240 * 4:
+		# comme le stabilisateur du jeu (T) : il ne fait que commander les petits propulseurs
+		var st: Vector3 = v.ordres_stabilisateur(1.0 / 240.0)
+		v.commander(0.6, st.x, st.y, st.z)
+		v.pas(1.0 / 240.0)
+	var h_vol: float = v.altitude()
+	var incl := rad_to_deg(v.omega.length())
+	var ok: bool = p6.valide() and not cv.bloque() and p6.pieces_de_type("roue").size() == 3
+	ok = ok and incl < 3.0 and h_pose > 0.3 and v_pose < 0.01 and not v.ecrase and verticale > v.masse * GRAVITE_SURFACE and h_vol > h_pose + 10.0
+	_resultat(ok, "De A à Z : châssis, fuselage, pièces, vol", "%.0f kg, %d pièces ; contrôle : %s ; posé 3 s : centre à %.2f m du sol, %.4f m/s ; vol vertical : %.0f kN vers le haut pour %.0f kN de poids ; 4 s à 60 %% des gaz : %.1f m, rotation %.1f°/s, écrasé %s" % [
+		v.masse, p6.pieces.size(), "bloque" if cv.bloque() else "ne bloque pas", h_pose, v_pose, verticale / 1000.0, v.masse * GRAVITE_SURFACE / 1000.0,
+		h_vol, incl, v.ecrase])
+	# l'air freine le fuselage construit : même vaisseau sans sa coque → moins de traînée de côté
+	var sans = Edition.new(ed5.donnees.duplicate(true), "")
+	sans.supprimer(sans.armature(Armature.PANNEAU).map(func(e): return String(e["id"])))
+	var ae_sans = Aerodynamique.new(sans.plan())
+	var ae_avec = Aerodynamique.new(p6)
+	var f_avec: Array = ae_avec.forces(Vector3(60.0, 0.0, 0.0), Vector3.ZERO, 1.225, 340.0, 0.0, 0.0)
+	var f_sans: Array = ae_sans.forces(Vector3(60.0, 0.0, 0.0), Vector3.ZERO, 1.225, 340.0, 0.0, 0.0)
+	_resultat((f_avec[0] as Vector3).x > 1.5 * (f_sans[0] as Vector3).x and (f_sans[0] as Vector3).x > 0.0,
+		"De A à Z : l'air freine le fuselage", "vent de côté 60 m/s au sol : %.0f N avec la coque, %.0f N sans" % [(f_avec[0] as Vector3).x, (f_sans[0] as Vector3).x])
+	_vider_dossier(DOSSIER_ESSAI)
