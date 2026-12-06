@@ -42,7 +42,8 @@ const FOND_CENTRE := 7.0e-4
 static var _efficacite_soleil := -1.0
 
 var nombre := 0
-const PLACES_EN_PLUS := 2               # planète et lune vues de loin (lumiere_jeu.gd)
+const PLACES_EN_PLUS := 20              # planète et lune vues de loin (lumiere_jeu.gd), puis 10 planètes
+                                         # d'une autre étoile et 8 lunes (reperes.gd, regler_planetes)
 var ascension := PackedFloat32Array()  # rad
 var declinaison := PackedFloat32Array()
 var magnitude := PackedFloat32Array()
@@ -210,7 +211,7 @@ func creer_noeud(shader: Shader, table: Texture2D) -> MultiMeshInstance3D:
 	carre.size = Vector2(2.0, 2.0)
 	mm.mesh = carre
 	# Grandes distances : PLACES_EN_PLUS copies de plus, à la fin, pour les astres vus de loin (planète,
-	# lune), éteintes au départ.
+	# lune, planètes d'une autre étoile), éteintes au départ.
 	mm.instance_count = nombre + PLACES_EN_PLUS
 	for i in PLACES_EN_PLUS:
 		mm.set_instance_transform(nombre + i, Transform3D(Basis.IDENTITY, Vector3.BACK))

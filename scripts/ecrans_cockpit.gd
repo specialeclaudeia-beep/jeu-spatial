@@ -2,7 +2,8 @@ extends RefCounted
 ## Écrans du cockpit, remplis en direct. Chaque écran du modèle (Ecran_*) reçoit une petite image
 ## dessinée par Godot (un SubViewport), redessinée 10 fois par seconde seulement, pour rester léger.
 ##
-##   Ecran_centre          : radar des astres proches (position autour du vaisseau, distance)
+##   Ecran_centre          : radar des astres proches (position autour du vaisseau, distance), ou (F11) la carte
+##                           du système : orbites, planètes, vaisseau (scripts/galaxie/carte_systeme.gd)
 ##   Ecran_gauche          : état du vaisseau (ailes, train, gaz, moteurs, stabilisateur)
 ##   Ecran_droit           : vol (vitesses totale / horizontale / verticale, altitude, G, rotation)
 ##   Ecran_lateral_gauche  : système : temps (x1 à x1000, pause), cabine (pression, oxygène, fuite), vue
@@ -74,7 +75,7 @@ func _dessiner(nom: String, c: Control) -> void:
 	if infos.is_empty():
 		return
 	match nom:
-		"Ecran_centre": _radar(c)
+		"Ecran_centre": _carte(c) if infos.get("carte") != null else _radar(c)
 		"Ecran_gauche": _etat(c)
 		"Ecran_droit": _vol(c)
 		"Ecran_lateral_gauche": _temps_ecran(c)
@@ -139,6 +140,52 @@ func _radar(c: Control) -> void:
 		_texte(c, Vector2(x_liste, y), distance_txt(dist), 13, VERT)
 		y += 16.0
 		_texte(c, Vector2(x_liste, y), "cap %+.0f°  haut %+.0f°" % [rad_to_deg(atan2(p.x, -p.z)), hauteur], 12, VERT)
+
+
+## La carte du système vue de dessus (même modèle que la carte F10) : orbites des planètes, l'étoile au centre,
+## le vaisseau ; à droite, l'astre le plus proche et sa distance.
+func _carte(c: Control) -> void:
+	var m = infos["carte"]
+	var t: float = m._t()
+	var centre := Vector2(c.size.x * 0.36, c.size.y * 0.52)
+	var r_max := c.size.y * 0.45
+	var e: float = (m._demi_max / 1.25) / r_max     # m par pixel
+	_texte(c, Vector2(10, 20), "SYSTÈME : " + String(m.nom_systeme).to_upper(), 13, GRIS)
+	var pv: PackedFloat64Array = m.vaisseau.call() if m.vaisseau.is_valid() else PackedFloat64Array()
+	var proche := ""
+	var d_proche := INF
+	for i in m.corps.size():
+		var k: Dictionary = m.corps[i]
+		if k["genre"] == "lune":
+			continue
+		var pts: PackedVector2Array = m._orbites[i]
+		if not pts.is_empty():
+			var ligne := PackedVector2Array()
+			for q in pts:
+				ligne.append(centre + Vector2(q.x / e, -q.y / e))
+			c.draw_polyline(ligne, Color(GRIS, 0.5), 1.0)
+		var p: PackedFloat64Array = m.position_corps(i, t)
+		var q: Vector2 = m._plan(p)
+		var point := centre + Vector2(q.x / e, -q.y / e)
+		var col := AMBRE if k["genre"] == "etoile" else VERT
+		c.draw_circle(point, 5.0 if k["genre"] == "etoile" else 3.5, col)
+		var court := String(k["nom"]).get_slice(" ", String(k["nom"]).get_slice_count(" ") - 1) if k["genre"] == "planete" else String(k["nom"])
+		_texte(c, point + Vector2(6, 4), court, 11, col)
+		if pv.size() == 3:
+			var d := Vector3(p[0] - pv[0], p[1] - pv[1], p[2] - pv[2]).length()
+			if d < d_proche:
+				d_proche = d
+				proche = String(k["nom"])
+	if pv.size() == 3:
+		var v: Vector2 = m._plan(pv)
+		var s := centre + Vector2(v.x / e, -v.y / e)
+		c.draw_line(s + Vector2(-6, 0), s + Vector2(6, 0), ROUGE, 2.0)
+		c.draw_line(s + Vector2(0, -6), s + Vector2(0, 6), ROUGE, 2.0)
+		var x_liste := c.size.x * 0.72
+		_texte(c, Vector2(x_liste, 22), "LE PLUS PROCHE", 13, GRIS)
+		_texte(c, Vector2(x_liste, 42), proche, 13, VERT)
+		_texte(c, Vector2(x_liste, 60), m.distance_texte(d_proche), 13, VERT)
+	_texte(c, Vector2(10, c.size.y - 10), "F10 : grande carte", 11, GRIS)
 
 
 static func _rayon_radar(d: float, r_max: float) -> float:
