@@ -839,6 +839,15 @@ func _tests_aller_planete() -> void:
 		and sol_vu > 0.5 and sol_vu < 10.0,
 		"Posé sur la planète", "au sol : %s ; pesanteur %.2f m/s² (planète : %.2f) ; air %.3f bar (sol : %.3f) ; œil à %.1f m du sol dessiné" % [
 			str(v.au_sol), g_sol, float(p["gravite"]), p_air / 1.0e5, float(p["pression"]), sol_vu])
+	# la sauvegarde du vol garde la planète : on s'en va, on recharge, on y est de nouveau, posé
+	var d_vol: Dictionary = load("res://scripts/sauvegarde_vol.gd").etat(jeu)
+	var alt_avant: float = v.altitude()
+	r.sortir_planete(v)
+	var raison: String = load("res://scripts/sauvegarde_vol.gd").appliquer(jeu, d_vol)
+	_resultat(raison == "" and r.planete_ici == k and absf(v.altitude() - alt_avant) < 0.5 and v.atmosphere != null,
+		"Sauvegarde du vol sur la planète", "rechargé : %s ; repère %s ; altitude %.2f m (avant : %.2f m)" % [
+			"oui" if raison == "" else raison, r.nom_courant(), v.altitude(), alt_avant])
+	await _attendre(10)
 	var ciel: Vector3 = l.lux_ciel
 	_resultat(ciel.length() > 100.0 and l.atmo.rayon > 0.0 and l.eclairement_vaisseau > 100.0, "Le ciel de la planète", "en plein jour : étoile %.0f lux sur le vaisseau, ciel %.0f / %.0f / %.0f lux (rouge, vert, bleu) ; type %s" % [l.eclairement_vaisseau, ciel.x, ciel.y, ciel.z, p["type"]])
 	# repartir loin : on revient au repère de l'étoile, le dessin aussi
