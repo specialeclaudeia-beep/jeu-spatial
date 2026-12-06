@@ -16,7 +16,7 @@ extends RefCounted
 ##     du pilote, rotation de la planète : en 64 bits, sans rien arrondir (17 chiffres) ;
 ##   - l'état du vaisseau : ailes, train, vol vertical, puissance des moteurs, gaz, stabilisateur, freins,
 ##     chaleur du nez, cabine (air, oxygène, réserves, vanne, PAROIS CASSÉES et leurs trous) ;
-##   - la vue (cockpit ou extérieure) et l'étoile choisie sur la carte.
+##   - la vue (cockpit ou extérieure), l'écran du milieu du cockpit et l'étoile choisie sur la carte.
 ## Pas de carburant à garder : les propulseurs n'en ont pas (règle du jeu, 22/11).
 ## Au retour : temps à x1 et pilote automatique arrêté (on reprend la main calmement) ; les programmes HELIOS-9
 ## reviennent comme d'habitude (installés, arrêtés).
@@ -69,6 +69,7 @@ static func etat(jeu) -> Dictionary:
 		"braquage": v.braquage, "frein_parc": v.frein_parc,
 		"gaz": jeu.gaz, "stabilisateur": jeu.stabilisateur, "vue_interieure": jeu.vue_interieure,
 		"destination_galaxie": jeu.destination_galaxie,
+		"ecran_carte": bool(jeu.ecran_carte),   # l'écran du milieu du cockpit : radar ou carte du système (F11)
 		"stabilisateur_reste": [v._reste_rotation.x, v._reste_rotation.y, v._reste_rotation.z],
 	}
 	# l'élan des moteurs et des propulseurs : ils mettent ~0,3 s à suivre la consigne (sinon, au retour, un
@@ -280,6 +281,7 @@ static func appliquer(jeu, d: Dictionary) -> String:
 	jeu.stabilisateur = bool(d.get("stabilisateur", false))
 	jeu.vue_interieure = bool(d.get("vue_interieure", true))
 	jeu.acc_temps = 1
+	jeu.ecran_carte = bool(d.get("ecran_carte", false))
 	var dest := String(d.get("destination_galaxie", ""))
 	if dest != "":
 		jeu.choisir_destination(dest)

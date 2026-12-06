@@ -54,6 +54,8 @@ const ACTIONS := [
 	["helios9_ecran", "HELIOS-9 : écran de programmation", "p:4194338", ""],   # F7 (HELIOS-9, étape F)
 	["mode_code", "HELIOS-9 : commandes normales / du code (manette : Options + Créer tenus 2 s)", "p:4194339", ""],   # F8 (02/12)
 	["carte_galaxie", "Carte de la galaxie", "p:4194340", ""],   # F9 (galaxie, 04/12)
+	["carte_systeme", "Carte du système (planètes, lunes)", "p:4194341", ""],   # F10 (planètes, 06/12)
+	["ecran_carte", "Écran du milieu du cockpit : radar / carte du système", "p:4194342", ""],   # F11 (06/12)
 	["temps_x1", "Temps x1", "p:49", ""],                             # 1
 	["temps_x10", "Temps x10", "p:50", ""],                           # 2
 	["temps_x100", "Temps x100", "p:51", ""],                         # 3

@@ -10,9 +10,11 @@ extends Control
 signal ferme
 signal destination_choisie(id: String)
 signal saut_demande(id: String)
+signal systeme_demande(id: String)
 
 const Style = preload("res://scripts/atelier/style.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+const Planetes = preload("res://scripts/galaxie/planetes.gd")
 
 ## Taille (pixels) et côté (en rayons du disque) de l'image de la galaxie, calculée une fois par graine.
 const TAILLE_IMAGE := 160
@@ -42,8 +44,10 @@ var _a_bouge := false
 var titre: Label
 var info: Label
 var fiche: Label
+var fiche_planetes: Label
 var bouton_destination: Button
 var bouton_saut: Button
+var bouton_systeme: Button
 
 
 func _ready() -> void:
@@ -94,8 +98,16 @@ func _creer_panneau() -> void:
 	v.add_child(Style.label("ÉTOILE CHOISIE", 12, Style.TEXTE_DOUX))
 	fiche = Style.label("Zoome jusqu'à voir les étoiles, puis clique sur l'une d'elles.", 14)
 	fiche.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	fiche.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(fiche)
+	# les planètes (jusqu'à 10 lignes) : la liste défile si elle ne tient pas
+	var defile := ScrollContainer.new()
+	defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(defile)
+	fiche_planetes = Style.label("", 12, Style.TEXTE_DOUX)
+	fiche_planetes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fiche_planetes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	defile.add_child(fiche_planetes)
 	bouton_destination = Style.bouton_principal("Choisir comme destination", 15)
 	bouton_destination.disabled = true
 	bouton_destination.pressed.connect(choisir_destination)
@@ -107,6 +119,12 @@ func _creer_panneau() -> void:
 		if not choisie.is_empty():
 			saut_demande.emit(String(choisie["id"])))
 	v.add_child(bouton_saut)
+	bouton_systeme = Style.bouton("Voir son système (planètes, lunes)", 14)
+	bouton_systeme.disabled = true
+	bouton_systeme.pressed.connect(func():
+		if not choisie.is_empty():
+			systeme_demande.emit(String(choisie["id"])))
+	v.add_child(bouton_systeme)
 	var aide := Style.label("Molette ou + / − : zoom · glisser : déplacer · clic : choisir une étoile · Échap ou F9 : fermer", 12, Style.TEXTE_DOUX)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(aide)
@@ -347,8 +365,10 @@ func _maj_fiche() -> void:
 	if choisie.is_empty():
 		bouton_destination.disabled = true
 		bouton_saut.disabled = true
+		bouton_systeme.disabled = true
 		return
 	bouton_saut.disabled = false
+	bouton_systeme.disabled = false
 	var e := choisie
 	var p: PackedFloat64Array = galaxie.position_etoile(e, t_annees)
 	var d := sqrt(pow(p[0] - vaisseau[0], 2) + pow(p[1] - vaisseau[1], 2) + pow(p[2] - vaisseau[2], 2))
@@ -366,7 +386,18 @@ func _maj_fiche() -> void:
 	if e["id"] == destination:
 		txt += "\n\n✔ C'est ta destination."
 	fiche.text = txt
+	fiche_planetes.text = texte_planetes(Planetes.systeme(e, int(galaxie.graine)))
 	bouton_destination.disabled = e["id"] == destination
+
+
+## Les planètes de l'étoile, une ligne chacune (inventées par la graine, déduites par les lois : planetes.gd).
+static func texte_planetes(liste: Array) -> String:
+	if liste.is_empty():
+		return "Aucune planète."
+	var lignes := ["%d planète%s (inventées par la graine) :" % [liste.size(), "s" if liste.size() > 1 else ""]]
+	for p in liste:
+		lignes.append(Planetes.resume(p))
+	return "\n".join(lignes)
 
 
 func choisir_destination() -> void:

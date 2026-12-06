@@ -30,6 +30,8 @@ const Plan = preload("res://scripts/atelier/plan.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
+const CarteSysteme = preload("res://scripts/galaxie/carte_systeme.gd")
+const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const CielJeu = preload("res://scripts/galaxie/ciel_jeu.gd")
 const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
 
@@ -102,6 +104,7 @@ var toile = null                     # Einstein B : la « toile de l'espace » (
 ## La galaxie (fil « Créer la galaxie du jeu ») : Voie lactée ou galaxie inventée (graine choisie à l'accueil).
 var galaxie = Galaxie.creer(Partie.graine_du_vol())
 var carte_galaxie: Control = null    # la carte de la galaxie (F9), quand elle est ouverte
+var carte_systeme: Control = null    # la carte du système (F10), quand elle est ouverte
 var destination_galaxie := ""        # identifiant de l'étoile choisie sur la carte
 var systeme_destination := -1        # … devenue un vrai système (repère, gravité, lumière) : son indice
 var ciel_galaxie = null              # le ciel recalculé loin de la maison (galaxie/ciel_jeu.gd)
@@ -920,6 +923,8 @@ func _ecrire_aide() -> void:
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
 		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord   %s : écran de programmation HELIOS-9   %s : commandes normales / du code (la manette va aux programmes)\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
 		+ "%s : carte de la galaxie (%s)\n" % [c.resume("carte_galaxie"), galaxie.nom]
+		+ "%s : carte du système (planètes, lunes)\n" % c.resume("carte_systeme")
+		+ "%s : écran du milieu du cockpit : radar / carte du système\n" % c.resume("ecran_carte")
 		+ "%s : enregistrer le vol (aussi tout seul chaque minute et en quittant ; « Reprendre le vol » à l'accueil)\n" % c.resume("sauver_vol")
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
@@ -971,6 +976,12 @@ func _lire_boutons() -> void:
 		ouvrir_carte_galaxie()
 		clics.clear()
 		return
+	if _appui("carte_systeme"):
+		ouvrir_carte_systeme()
+		clics.clear()
+		return
+	if _appui("ecran_carte"):
+		ecran_carte = not ecran_carte
 	if _appui("temps_x1"): acc_temps = ACCELERATIONS_TEMPS[0]
 	if _appui("temps_x10"): acc_temps = ACCELERATIONS_TEMPS[1]
 	if _appui("temps_x100"): acc_temps = ACCELERATIONS_TEMPS[2]
@@ -1155,7 +1166,7 @@ func _fermer_ecran_touches() -> void:
 
 ## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le clavier lui appartient.
 func _ecran_ouvert() -> bool:
-	return ecran_touches != null or ecran_helios != null or carte_galaxie != null
+	return ecran_touches != null or ecran_helios != null or carte_galaxie != null or carte_systeme != null
 
 
 ## La galaxie : où est le vaisseau dans la galaxie (repère G, parsecs), et depuis combien d'années on vole.
@@ -1187,6 +1198,9 @@ func _suivre_ciel_galaxie() -> void:
 func _exit_tree() -> void:
 	if ciel_galaxie != null:
 		ciel_galaxie.finir()
+	if _carte_cockpit != null:
+		_carte_cockpit.free()
+		_carte_cockpit = null
 
 
 ## La carte de la galaxie (F9), par-dessus le vol (qui continue) ; l'image 3D n'est plus calculée derrière.
@@ -1202,6 +1216,9 @@ func ouvrir_carte_galaxie() -> void:
 	c.saut_demande.connect(func(id):
 		fermer_carte_galaxie()
 		sauter_vers_etoile(id))
+	c.systeme_demande.connect(func(id):
+		fermer_carte_galaxie()
+		ouvrir_carte_systeme(id))
 	carte_galaxie = c
 	couche_hud.add_child(c)
 	get_viewport().disable_3d = true
@@ -1226,6 +1243,137 @@ func sauter_vers_etoile(id: String) -> void:
 	gaz = 0.0
 	acc_temps = 1
 	reperes.aller_systeme(vaisseau, systeme_destination)
+
+
+## La carte du système (F10, idée de Gwenaël du 06/12) : le système où l'on est (la maison : Soleil, compagne,
+## Terre, Lune), ou celui de l'étoile id choisie sur la carte de la galaxie.
+func ouvrir_carte_systeme(id := "") -> void:
+	if carte_systeme != null:
+		return
+	var c = construire_carte_systeme(id)
+	if c == null:
+		return
+	c.ferme.connect(fermer_carte_systeme)
+	carte_systeme = c
+	couche_hud.add_child(c)
+	get_viewport().disable_3d = true
+
+
+## Prépare la carte du système (sans l'afficher) : celle de l'étoile id, ou du système où l'on est.
+func construire_carte_systeme(id := ""):
+	var c = CarteSysteme.new()
+	var s: Dictionary = reperes.systemes[reperes.courant]
+	if id == "" and s.has("galaxie"):
+		id = String(s["galaxie"])
+	if id != "":
+		var e: Dictionary = galaxie.etoile_par_id(id)
+		if e.is_empty():
+			c.free()
+			return null
+		var liste: Array = Planetes.systeme(e, int(galaxie.graine))
+		c.nom_systeme = String(e["nom"])
+		c.corps = CarteSysteme.corps_galaxie(e, liste)
+		if not liste.is_empty():
+			c.normale = liste[0]["plan_systeme"]
+		var ici: bool = s.get("galaxie", "") == id
+		c.temps = func(): return vaisseau.temps_univers
+		if ici:
+			c.vaisseau = func(): return PackedFloat64Array([vaisseau.px, vaisseau.py, vaisseau.pz])
+	elif reperes.a_la_maison():
+		c.nom_systeme = "la maison"
+		c.corps = _corps_maison()
+		c.normale = reperes.solaire.normale_planete
+		c.temps = func(): return reperes.heure_maison(vaisseau)
+		c.vaisseau = func():
+			var t: float = reperes.heure_maison(vaisseau)
+			var x := PackedFloat64Array([vaisseau.px, vaisseau.py, vaisseau.pz])
+			if reperes.sur_lune:
+				x = reperes.lune_vers_planete(vaisseau.temps_univers, x)
+			var pl: PackedFloat64Array = reperes.solaire.planete(t)
+			var so: PackedFloat64Array = reperes.solaire.soleil(t)
+			return PackedFloat64Array([x[0] + pl[0] - so[0], x[1] + pl[1] - so[1], x[2] + pl[2] - so[2]])
+	else:
+		# un autre système connu (Alpha du Centaure, Gaia BH1…) : ses étoiles seulement
+		c.nom_systeme = String(s["nom"])
+		var corps := []
+		var ets: Array = s["etoiles"]
+		for k in ets.size():
+			var et: Dictionary = ets[k]
+			var pe: PackedFloat64Array = et["p"]
+			corps.append({"nom": String(et["nom"]), "genre": "etoile", "parent": -1 if k == 0 else 0,
+				"couleur": Galaxie.couleur_temperature(maxf(float(et.get("temperature", 3000.0)), 1000.0)), "rayon": float(et["rayon"]),
+				"periode": 0.0, "pos_rel": func(_t): return pe, "fiche": String(et.get("type", ""))})
+		c.corps = corps
+		c.temps = func(): return vaisseau.temps_univers
+		c.vaisseau = func(): return PackedFloat64Array([vaisseau.px, vaisseau.py, vaisseau.pz])
+	c.preparer()
+	return c
+
+
+## Écran du milieu du cockpit en mode carte (F11) : le modèle de la carte du système où l'on est, refait
+## seulement quand on change de système.
+var ecran_carte := false
+var _carte_cockpit = null
+var _carte_cockpit_cle := ""
+
+
+func _carte_pour_cockpit():
+	var cle := "%d/%s" % [reperes.courant, str(reperes.a_la_maison())]
+	if _carte_cockpit == null or cle != _carte_cockpit_cle:
+		if _carte_cockpit != null:
+			_carte_cockpit.free()
+		_carte_cockpit = construire_carte_systeme()
+		_carte_cockpit_cle = cle
+	return _carte_cockpit
+
+
+## Les astres de la maison pour la carte du système : vraies valeurs de la Terre et de la Lune.
+func _corps_maison() -> Array:
+	var so = reperes.solaire
+	var corps := []
+	corps.append({"nom": "Soleil", "genre": "etoile", "parent": -1, "couleur": Galaxie.couleur_temperature(5772.0),
+		"rayon": 6.957e8, "periode": 0.0, "pos_rel": func(_t): return PackedFloat64Array([0.0, 0.0, 0.0]),
+		"fiche": "naine jaune (G), 1 Soleil, 5 772 K"})
+	if lumiere != null:
+		corps.append({"nom": String(lumiere.compagne.nom), "genre": "etoile", "parent": 0,
+			"couleur": Galaxie.couleur_temperature(float(lumiere.compagne.temperature)), "rayon": float(lumiere.compagne.rayon),
+			"periode": so.periode_binaire(), "pos_rel": func(t):
+				var c: PackedFloat64Array = so.compagne(t)
+				var s0: PackedFloat64Array = so.soleil(t)
+				return PackedFloat64Array([c[0] - s0[0], c[1] - s0[1], c[2] - s0[2]]),
+			"fiche": "étoile compagne du Soleil, %.0f K
+un tour l'un autour de l'autre : %s" % [float(lumiere.compagne.temperature), Planetes.duree(so.periode_binaire())]})
+	var i_terre := corps.size()
+	corps.append({"nom": "Terre", "genre": "planete", "parent": 0, "couleur": Color(0.3, 0.55, 0.95), "rayon": RAYON_PLANETE,
+		"periode": 365.256363 * 86400.0, "pos_rel": func(t):
+			var p: PackedFloat64Array = so.planete(t)
+			var s0: PackedFloat64Array = so.soleil(t)
+			return PackedFloat64Array([p[0] - s0[0], p[1] - s0[1], p[2] - s0[2]]),
+		"fiche": "mers et continents (notre maison)
+masse : 1 Terre · rayon : 6 371 km
+pesanteur : 1 g
+un tour du Soleil : 365,26 jours
+un jour : 23 h 56
+air : azote et oxygène, 1 bar au sol
+une lune"})
+	if lumiere != null and lumiere.lune != null:
+		corps.append({"nom": "Lune", "genre": "lune", "parent": i_terre, "couleur": Color(0.75, 0.75, 0.72),
+			"rayon": 1737400.0, "periode": 27.321661 * 86400.0, "pos_rel": func(t): return lumiere.position_lune(t),
+			"fiche": "rocheuse sans air
+rayon : 1 737 km · pesanteur : 0,17 g
+à 384 400 km de la Terre · un tour en 27,3 jours
+montre toujours la même face à la Terre"})
+	return corps
+
+
+func fermer_carte_systeme() -> void:
+	if carte_systeme == null:
+		return
+	carte_systeme.queue_free()
+	carte_systeme = null
+	get_viewport().disable_3d = false
+	image_fermeture = Engine.get_process_frames()
+	_ecrire_aide()
 
 
 func fermer_carte_galaxie() -> void:
@@ -1677,6 +1825,7 @@ func _placer_lumiere(delta: float) -> void:
 	# Einstein B : lumière courbée près d'un trou noir, et la toile de l'espace
 	reperes.regler_lentille(lumiere, oeil_sys)
 	trou_de_ver.regler_lumiere(lumiere, oeil_sys, vaisseau)
+	reperes.regler_planetes(lumiere, oeil_sys, vaisseau.temps_univers)
 	if toile != null and toile.visible:
 		var l := Vector3(vaisseau.py * vaisseau.vz - vaisseau.pz * vaisseau.vy, vaisseau.pz * vaisseau.vx - vaisseau.px * vaisseau.vz,
 			vaisseau.px * vaisseau.vy - vaisseau.py * vaisseau.vx)
@@ -1736,6 +1885,7 @@ func _infos_cockpit() -> Dictionary:
 		"stabilisateur": stabilisateur, "temps": acc_effectif, "pause": en_pause, "vue_interieure": vue_interieure,
 		"orbite": vaisseau.orbite(), "au_sol": vaisseau.au_sol, "ecrase": vaisseau.ecrase, "astres": astres,
 		"cabine": _infos_cabine(),
+		"carte": _carte_pour_cockpit() if ecran_carte else null,
 	}
 
 
