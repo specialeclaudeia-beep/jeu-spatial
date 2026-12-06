@@ -140,6 +140,128 @@ double ArbreLumiere::hauteur(const Vec3d &dir, int octaves) const {
 // (des blocs de 1,5 m aux graviers de 1 cm) : des cailloux posés sur un sol bosselé. Au-delà : le
 // grain du sable, jusqu'au millimètre. La valeur reste entre -1,5 et 1,5 fois l'amplitude.
 double ArbreLumiere::octave(const Vec3d &p, int n) const {
+	double v = octave_brut(p, n);
+	if (pistes.empty()) {
+		return v;
+	}
+	// La piste : sur la piste, chaque détail du relief suit une droite (la plus proche du terrain)
+	// (donc la somme aussi : un sol lisse, en pente très douce d'un bout à l'autre, sans bosse ni caillou).
+	// Dans la marge, on passe en douceur au sol naturel. Tout le reste du système (dessin, ombres, horizon,
+	// physique des roues) lit le relief par cette fonction : il voit la même piste.
+	double s, t, dist;
+	double w = poids_piste(p, s, t, dist);
+	if (w <= 0.0) {
+		return v;
+	}
+	const Piste &z = pistes[0];
+	double debut = std::min(z.s0, z.a0);
+	double sc = std::clamp(s, debut, z.s1) - z.s_milieu;
+	double cible = z.v0[n] + z.k_pente * z.v1[n] * sc;
+	return v + (cible - v) * w;
+}
+
+static double distance_rectangle(double s, double t, double a, double b, double demi) {
+	double ds = std::max(std::max(a - s, s - b), 0.0);
+	double dt = std::max(std::fabs(t) - demi, 0.0);
+	return std::sqrt(ds * ds + dt * dt);
+}
+
+double ArbreLumiere::poids_piste(const Vec3d &p, double &s, double &t, double &dist) const {
+	s = t = 0;
+	dist = 1e30;
+	if (pistes.empty()) {
+		return 0.0;
+	}
+	const Piste &z = pistes[0];
+	Vec3d d = p * (rayon / std::max(p.length(), 1e-9)) - z.centre * rayon;
+	if (d.dot(d) > z.rayon_lim * z.rayon_lim) {
+		return 0.0;
+	}
+	s = d.dot(z.axe);
+	t = d.dot(z.cote);
+	dist = std::min(distance_rectangle(s, t, z.s0, z.s1, z.demi_largeur),
+			distance_rectangle(s, t, z.a0, z.a1, z.a_demi_largeur));
+	if (dist >= z.marge) {
+		return 0.0;
+	}
+	double x = 1.0 - dist / z.marge; // 1 au bord, 0 au bout de la marge
+	return x * x * x * (x * (x * 6.0 - 15.0) + 10.0); // en douceur (pente nulle aux deux bouts)
+}
+
+void ArbreLumiere::definir_piste(const PackedFloat64Array &p_centre, const PackedFloat64Array &p_axe, double p_s0,
+		double p_s1, double p_demi_largeur, double p_a0, double p_a1, double p_a_demi_largeur, double p_marge,
+		double p_pente_max) {
+	pistes.clear();
+	if (p_centre.size() >= 3 && p_axe.size() >= 3 && p_s1 > p_s0) {
+		Piste z;
+		z.centre = Vec3d(p_centre[0], p_centre[1], p_centre[2]).normalized();
+		Vec3d a(p_axe[0], p_axe[1], p_axe[2]);
+		a = (a - z.centre * a.dot(z.centre)).normalized();
+		z.axe = a;
+		z.cote = a.cross(z.centre).normalized(); // vers la droite quand on regarde le long de la piste
+		z.s0 = p_s0;
+		z.s1 = p_s1;
+		z.demi_largeur = p_demi_largeur;
+		z.a0 = p_a0;
+		z.a1 = p_a1;
+		z.a_demi_largeur = p_a_demi_largeur;
+		z.marge = std::max(p_marge, 1.0);
+		double loin = std::max({ std::fabs(p_s0), std::fabs(p_s1), std::fabs(p_a0), std::fabs(p_a1) });
+		z.rayon_lim = std::sqrt(loin * loin + std::pow(std::max(p_demi_largeur, p_a_demi_largeur), 2)) + z.marge + 1.0;
+		// Le profil de la piste : pour chaque détail du relief, la droite la plus proche du terrain le long de
+		// la ligne du milieu (moindres carrés sur 81 points, de l'aire jusqu'au bout de la piste). Le sol
+		// aplani est donc à mi-chemin entre les creux et les bosses : le moins de terre à déplacer.
+		double debut = std::min(p_s0, p_a0);
+		const int N = 81;
+		double sm = 0, ss = 0;
+		for (int n = 0; n < 40; n++) {
+			z.v0[n] = 0;
+			z.v1[n] = 0;
+		}
+		std::vector<double> sv(N);
+		for (int i = 0; i < N; i++) {
+			sv[i] = debut + (p_s1 - debut) * i / (N - 1);
+			sm += sv[i];
+		}
+		sm /= N;
+		for (int i = 0; i < N; i++) {
+			ss += (sv[i] - sm) * (sv[i] - sm);
+		}
+		for (int i = 0; i < N; i++) {
+			Vec3d q = (z.centre + z.axe * (sv[i] / rayon)).normalized() * rayon;
+			for (int n = 0; n < 40; n++) {
+				double o = octave_brut(q, n);
+				z.v0[n] += o / N;                         // moyenne
+				z.v1[n] += o * (sv[i] - sm) / ss;         // pente (m par m)
+			}
+		}
+		z.s_milieu = sm;
+		// Une vraie piste est presque plate : on garde la pente du terrain, mais au plus p_pente_max.
+		double pente = 0;
+		for (int n = 0; n < 28; n++) {
+			pente += z.v1[n];
+		}
+		pente = std::fabs(pente);
+		z.k_pente = pente > p_pente_max ? p_pente_max / pente : 1.0;
+		pistes.push_back(z);
+	}
+	tout_oublier();
+}
+
+PackedFloat64Array ArbreLumiere::lieu_piste(const PackedFloat64Array &p) const {
+	PackedFloat64Array r;
+	double s = 0, t = 0, dist = 0, w = 0;
+	if (p.size() >= 3) {
+		w = poids_piste(Vec3d(p[0], p[1], p[2]).normalized() * rayon, s, t, dist);
+	}
+	r.push_back(s);
+	r.push_back(t);
+	r.push_back(w);
+	r.push_back(dist);
+	return r;
+}
+
+double ArbreLumiere::octave_brut(const Vec3d &p, int n) const {
 	double l = 1.0 / longueur_onde(n);
 	double x = p.x * l + n * 17.31, y = p.y * l - n * 9.77, z = p.z * l + n * 5.13;
 	double v = bruit(x, y, z, graine + (uint64_t)n * 101);
@@ -220,6 +342,86 @@ void ArbreLumiere::couleur_sol(const Vec3d &dir, int octaves, float out[3]) cons
 	const double mer_[3] = { 0.92, 0.94, 1.0 };
 	for (int i = 0; i < 3; i++) {
 		out[i] = (float)std::clamp(base * (haut_[i] + (mer_[i] - haut_[i]) * m), 0.0, 0.6);
+	}
+	peindre_piste(p, octaves, out);
+}
+
+// La peinture de la piste (couleurs linéaires) : enrobé sombre, lignes blanches, aire en dalles de béton,
+// ligne jaune du hangar à la piste. Une bande de terre tassée (plus claire) dans la marge.
+void ArbreLumiere::peindre_piste(const Vec3d &p, int octaves, float out[3]) const {
+	if (pistes.empty()) {
+		return;
+	}
+	double s, t, dist;
+	double w = poids_piste(p, s, t, dist);
+	if (w <= 0.0) {
+		return;
+	}
+	const Piste &z = pistes[0];
+	// grain : petites taches (même bruit que le sol, plus fin)
+	double grain = 0;
+	if (octaves > 12) {
+		grain = bruit(p.x * 0.7, p.y * 0.7, p.z * 0.7, graine ^ 0x9157EULL) * 0.6
+				+ bruit(p.x * 3.1, p.y * 3.1, p.z * 3.1, graine ^ 0x9158EULL) * 0.4;
+	}
+	double c[3];
+	double terre = std::clamp(w * 1.4, 0.0, 1.0);
+	// la marge : terre tassée, un peu plus claire que le sol
+	for (int i = 0; i < 3; i++) {
+		c[i] = out[i] + (out[i] * 1.15 + 0.01 - out[i]) * terre;
+	}
+	bool sur_piste = distance_rectangle(s, t, z.s0, z.s1, z.demi_largeur) <= 0.0;
+	bool sur_aire = distance_rectangle(s, t, z.a0, z.a1, z.a_demi_largeur) <= 0.0;
+	auto mettre = [&](double r, double g, double b) { c[0] = r; c[1] = g; c[2] = b; };
+	auto bande = [](double x, double centre, double demi) { return std::fabs(x - centre) <= demi; };
+	if (sur_aire) {
+		// béton clair (pas de joints : plus fins que les coins du dessin, ils feraient des taches)
+		double k = 1.0 + 0.08 * grain;
+		mettre(0.33 * k, 0.325 * k, 0.31 * k);
+		// bord de l'aire : bande jaune de 1,5 m
+		if (std::fabs(t) > z.a_demi_largeur - 1.5 || s < z.a0 + 1.5) {
+			mettre(0.55, 0.36, 0.03);
+		}
+	}
+	if (sur_piste) {
+		double k = 1.0 + 0.15 * grain;
+		mettre(0.055 * k, 0.056 * k, 0.06 * k);
+		double hw = z.demi_largeur;
+		double long_piste = z.s1 - z.s0;
+		double sp = s - z.s0; // depuis le début de la piste
+		bool blanc = false;
+		// lignes de bord
+		if (bande(std::fabs(t), hw - 1.5, 0.75)) blanc = true;
+		// seuils (« touches de piano ») aux deux bouts
+		for (double debut : { 6.0, long_piste - 36.0 }) {
+			if (sp >= debut && sp <= debut + 30.0 && std::fabs(t) < hw - 3.0 && std::fabs(t) > 1.5) {
+				double q = std::fmod(std::fabs(t) - 1.5, 3.6);
+				if (q < 1.8) blanc = true;
+			}
+		}
+		// ligne du milieu : traits de 30 m tous les 50 m
+		if (sp > 50.0 && sp < long_piste - 50.0 && std::fabs(t) < 0.75 && std::fmod(sp - 50.0, 50.0) < 30.0) {
+			blanc = true;
+		}
+		// marques de visée (deux grands rectangles) à 300 m de chaque bout
+		for (double m0 : { 300.0, long_piste - 345.0 }) {
+			if (sp >= m0 && sp <= m0 + 45.0 && std::fabs(t) > 6.0 && std::fabs(t) < 15.0) blanc = true;
+		}
+		// marques de distance : une barre de chaque côté tous les 150 m
+		if (sp > 400.0 && sp < long_piste - 400.0 && std::fmod(sp, 150.0) < 22.0 && std::fabs(t) > 5.0
+				&& std::fabs(t) < 8.0) {
+			blanc = true;
+		}
+		if (blanc) {
+			mettre(0.62 * (1.0 + 0.05 * grain), 0.62, 0.6);
+		}
+	}
+	// la ligne jaune de roulage : du hangar jusqu'au début de la piste, sur la ligne du milieu
+	if ((sur_aire || sur_piste) && s < z.s0 + 50.0 && std::fabs(t) < 0.5) {
+		mettre(0.6, 0.4, 0.03);
+	}
+	for (int i = 0; i < 3; i++) {
+		out[i] = (float)c[i];
 	}
 }
 
@@ -445,6 +647,11 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	}
 	// Cône de petites faces dont l'angle moyen avec la direction moyenne vaut atan(pente) :
 	// longueur de la moyenne = (1 + cos b) / 2.
+	if (!pistes.empty()) {
+		double ss, tt, dd;
+		double w = poids_piste(d * rayon, ss, tt, dd);
+		etal *= (1.0 - w) * (1.0 - w); // la piste est lisse : pas de petites faces penchées
+	}
 	double cb = 1.0 / std::sqrt(1.0 + etal);
 	double longueur = std::clamp((1.0 + cb) * 0.5, 0.5, 1.0);
 	direction[0] = (float)(n.x * longueur);
@@ -1176,6 +1383,11 @@ void ArbreLumiere::configurer(double p_rayon, int64_t p_graine, int p_places) {
 	for (int n = 0; n < 40; n++) {
 		relief_max += amplitude(n) * ((n >= OCTAVE_CAILLOUX_MIN && n <= OCTAVE_CAILLOUX_MAX) ? 1.5 : 1.0);
 	}
+	pistes.clear();
+	tout_oublier();
+}
+
+void ArbreLumiere::tout_oublier() {
 	cache.clear();
 	interieurs_prec.clear();
 	affiches.clear();
@@ -1359,6 +1571,11 @@ void ArbreLumiere::_bind_methods() {
 			"occulteur", "soleil_angle"), &ArbreLumiere::carte_ciel, DEFVAL(PackedFloat64Array()), DEFVAL(0.004652));
 	ClassDB::bind_method(D_METHOD("part_visible", "point", "occulteur", "soleil", "soleil_angle"), &ArbreLumiere::part_visible);
 	ClassDB::bind_method(D_METHOD("hauteur_sol", "direction"), &ArbreLumiere::hauteur_sol);
+	ClassDB::bind_method(D_METHOD("definir_piste", "centre", "axe", "s0", "s1", "demi_largeur", "a0", "a1",
+								 "a_demi_largeur", "marge", "pente_max"),
+			&ArbreLumiere::definir_piste);
+	ClassDB::bind_method(D_METHOD("lieu_piste", "direction"), &ArbreLumiere::lieu_piste);
+	ClassDB::bind_method(D_METHOD("a_une_piste"), &ArbreLumiere::a_une_piste);
 	ClassDB::bind_static_method("ArbreLumiere", D_METHOD("rebond", "cos_penche", "longueur", "horizons", "haut_soleil", "albedo"),
 			&ArbreLumiere::rebond_test);
 	ClassDB::bind_method(D_METHOD("nb_morceaux"), &ArbreLumiere::nb_morceaux);
