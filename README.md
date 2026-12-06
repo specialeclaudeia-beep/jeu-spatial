@@ -336,7 +336,7 @@ ou couper la poussée, le désactive.
   l'écran : système, étoile la plus proche, heure de la maison quand on est ailleurs. Entrer dans une
   étoile : le vaisseau brûle. Aller à Alpha du Centaure : puissance ×100 000 (touche 8), gaz à fond, temps
   ×100 000 (touche 6) : environ 25 minutes réelles (si le PC suit le rythme).
-- Gravité de Newton calculée en permanence (planète de test : 600 km de rayon, 9,81 m/s² au sol).
+- Gravité de Newton calculée en permanence (planète à la vraie taille de la Terre : 6 371 km de rayon, 9,82 m/s² au sol ; Lune de 1 737 km à 384 400 km).
 - Gravité de plusieurs astres possible (somme des attractions) et petit couple dû au gradient de gravité :
   laissé seul en orbite, le vaisseau se balance lentement autour de la direction de la planète.
 - Vaisseau dessiné d'après le modèle 3D (`modeles/vaisseau/`, exporté de Blender) : les 17 propulseurs

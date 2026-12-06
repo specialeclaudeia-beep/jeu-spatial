@@ -77,7 +77,7 @@ Légende : **Décidé** = choisi par moi · **Hypothèse** = piste pas encore d�
 
 Dossier : `Documents\jeu spacial`. Fonctionne sur mon PC (testé le 15/11/2026).
 - Vaisseau de 10 t, 5 moteurs de 40 kN à leur vraie position, 12 propulseurs d'orientation de 1,5 kN.
-- Planète de test : 600 km de rayon, 9,81 m/s² au sol. Départ en orbite à 100 km.
+- Planète à la taille de la Terre depuis le 06/12/2026 : 6 371 km de rayon, 9,82 m/s² au sol, jour de 23 h 56 ; Lune de 1 737 km à 384 400 km. Départ en orbite à 250 km.
 - Cockpit provisoire, instruments (vitesse, altitude, orbite, g ressentis, moteurs), stabilisateur (T) qui n'agit que par les propulseurs, accélération du temps ×1 à ×1000.
 - 9 tests de physique (F1) : inertie, poussée centrée et décentrée, orbite stable, précision, moment cinétique, roulis, chute libre, calcul de l'orbite.
 - Pas encore : atmosphère, terrain détaillé, vrai modèle du vaisseau.

@@ -35,20 +35,25 @@ const CielJeu = preload("res://scripts/galaxie/ciel_jeu.gd")
 # =====================================================================
 # CONSTANTES
 # =====================================================================
-const RAYON_PLANETE := 600000.0          # m (planète de test, plus petite que la Terre)
-const GRAVITE_SURFACE := 9.81            # m/s² au sol
+## Vraie taille (06/12/2026, demande de Gwenaël) : la planète a la taille et la masse de la Terre (avant :
+## planète d'essai de 600 km). Rayon moyen 6 371 km ; G × masse = 398 600 km³/s² (gravité au sol 9,82 m/s²).
+const RAYON_PLANETE := 6371000.0         # m
+const GM_PLANETE := 3.986004418e14       # m³/s²
+const GRAVITE_SURFACE := GM_PLANETE / (RAYON_PLANETE * RAYON_PLANETE)   # m/s² au sol
 ## Atmosphère : à 100 km, il reste assez d'air pour faire retomber le vaisseau en une heure (comme sur
 ## Terre). L'orbite de départ est donc plus haut, à 250 km : l'air y freine si peu qu'elle tient des mois.
 const ALTITUDE_DEPART := 250000.0        # m
 ## Atelier, étape 2 : le départ « devant le hangar » (bouton Lancer de l'atelier). Endroit choisi sur la
 ## planète (repère de la planète, direction depuis son centre) : un des sols les moins en pente du côté
-## éclairé au départ (pente 1,5° sous le vaisseau, 2 100 m d'altitude, 30° de latitude nord), le matin :
-## le Soleil est à 38° au-dessus de l'horizon et monte. Le nez du vaisseau pointe à l'opposé du Soleil.
-## (test « Départ devant le hangar » dans scripts/tests_atelier.gd)
-const LIEU_HANGAR := Vector3(0.3635219, 0.5054473, 0.7825438)
-## La planète tourne sur elle-même en 2 h (comme le labo, Q40 : jour court pour les essais). Au sol, à
-## l'équateur, on file donc à 524 m/s dans l'espace : pour se poser, il faut suivre le sol.
-const DUREE_JOUR := 7200.0               # s
+## éclairé au départ. Planète de vraie taille (06/12/2026) : pente de 3° au plus (du mètre à 60 m),
+## 2 770 m d'altitude, 32° de latitude nord, le matin : le Soleil est à 36° au-dessus de l'horizon et monte.
+## Le nez du vaisseau pointe à l'opposé du Soleil. (test « Départ devant le hangar » dans scripts/tests_atelier.gd)
+const LIEU_HANGAR := Vector3(0.3297570, 0.5341664, 0.7784128)
+## La planète tourne sur elle-même comme la Terre : un tour en 23 h 56 min 4 s (jour sidéral). Avant, le
+## jour durait 2 h (planète d'essai) ; sur une planète de la vraie taille, un jour de 2 h ferait filer le sol
+## à 5,6 km/s à l'équateur et lui enlèverait la moitié de son poids. Au sol, à l'équateur, on file à
+## 465 m/s dans l'espace : pour se poser, il faut toujours suivre le sol.
+const DUREE_JOUR := 86164.0905           # s
 const PAS := 1.0 / 120.0                 # s (120 calculs de physique par seconde)
 const DISTANCE_RENDU_MAX := 200000.0     # au-delà, la planète est dessinée en réduction (même taille apparente)
 const ALTITUDE_CALOTTE := 60000.0        # en dessous, on dessine une calotte détaillée sous le vaisseau
@@ -330,7 +335,7 @@ func _ready() -> void:
 	# lancé depuis l'atelier ou l'accueil : devant le hangar ; lancé tout seul (ou --mesure) : en orbite
 	if Partie.depart() == Partie.DEPART_HANGAR and _mesure.is_empty():
 		depart = Partie.DEPART_HANGAR
-	vaisseau.gm = GRAVITE_SURFACE * RAYON_PLANETE * RAYON_PLANETE
+	vaisseau.gm = GM_PLANETE
 	vaisseau.rayon_planete = RAYON_PLANETE
 	vaisseau.omega_planete = TAU / DUREE_JOUR
 	vaisseau.atmosphere = Atmosphere.new(RAYON_PLANETE, vaisseau.omega_planete)

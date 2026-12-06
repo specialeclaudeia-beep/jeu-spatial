@@ -38,14 +38,16 @@ const DISTANCE_COMPAGNE := 5.0            # UA
 const FOND_CIEL := 2.0e-4                 # cd/m², comme le labo
 const PART_DISQUE_ADAPTATION := 0.03      # voir labo.gd
 const ALBEDO_PLANETE := 0.12              # part moyenne de lumière renvoyée par le sol
-## La petite lune du labo (Q42) : 150 km de rayon, à 6 000 km du centre (10 rayons de la planète),
-## roche de 3 000 kg/m³. Vue du sol, 6 fois plus grande que le Soleil : ses éclipses sont totales.
+## La Lune à sa vraie taille (06/12/2026, avant : la petite lune du labo, 150 km à 6 000 km) : 1 737,4 km
+## de rayon, à 384 400 km du centre de la planète (distance moyenne), masse de la vraie Lune (G × masse =
+## 4 902,8 km³/s², roche de 3 344 kg/m³). Vue du sol, à peine plus grande que le Soleil (0,52° contre
+## 0,53° : ses éclipses sont tout juste totales, comme les vraies). Un tour en 27,4 jours.
 ## Son orbite contient la direction du Soleil : une éclipse de Soleil et une de lune à chaque tour.
-const RAYON_LUNE := 150000.0
+const RAYON_LUNE := 1737400.0
 const GRAINE_LUNE := 23
 const PLACES_LUNE := 512
-const ORBITE_LUNE := 6.0e6
-const MASSE_VOLUMIQUE_LUNE := 3000.0
+const ORBITE_LUNE := 3.844e8
+const MASSE_VOLUMIQUE_LUNE := 3344.0
 const PHASE_LUNE := 1.2
 ## Distance la plus proche dessinée (profondeur logarithmique) : le cockpit est à 20 cm de l'œil.
 const PRES := 0.02
@@ -326,8 +328,8 @@ func position_lune(t: float) -> PackedFloat64Array:
 ## Position et orientation de la lune telles que l'œil les VOIT (retard de la lumière compris).
 func _placer_lune() -> void:
 	# Étape 6 (sol) : on compte le retard depuis le sol le plus proche, pas depuis le centre. Le centre
-	# est 150 km plus loin (0,5 ms de lumière, pendant lesquels la lune avance de 38 cm) : posé, le sol
-	# dessiné était décalé de jusqu'à 38 cm par rapport au sol où roulent les roues. De loin, ça ne se voit pas.
+	# est 1 737 km plus loin (5,8 ms de lumière, pendant lesquels la lune avance de 6 m) : posé, le sol
+	# dessiné serait décalé de 6 m par rapport au sol où roulent les roues. De loin, ça ne se voit pas.
 	retard_lune = maxf(orbite.retard(temps_astres, pos_oeil) - RAYON_LUNE / Etoiles.C, 0.0)
 	var t_vu := temps_astres - retard_lune
 	pos_lune = orbite.position(t_vu)
@@ -950,7 +952,7 @@ func infos() -> String:
 	var lune_txt := ""
 	if lune:
 		var d_lune := Vector3(pos_lune[0] - pos_oeil[0], pos_lune[1] - pos_oeil[1], pos_lune[2] - pos_oeil[2]).length()
-		lune_txt = "\n              jour %d %% (2 h)   lune à %d km (sa lumière met %.1f ms)" % [
+		lune_txt = "\n              jour %d %% (23 h 56)   lune à %d km (sa lumière met %.0f ms)" % [
 			roundi(angle_planete / TAU * 100.0), roundi(d_lune / 1000.0), retard_lune * 1000.0]
 	var air_txt := ""
 	if atmosphere and atmo.rayon > 0.0 and lux_ciel != Vector3.ZERO:

@@ -34,6 +34,11 @@ constexpr int COUPES = 8;              // 8 petits triangles par côté du morce
 constexpr int NB_COINS = 45;           // (8+1)(8+2)/2
 constexpr int NB_RAYONS = 64;          // 8 × 8
 constexpr int NIVEAU_MAX = 26;         // morceau de niveau 26 : côté ≈ 9 mm, rayons ≈ 1,2 mm sur la planète d'essai
+// Vraie taille (06/12/2026) : une planète plus grande que celle d'essai (600 km) descend plus loin dans
+// l'arbre pour garder des détails de la même taille en mètres (Terre : 2 niveaux de plus). L'adresse
+// d'un morceau de niveau 28 tient sur 62 bits : on ne va jamais au-delà (elle doit rester positive).
+constexpr int NIVEAU_PLAFOND = 28;
+constexpr double RAYON_ESSAI = 600000.0; // m : la planète d'essai, pour laquelle le relief a été réglé
 // Étape 7 : couleur de départ, couleur visée, direction, horizon de départ, horizon visé.
 constexpr int TEXELS_PAR_COIN_LUMIERE = 5;
 constexpr int NB_AZIMUTS = 4;          // horizon mesuré vers l'est, le nord, l'ouest et le sud du coin
@@ -202,6 +207,12 @@ private:
 	uint64_t graine = 1;
 	int places = 1024;
 	double relief_max = 0;
+	// Vraie taille (06/12/2026) : niveaux (et octaves) ajoutés à ceux de la planète d'essai, pour que les
+	// montagnes, les cailloux et le grain gardent leur taille en mètres sur une grande planète (0 si ≤ 600 km).
+	int decalage = 0;
+	int niveau_max = lumiere::NIVEAU_MAX;
+	int cail_min = lumiere::OCTAVE_CAILLOUX_MIN;
+	int cail_max = lumiere::OCTAVE_CAILLOUX_MAX;
 	double seuil_couper = 8.0;
 	double seuil_fusion = 6.0;
 	mutable PackedFloat32Array derniere_couverture;
