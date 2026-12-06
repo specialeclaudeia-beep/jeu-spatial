@@ -71,9 +71,9 @@ const TYPES := {
 		"champs": ["matiere", "position", "longueur_m", "largeur_m", "hauteur_m"],
 		"facultatifs": ["rotation_deg", "profil", "paroi_m", "articulation", "note"]},
 	"panneau": {"nom": "panneau", "pese": true,
-		"description": "Surface plane remplie entre 3 ou 4 coins (« sommets ») d'une armature, de l'épaisseur et de la matière choisies. 4 coins qui ne sont pas à plat : deux triangles plats.",
+		"description": "Surface remplie entre 3 ou 4 coins (« sommets ») d'une armature, de l'épaisseur et de la matière choisies. 4 coins qui ne sont pas à plat : deux triangles plats. Coque LISSE (fuselage) : « sommets » est une grille de points sur la surface courbe, « triangles » les relie (indices, 3 par triangle), « normales » sert au dessin.",
 		"champs": ["matiere", "sommets", "epaisseur_m"],
-		"facultatifs": ["articulation", "note"]},
+		"facultatifs": ["triangles", "normales", "articulation", "note"]},
 	"plaque": {"nom": "plaque", "pese": true,
 		"description": "Plaque pleine (panneau de coque, cloison), à plat dans son plan XZ local.",
 		"champs": ["matiere", "position", "longueur_m", "largeur_m", "epaisseur_m"],
@@ -171,7 +171,7 @@ static func masse_piece(p: Dictionary) -> Dictionary:
 			var local: Basis = mi[1]
 			return {"masse": float(mi[0]), "centre": vecteur(p["position"]), "inertie": de_basis(r * local * r.transposed())}
 		"panneau":
-			return masse_panneau(MATIERES[p["matiere"]]["densite"], p["sommets"], float(p["epaisseur_m"]))
+			return masse_panneau(MATIERES[p["matiere"]]["densite"], p["sommets"], float(p["epaisseur_m"]), p.get("triangles", []))
 		"bloc":
 			var m := float(p["masse_kg"])
 			var dim: Array = p["dimensions_m"]
@@ -224,7 +224,13 @@ static func _moins(a: Basis, b: Basis) -> Basis:
 ## Les triangles d'un panneau (indices des coins) : un triangle, ou un quadrilatère coupé en deux par sa
 ## plus courte diagonale (à plat, les deux façons donnent la même surface ; pas à plat, c'est le pli le plus
 ## court, celui d'une tôle pliée).
-static func triangles_panneau(s: Array) -> Array:
+## Coque lisse : « tris » (indices, 3 par triangle) donne les triangles de sa grille de points.
+static func triangles_panneau(s: Array, tris: Array = []) -> Array:
+	if not tris.is_empty():
+		var l := []
+		for k in range(0, tris.size() - 2, 3):
+			l.append([int(tris[k]), int(tris[k + 1]), int(tris[k + 2])])
+		return l
 	if s.size() == 3:
 		return [[0, 1, 2]]
 	if s.size() != 4:
@@ -238,7 +244,7 @@ static func triangles_panneau(s: Array) -> Array:
 ## de l'épaisseur). Pour chaque triangle de coins a, b, c (masse m) : ∫ r·rᵀ dm = m/12 · (a·aᵀ + b·bᵀ + c·cᵀ
 ## + s·sᵀ) avec s = a + b + c ; ramené au centre de gravité (Huygens), plus l'épaisseur (m·e²/12 le long de
 ## la normale) ; inertie = trace · 1 − ce tableau.
-static func masse_panneau(densite, sommets: Array, e: float) -> Dictionary:
+static func masse_panneau(densite, sommets: Array, e: float, tris: Array = []) -> Dictionary:
 	var dens := float(densite)
 	var pts := []
 	for q in sommets:
@@ -247,7 +253,8 @@ static func masse_panneau(densite, sommets: Array, e: float) -> Dictionary:
 	var premier := Vector3.ZERO
 	var c := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # ∫ x², y², z², xy, xz, yz
 	var normale := Vector3.ZERO
-	for t in triangles_panneau(pts):
+	var courbe := not tris.is_empty()
+	for t in triangles_panneau(pts, tris):
 		var a: Vector3 = pts[t[0]]
 		var b: Vector3 = pts[t[1]]
 		var d: Vector3 = pts[t[2]]
@@ -256,6 +263,16 @@ static func masse_panneau(densite, sommets: Array, e: float) -> Dictionary:
 		if mi <= 0.0:
 			continue
 		normale += n if n.dot(normale) >= 0.0 else -n
+		if courbe:
+			# coque courbe : l'épaisseur de chaque petit triangle le long de SA normale
+			var nt := n.normalized()
+			var kt := mi * e * e / 12.0
+			c[0] += kt * nt.x * nt.x
+			c[1] += kt * nt.y * nt.y
+			c[2] += kt * nt.z * nt.z
+			c[3] += kt * nt.x * nt.y
+			c[4] += kt * nt.x * nt.z
+			c[5] += kt * nt.y * nt.z
 		var s := a + b + d
 		m += mi
 		premier += s * (mi / 3.0)
@@ -277,7 +294,7 @@ static func masse_panneau(densite, sommets: Array, e: float) -> Dictionary:
 	c[4] -= m * g.x * g.z
 	c[5] -= m * g.y * g.z
 	var nn := normale.normalized()
-	var ke := m * e * e / 12.0
+	var ke := 0.0 if courbe else m * e * e / 12.0
 	c[0] += ke * nn.x * nn.x
 	c[1] += ke * nn.y * nn.y
 	c[2] += ke * nn.z * nn.z
@@ -289,12 +306,12 @@ static func masse_panneau(densite, sommets: Array, e: float) -> Dictionary:
 
 
 ## Surface (m²) d'un panneau.
-static func surface_panneau(sommets: Array) -> float:
+static func surface_panneau(sommets: Array, tris: Array = []) -> float:
 	var pts := []
 	for q in sommets:
 		pts.append(vecteur(q))
 	var a := 0.0
-	for t in triangles_panneau(pts):
+	for t in triangles_panneau(pts, tris):
 		a += 0.5 * ((pts[t[1]] as Vector3) - (pts[t[0]] as Vector3)).cross((pts[t[2]] as Vector3) - (pts[t[0]] as Vector3)).length()
 	return a
 

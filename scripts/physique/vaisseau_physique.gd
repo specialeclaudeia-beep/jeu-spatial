@@ -614,10 +614,14 @@ func passer_vol_vertical(oui: bool) -> void:
 
 
 ## Direction de la poussée commandée par les gaz (repère du vaisseau) : vers l'avant, puis vers le
-## haut à mesure que la tuyère tourne.
+## haut à mesure que la tuyère tourne. Vaisseau construit sans tuyère orientable (06/12/2026) : en vol
+## vertical, les gaz demandent la poussée vers le haut ; ce sont alors les moteurs posés vers le bas qui
+## la donnent (la répartition choisit lesquels, comme toujours : rien n'est ajouté).
 func direction_poussee() -> Vector3:
 	if _tuyere.is_empty():
-		return Vector3(0.0, 0.0, -1.0)
+		if vertical <= 0.0:
+			return Vector3(0.0, 0.0, -1.0)
+		return Vector3(0.0, vertical, -(1.0 - vertical)).normalized()
 	return Basis(_tuyere["axe"], deg_to_rad(angle_tuyere())) * Vector3(0.0, 0.0, -1.0)
 
 

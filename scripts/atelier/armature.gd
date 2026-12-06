@@ -29,6 +29,14 @@ extends RefCounted
 ## Pièces mobiles : l'armature suit la pièce sur laquelle elle est posée (posée sur une aile, elle se replie
 ## avec l'aile). Si elle est posée à la fois sur deux pièces qui bougent l'une par rapport à l'autre, elle
 ## reste avec le fuselage, et le contrôle avant le vol prévient (elle empêcherait l'aile de bouger).
+## FUSELAGE (06/12/2026, « construire son vaisseau de A à Z » : d'abord le châssis en poutres, puis le fuselage
+## posé dessus) : un panneau de forme « lisse » n'est plus plat. C'est un morceau de coque COURBE qui passe par
+## ses coins (les connecteurs) et se raccorde sans fente à ses voisins lisses : chaque bord est la même courbe
+## vue des deux panneaux (cubique tirée des « normales » des deux connecteurs, méthode des triangles PN de
+## Vlachos, 2001 ; un quadrilatère est une surface de Coons tendue entre ses 4 bords). La normale d'un
+## connecteur est la moyenne de celles des panneaux lisses qui s'y touchent, tournées vers l'extérieur. Sa
+## masse est celle de la vraie surface courbe (grille de 16 ou 32 petits triangles) ; son milieu peut toucher
+## le sol ; l'air voit la forme du fuselage (scripts/physique/air_coque.gd).
 ## Le dessin est PROVISOIRE (formes simples), la physique non. L'air ne voit que les panneaux « portants »
 ## (surfaces d'aile) ; la traînée d'une coque construite viendra avec l'analyse de l'air.
 
@@ -53,7 +61,8 @@ const MATIERES_PANNEAU := ["aluminium_lithium", "aluminium", "titane", "acier", 
 	"verre_aluminosilicate", "ceramique"]
 ## Noms affichés des choix des réglages (les matières ont leur nom dans le catalogue).
 const NOMS_CHOIX := {"tube_carre": "tube carré", "tube_rond": "tube rond", "plein_carre": "barre pleine carrée",
-	"non": "non (coque, paroi, vitre)", "oui": "oui (surface d'aile)"}
+	"non": "non (coque, paroi, vitre)", "oui": "oui (surface d'aile)",
+	"plate": "plate (panneau)", "lisse": "lisse (fuselage courbe)"}
 
 ## Réglages (même forme que les pièces toutes faites).
 const MODELES := {
@@ -69,7 +78,8 @@ const MODELES := {
 		"reglages": [
 			{"cle": "matiere", "nom": "Matière", "choix": MATIERES_PANNEAU, "defaut": "aluminium_lithium"},
 			{"cle": "epaisseur_m", "nom": "Épaisseur", "unite": "m", "min": 0.0005, "max": 0.2, "pas": 0.0005, "defaut": 0.002, "decimales": 4},
-			{"cle": "portant", "nom": "Porte dans l'air", "choix": ["non", "oui"], "defaut": "non"}]},
+			{"cle": "portant", "nom": "Porte dans l'air", "choix": ["non", "oui"], "defaut": "non"},
+			{"cle": "forme", "nom": "Forme", "choix": ["plate", "lisse"], "defaut": "plate"}]},
 	"connecteur": {"nom": "Connecteur",
 		"description": "Connecteur de l'armature : il se fabrique tout seul au bout des poutres. Sa forme suit les poutres qui s'y croisent (embout, angle, T, X, coin, étoile) ; c'est une boule creuse de 1,4 fois la plus grosse poutre, dans sa matière.",
 		"reglages": []},
@@ -86,7 +96,16 @@ const PROPOSITIONS := [
 	["Armature : remplir une zone", "Vitre (verre feuilleté, 12 mm)", "panneau", {"matiere": "verre_aluminosilicate", "epaisseur_m": 0.012}],
 	["Armature : remplir une zone", "Bouclier thermique (céramique, 5 cm)", "panneau", {"matiere": "ceramique", "epaisseur_m": 0.05}],
 	["Armature : remplir une zone", "Surface d'aile en carbone (porte dans l'air)", "panneau", {"matiere": "composite_carbone", "epaisseur_m": 0.004, "portant": "oui"}],
+	# 06/12/2026 : le FUSELAGE posé sur le châssis (coque lisse, courbe, qui passe par les connecteurs)
+	["Fuselage : habiller le châssis", "Coque lisse d'aluminium-lithium (2 mm)", "panneau", {"forme": "lisse"}],
+	["Fuselage : habiller le châssis", "Coque lisse de titane (1,5 mm)", "panneau", {"forme": "lisse", "matiere": "titane", "epaisseur_m": 0.0015}],
+	["Fuselage : habiller le châssis", "Coque lisse de carbone (3 mm)", "panneau", {"forme": "lisse", "matiere": "composite_carbone", "epaisseur_m": 0.003}],
+	["Fuselage : habiller le châssis", "Coque lisse d'acier (1,5 mm)", "panneau", {"forme": "lisse", "matiere": "acier", "epaisseur_m": 0.0015}],
+	["Fuselage : habiller le châssis", "Verrière lisse (verre, 12 mm)", "panneau", {"forme": "lisse", "matiere": "verre_aluminosilicate", "epaisseur_m": 0.012}],
 ]
+
+## Coque lisse : nombre de morceaux le long de chaque bord (4 × 4 = 16 petits triangles pour 3 coins, 32 pour 4).
+const PAS_LISSE := 4
 
 
 static func est_modele(modele: String) -> bool:
@@ -430,6 +449,8 @@ static func refaire(donnees: Dictionary) -> void:
 		var art := String(arts[0]) if arts.size() == 1 else ""
 		for c in m["connecteurs"]:
 			art_de[c] = art
+	# 3 bis. fuselage : la normale (vers l'extérieur) de chaque connecteur des panneaux lisses
+	var lisses := normales_lisses(gr)
 	# 4. place, orientation et pièces de chaque élément
 	for e in liste:
 		if not est(e):
@@ -448,7 +469,7 @@ static func refaire(donnees: Dictionary) -> void:
 				var n2: Array = e["noeuds"]
 				art = String(art_de.get(String(n2[0]), ""))
 				var pts := n2.map(func(i): return position(gr["connecteurs"][String(i)]))
-				_refaire_panneau(e, pts)
+				_refaire_panneau(e, pts, lisses.get(id, []))
 		if art != "":
 			e["articulation"] = art
 		else:
@@ -516,10 +537,12 @@ static func _refaire_poutre(e: Dictionary, a: Dictionary, b: Dictionary, ta: Dic
 	e["pieces"] = [morceau]
 
 
-static func _refaire_panneau(e: Dictionary, pts: Array) -> void:
+static func _refaire_panneau(e: Dictionary, pts: Array, normales_coins := []) -> void:
 	var r := reglages_complets(PANNEAU, e.get("reglages", {}))
 	e["reglages"] = r
 	var n := normale(pts)
+	if normales_coins.size() == pts.size() and n.dot(normales_coins[0] + normales_coins[pts.size() - 1]) < 0.0:
+		n = -n   # le panneau lisse regarde dehors
 	var y := n.normalized() if n.length() > 1e-9 else Vector3.UP
 	var x := ((pts[1] as Vector3) - (pts[0] as Vector3))
 	x = (x - y * x.dot(y))
@@ -539,9 +562,19 @@ static func _refaire_panneau(e: Dictionary, pts: Array) -> void:
 	_ecrire_xf(e, Transform3D(base, o))
 	var t := float(r["epaisseur_m"])
 	var surface := Catalogue.surface_panneau(locaux)
-	e["surface_m2"] = snappedf(surface, 0.0001)
 	var morceaux_p := [{"id": "panneau", "type": "panneau", "matiere": String(r["matiere"]),
 		"sommets": locaux.map(func(q): return _arr(q)), "epaisseur_m": t}]
+	if String(r["forme"]) == "lisse" and normales_coins.size() == pts.size():
+		var c3 := surface_lisse(pts, normales_coins)
+		var bt := base.transposed()
+		var o3 := o
+		morceaux_p[0]["sommets"] = (c3["points"] as Array).map(func(q): return _arr(bt * ((q as Vector3) - o3)))
+		morceaux_p[0]["triangles"] = c3["triangles"]
+		morceaux_p[0]["normales"] = (c3["normales"] as Array).map(func(q): return _arr(bt * (q as Vector3)))
+		surface = Catalogue.surface_panneau(morceaux_p[0]["sommets"], c3["triangles"])
+		# le milieu de la coque bombée peut toucher le sol (les coins sont les connecteurs, qui touchent déjà)
+		morceaux_p.append({"id": "appui_coque", "type": "contact_coque", "point": _arr(bt * ((c3["milieu"] as Vector3) - o3))})
+	e["surface_m2"] = snappedf(surface, 0.0001)
 	if String(r["portant"]) == "oui" and surface > 1e-4:
 		# surface d'aile : plaque mince qui porte, comme une aile toute faite (point au quart de la corde)
 		var bt: Basis = Catalogue.rotation(e["rotation_deg"])
@@ -577,6 +610,249 @@ static func _ecrire_xf(e: Dictionary, xf: Transform3D) -> void:
 			rot[i] = 0.0
 	e["rotation_deg"] = rot
 	e.erase("miroir_x")
+
+
+# =====================================================================
+# LE FUSELAGE : panneaux lisses, courbes
+# =====================================================================
+## Les panneaux lisses du graphe, tournés vers l'extérieur, et la normale de chacun de leurs coins :
+## {panneau: [normales des coins, dans l'ordre de ses coins]}. Deux panneaux lisses qui partagent un bord
+## le parcourent en sens inverse quand ils regardent du même côté : on les met d'accord de proche en
+## proche ; puis chaque groupe regarde à l'opposé de son centre (un fuselage fermé : dehors).
+static func normales_lisses(g: Dictionary) -> Dictionary:
+	var pans := {}   # id → {noeuds, pts, n (Newell), signe}
+	for id in g["panneaux"]:
+		var e: Dictionary = g["panneaux"][id]
+		if String(reglages_complets(PANNEAU, e.get("reglages", {}))["forme"]) != "lisse":
+			continue
+		var nn: Array = e.get("noeuds", [])
+		if not (nn.size() in [3, 4]) or nn.any(func(i): return not g["connecteurs"].has(String(i))):
+			continue
+		var pts := nn.map(func(i): return position(g["connecteurs"][String(i)]))
+		var nv := normale(pts)
+		if nv.length() < 1e-9:
+			continue
+		pans[id] = {"noeuds": nn.map(func(i): return String(i)), "pts": pts, "n": nv, "signe": 0}
+	if pans.is_empty():
+		return {}
+	# bords : clé → [[panneau, sens (vrai : de a vers b, a < b)]]
+	var bords := {}
+	for id in pans:
+		var nn: Array = pans[id]["noeuds"]
+		for k in nn.size():
+			var a := String(nn[k])
+			var b := String(nn[(k + 1) % nn.size()])
+			var kb := cle([a, b])
+			if not bords.has(kb):
+				bords[kb] = []
+			(bords[kb] as Array).append([id, a < b])
+	var ids: Array = pans.keys()
+	ids.sort()
+	for depart in ids:
+		if int(pans[depart]["signe"]) != 0:
+			continue
+		var groupe := [depart]
+		pans[depart]["signe"] = 1
+		var pile := [depart]
+		while not pile.is_empty():
+			var id = pile.pop_back()
+			var nn: Array = pans[id]["noeuds"]
+			for k in nn.size():
+				var a := String(nn[k])
+				var b := String(nn[(k + 1) % nn.size()])
+				var sens_ici: bool = (a < b) == (int(pans[id]["signe"]) > 0)
+				if (bords[cle([a, b])] as Array).size() != 2:
+					continue   # bord partagé par 3 panneaux ou plus (une cloison) : on ne passe pas par là
+				for x in bords[cle([a, b])]:
+					var autre = x[0]
+					if autre == id or int(pans[autre]["signe"]) != 0:
+						continue
+					# d'accord : l'autre parcourt ce bord dans l'autre sens
+					pans[autre]["signe"] = 1 if bool(x[1]) != sens_ici else -1
+					groupe.append(autre)
+					pile.append(autre)
+		# le groupe regarde à l'opposé de son centre ; à plat (une seule feuille), à l'opposé du centre du châssis
+		var centre := Vector3.ZERO
+		var aire := 0.0
+		for id in groupe:
+			var a2: float = (pans[id]["n"] as Vector3).length()
+			centre += _milieu(pans[id]["pts"]) * a2
+			aire += a2
+		centre /= maxf(aire, 1e-12)
+		var vote := 0.0
+		for id in groupe:
+			vote += (pans[id]["n"] as Vector3).dot(_milieu(pans[id]["pts"]) - centre) * float(pans[id]["signe"])
+		if absf(vote) < 1e-6 * aire:
+			var c_tout := Vector3.ZERO
+			for c in g["connecteurs"]:
+				c_tout += position(g["connecteurs"][c])
+			c_tout /= float(maxi(g["connecteurs"].size(), 1))
+			vote = 0.0
+			for id in groupe:
+				vote += (pans[id]["n"] as Vector3).dot(_milieu(pans[id]["pts"]) - c_tout) * float(pans[id]["signe"])
+			if absf(vote) < 1e-9:
+				vote = (pans[groupe[0]]["n"] as Vector3).y * float(pans[groupe[0]]["signe"])   # vers le haut
+		if vote < 0.0:
+			for id in groupe:
+				pans[id]["signe"] = -int(pans[id]["signe"])
+	# une CLOISON (tous ses bords partagés avec 2 autres panneaux ou plus : à l'intérieur de la coque) reste
+	# plate et ne tire pas la coque vers elle
+	var cloisons := {}
+	for id in pans:
+		var nn: Array = pans[id]["noeuds"]
+		var interieure := true
+		for k in nn.size():
+			if (bords[cle([String(nn[k]), String(nn[(k + 1) % nn.size()])])] as Array).size() < 3:
+				interieure = false
+		if interieure:
+			cloisons[id] = true
+	# normale de chaque connecteur : somme des normales (pesées par la surface) de ses panneaux lisses
+	var par_noeud := {}
+	for id in pans:
+		if cloisons.has(id):
+			continue
+		var nv: Vector3 = (pans[id]["n"] as Vector3) * float(pans[id]["signe"])
+		for c in pans[id]["noeuds"]:
+			par_noeud[c] = (par_noeud.get(c, Vector3.ZERO) as Vector3) + nv
+	var sortie := {}
+	for id in pans:
+		var nf: Vector3 = ((pans[id]["n"] as Vector3) * float(pans[id]["signe"])).normalized()
+		var l := []
+		for c in pans[id]["noeuds"]:
+			var nc: Vector3 = par_noeud.get(c, Vector3.ZERO) if not cloisons.has(id) else nf
+			nc = nc.normalized() if nc.length() > 1e-12 else nf
+			if nc.dot(nf) < 0.3:
+				nc = (nc + nf).normalized()   # coin très aigu : on bombe moins (pas de pli à l'envers)
+			l.append(nc)
+		sortie[id] = l
+	return sortie
+
+
+static func _milieu(pts: Array) -> Vector3:
+	var c := Vector3.ZERO
+	for p in pts:
+		c += p
+	return c / float(maxi(pts.size(), 1))
+
+
+## Point de contrôle d'un bord (cubique de Bézier) : à un tiers de a vers b, ramené dans le plan tangent de a.
+static func _ctrl(a: Vector3, b: Vector3, na: Vector3) -> Vector3:
+	return (2.0 * a + b - (b - a).dot(na) * na) / 3.0
+
+
+## Le bord courbe de a à b (normales na, nb) au paramètre u (0 : a, 1 : b).
+static func _bord(a: Vector3, b: Vector3, na: Vector3, nb: Vector3, u: float) -> Vector3:
+	var c1 := _ctrl(a, b, na)
+	var c2 := _ctrl(b, a, nb)
+	var w := 1.0 - u
+	return a * w * w * w + c1 * 3.0 * w * w * u + c2 * 3.0 * w * u * u + b * u * u * u
+
+
+## Surface courbe d'un panneau lisse : coins pts (3 ou 4, dans l'ordre du tour), normales des coins (vers
+## l'extérieur). {"points", "triangles" (indices, 3 par triangle), "normales" (des points, vers
+## l'extérieur), "milieu"}.
+static func surface_lisse(pts: Array, ns: Array) -> Dictionary:
+	var n := PAS_LISSE
+	var points := []
+	var tris := []
+	var milieu := Vector3.ZERO
+	var dehors := normale(pts)
+	if dehors.dot((ns[0] as Vector3) + (ns[1] as Vector3) + (ns[2] as Vector3)) < 0.0:
+		dehors = -dehors
+	if pts.size() == 3:
+		# triangle PN : cubique de Bézier triangulaire (10 points de contrôle)
+		var p0: Vector3 = pts[0]
+		var p1: Vector3 = pts[1]
+		var p2: Vector3 = pts[2]
+		var n0: Vector3 = ns[0]
+		var n1: Vector3 = ns[1]
+		var n2: Vector3 = ns[2]
+		var b210 := _ctrl(p0, p1, n0)
+		var b120 := _ctrl(p1, p0, n1)
+		var b021 := _ctrl(p1, p2, n1)
+		var b012 := _ctrl(p2, p1, n2)
+		var b102 := _ctrl(p2, p0, n2)
+		var b201 := _ctrl(p0, p2, n0)
+		var e := (b210 + b120 + b021 + b012 + b102 + b201) / 6.0
+		var v := (p0 + p1 + p2) / 3.0
+		var b111 := e + (e - v) * 0.5
+		var index := {}
+		for i in n + 1:
+			for j in n + 1 - i:
+				var u := float(i) / n   # vers p0
+				var vv := float(j) / n  # vers p1
+				var w := 1.0 - u - vv   # vers p2
+				var q := p0 * u * u * u + p1 * vv * vv * vv + p2 * w * w * w \
+					+ b210 * 3.0 * u * u * vv + b120 * 3.0 * u * vv * vv + b201 * 3.0 * u * u * w \
+					+ b021 * 3.0 * vv * vv * w + b102 * 3.0 * u * w * w + b012 * 3.0 * vv * w * w \
+					+ b111 * 6.0 * u * vv * w
+				index[Vector2i(i, j)] = points.size()
+				points.append(q)
+		for i in n:
+			for j in n - i:
+				tris.append_array([index[Vector2i(i, j)], index[Vector2i(i + 1, j)], index[Vector2i(i, j + 1)]])
+				if i + j + 1 < n:
+					tris.append_array([index[Vector2i(i + 1, j)], index[Vector2i(i + 1, j + 1)], index[Vector2i(i, j + 1)]])
+		var t := 1.0 / 3.0
+		milieu = p0 * t * t * t + p1 * t * t * t + p2 * t * t * t + (b210 + b120 + b201 + b021 + b102 + b012) * 3.0 * t * t * t + b111 * 6.0 * t * t * t
+	else:
+		# quadrilatère : surface de Coons tendue entre ses 4 bords courbes
+		var p0: Vector3 = pts[0]
+		var p1: Vector3 = pts[1]
+		var p2: Vector3 = pts[2]
+		var p3: Vector3 = pts[3]
+		var n0: Vector3 = ns[0]
+		var n1: Vector3 = ns[1]
+		var n2: Vector3 = ns[2]
+		var n3: Vector3 = ns[3]
+		for jv in n + 1:
+			for iu in n + 1:
+				var u := float(iu) / n
+				var vv := float(jv) / n
+				var q := _bord(p0, p1, n0, n1, u) * (1.0 - vv) + _bord(p3, p2, n3, n2, u) * vv \
+					+ _bord(p0, p3, n0, n3, vv) * (1.0 - u) + _bord(p1, p2, n1, n2, vv) * u \
+					- (p0 * (1.0 - u) * (1.0 - vv) + p1 * u * (1.0 - vv) + p2 * u * vv + p3 * (1.0 - u) * vv)
+				points.append(q)
+		for jv in n:
+			for iu in n:
+				var a := jv * (n + 1) + iu
+				tris.append_array([a, a + 1, a + n + 2, a, a + n + 2, a + n + 1])
+		milieu = points[(n / 2) * (n + 1) + n / 2] if n % 2 == 0 else _milieu(points)
+	# normales des points (dessin lisse) : somme des triangles qui s'y touchent, tournées dehors
+	var nrm := []
+	nrm.resize(points.size())
+	nrm.fill(Vector3.ZERO)
+	for k in range(0, tris.size(), 3):
+		var a: Vector3 = points[tris[k]]
+		var b: Vector3 = points[tris[k + 1]]
+		var c: Vector3 = points[tris[k + 2]]
+		var nt := (b - a).cross(c - a)
+		if nt.dot(dehors) < 0.0:
+			nt = -nt
+		for j in 3:
+			nrm[tris[k + j]] = (nrm[tris[k + j]] as Vector3) + nt
+	# aux coins, la normale du connecteur (les voisins ont la même : pas de pli dans la lumière)
+	var coins := [0, n, (n + 1) * (n + 1) - 1, n * (n + 1)]
+	if pts.size() == 3:
+		# indices des coins du triangle : (i = n → p0), (j = n → p1), (i = j = 0 → p2)
+		var k2 := 0
+		var trouve := {}
+		for i in n + 1:
+			for j in n + 1 - i:
+				if i == n:
+					trouve[0] = k2
+				elif j == n:
+					trouve[1] = k2
+				elif i == 0 and j == 0:
+					trouve[2] = k2
+				k2 += 1
+		coins = [trouve[0], trouve[1], trouve[2]]
+	for k in coins.size():
+		nrm[coins[k]] = ns[k]
+	for k in nrm.size():
+		var x: Vector3 = nrm[k]
+		nrm[k] = x.normalized() if x.length() > 1e-12 else dehors.normalized()
+	return {"points": points, "triangles": tris, "normales": nrm, "milieu": milieu}
 
 
 # =====================================================================
@@ -622,8 +898,8 @@ static func texte_reglages(modele: String, reglages := {}) -> String:
 	var r := reglages_complets(modele, reglages)
 	var mu := masse_unite(modele, r)
 	if modele == PANNEAU:
-		return "%s de %s, %s %s%s" % [nom_matiere(String(r["matiere"])), _taille_txt(float(r["epaisseur_m"])), _nombre(float(mu[0]), 1),
-			mu[1], ", porte dans l'air" if String(r["portant"]) == "oui" else ""]
+		return "%s%s de %s, %s %s%s" % ["coque lisse : " if String(r["forme"]) == "lisse" else "", nom_matiere(String(r["matiere"])),
+			_taille_txt(float(r["epaisseur_m"])), _nombre(float(mu[0]), 1), mu[1], ", porte dans l'air" if String(r["portant"]) == "oui" else ""]
 	return "%s de %s en %s%s, %s %s" % [String(NOMS_CHOIX[String(r["profil"])]), _taille_txt(float(r["section_m"])),
 		nom_matiere(String(r["matiere"])), " (paroi %s)" % _taille_txt(float(r["paroi_m"])) if String(r["profil"]) != "plein_carre" else "",
 		_nombre(float(mu[0]), 1), mu[1]]
@@ -678,6 +954,9 @@ static func dessin(e: Dictionary) -> Array:
 			f["sommets"] = sommets
 			f["epaisseur"] = t
 			f["vitre"] = mat == "verre_aluminosilicate"
+			if q.has("triangles"):
+				f["triangles"] = q["triangles"]
+				f["normales"] = (q.get("normales", []) as Array).map(func(x): return Catalogue.vecteur(x))
 			return [f]
 	return []
 

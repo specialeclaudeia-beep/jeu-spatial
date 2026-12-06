@@ -28,6 +28,7 @@ extends RefCounted
 ## (scripts/atelier/plan.gd) : plaques « surface_air » (bandes d'aile, dérives) et réglages « air » du
 ## fuselage, du nez et du train. Ce fichier ne garde que les lois de l'air.
 const Plan = preload("res://scripts/atelier/plan.gd")
+const AirCoque = preload("res://scripts/physique/air_coque.gd")
 var centre_gravite := Vector3.ZERO
 var longueur := 10.0            # m, longueur du vaisseau (pour le régime moléculaire)
 ## Plaques : {point, normale (pose de référence), surface (m²), allongement, corde (m, 0 = inconnue),
@@ -52,6 +53,8 @@ const FROTTEMENT_PLAQUE := 0.004                    # par face (couche limite tu
 var point_train := Vector3.ZERO
 var train_surface := 0.0                            # m², roues et jambes face au vent (Cx ≈ 1)
 var _n_groupes := 0
+## Ce que l'air voit de la coque construite (scripts/physique/air_coque.gd ; vide : le chasseur tel quel).
+var surfaces_construites := {}
 
 
 func _init(plan_vaisseau = null) -> void:
@@ -75,6 +78,28 @@ func configurer(plan, cg: Vector3) -> void:
 	var tr: Dictionary = air.get("train", {})
 	point_train = Plan.Catalogue.vecteur(tr.get("point", [0.0, 0.0, 0.0]))
 	train_surface = float(tr.get("surface_m2", 0.0))
+	# 06/12/2026 : un vaisseau construit dans l'atelier : l'air voit la coque posée sur son châssis (et, sans
+	# le fuselage du chasseur, tout ce qui est posé) : mesuré sur sa vraie forme (scripts/physique/air_coque.gd)
+	var construit: Dictionary = AirCoque.calculer(plan)
+	if not construit.is_empty():
+		if bool(construit["remplace"]):
+			face = float(construit["face"])
+			cote = float(construit["cote"])
+			dessus = float(construit["dessus"])
+			centre_fuselage = construit["centre"]
+			nez = construit["nez"]
+			section_max = float(construit["section_max"])
+			point_train = construit["train_point"]
+			train_surface = float(construit["train_surface"])
+			longueur = maxf(float(construit["longueur"]), 1.0)
+		else:
+			var poids_avant := cote
+			face += float(construit["face"])
+			cote += float(construit["cote"])
+			dessus += float(construit["dessus"])
+			centre_fuselage = (centre_fuselage * poids_avant + (construit["centre"] as Vector3) * float(construit["cote"])) \
+				/ maxf(cote, 1e-9)
+	surfaces_construites = construit
 	plaques = []
 	_arts = []
 	_articulations = plan.articulations
