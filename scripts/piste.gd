@@ -7,18 +7,19 @@ extends RefCounted
 ## 2 km et une aire en béton devant le hangar. Le relief, le dessin, les ombres et la physique des roues lisent
 ## tous le même sol : la piste n'est pas un décor posé dessus, c'est le vrai terrain qui a été terrassé.
 ##
-## Endroit : cherché parmi 4 000 essais autour de l'ancien départ (17 × 17 km, tous les caps) pour avoir le
-## moins de terre à déplacer : au plus ~10 m de remblai ou de déblai, pente de la piste 0,4 %. Le Soleil
-## est à 38° au-dessus de l'horizon au départ, dans le dos du pilote.
+## Endroit : planète de vraie taille (Terre, 06/12/2026), cherché parmi 8 000 essais (côté jour, le matin,
+## Soleil dans le dos à ± 40°, talus de côté doux) pour avoir peu de terre à déplacer : environ 12 m de
+## remblai ou de déblai au plus, pente de la piste 0,5 %, 1 030 m d'altitude, 17° de latitude nord. Le
+## Soleil est à 47° au-dessus de l'horizon au départ, dans le dos du pilote.
 ##
 ## Repère : s = distance le long de la piste (m) depuis le point de départ du vaisseau, t = sur le côté.
 ##   s de −100 à +20 : l'aire en béton (le hangar est juste derrière, s < −100) ;
 ##   s de +20 à +2 020 : la piste, 50 m de large, lignes blanches comme sur un aérodrome.
 
 ## Direction (depuis le centre de la planète, repère de la planète) du point de départ (s = 0).
-const CENTRE := Vector3(0.359668344, 0.511461258, 0.780413985)
+const CENTRE := Vector3(0.535065293, 0.299496979, 0.789941013)
 ## Direction de la piste (le nez du vaisseau au départ), dans le plan du sol.
-const AXE := Vector3(-0.7433937, -0.3484088, 0.5709441)
+const AXE := Vector3(-0.8224798, 0.3982415, 0.4061168)
 const PISTE_DEBUT := 20.0          # m
 const PISTE_FIN := 2020.0          # m
 const PISTE_DEMI_LARGEUR := 25.0   # m

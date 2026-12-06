@@ -122,7 +122,17 @@ using namespace lumiere;
 // ---------------------------------------------------------------------------------------------
 
 double ArbreLumiere::longueur_onde(int n) const { return 400000.0 * (rayon / 600000.0) / std::ldexp(1.0, n); }
-double ArbreLumiere::amplitude(int n) const { return 4000.0 * (rayon / 600000.0) * std::pow(2.0, -0.8 * n); }
+// Amplitude d'un détail du relief. Planète d'essai (600 km) et plus petites : tout grandit avec le rayon
+// (comme avant). Plus grande (vraie taille, 06/12/2026) : le relief garde sa vraie hauteur en mètres —
+// 4 km pour 400 km de long, puis comme avant vers le petit (même pente : longueur^0,8) ; les détails plus
+// longs que 400 km (continents, grands bassins) sont plus bas, comme sur Terre (≈ 400 m pour 4 000 km).
+double ArbreLumiere::amplitude(int n) const {
+	if (rayon <= RAYON_ESSAI) {
+		return 4000.0 * (rayon / RAYON_ESSAI) * std::pow(2.0, -0.8 * n);
+	}
+	double k = longueur_onde(n) / 400000.0;
+	return k > 1.0 ? 4000.0 / k : 4000.0 * std::pow(k, 0.8);
+}
 
 // Hauteur (m) au-dessus du rayon de la planète. « octaves » = nombre de détails superposés,
 // du plus grand (400 km) au plus fin. Plus un coin apparaît tard dans l'arbre, plus il en a :
@@ -238,7 +248,7 @@ void ArbreLumiere::definir_piste(const PackedFloat64Array &p_centre, const Packe
 		z.s_milieu = sm;
 		// Une vraie piste est presque plate : on garde la pente du terrain, mais au plus p_pente_max.
 		double pente = 0;
-		for (int n = 0; n < 28; n++) {
+		for (int n = 0; n < std::min(28 + decalage, 40); n++) {
 			pente += z.v1[n];
 		}
 		pente = std::fabs(pente);
@@ -265,9 +275,9 @@ double ArbreLumiere::octave_brut(const Vec3d &p, int n) const {
 	double l = 1.0 / longueur_onde(n);
 	double x = p.x * l + n * 17.31, y = p.y * l - n * 9.77, z = p.z * l + n * 5.13;
 	double v = bruit(x, y, z, graine + (uint64_t)n * 101);
-	if (n >= 2 && n < 8) {
+	if (n >= 2 + decalage && n < 8 + decalage) {
 		v = 1.0 - 2.0 * std::fabs(v); // crêtes : des chaînes de montagnes
-	} else if (n >= OCTAVE_CAILLOUX_MIN && n <= OCTAVE_CAILLOUX_MAX) {
+	} else if (n >= cail_min && n <= cail_max) {
 		v = 0.55 * v + 1.2 * caillou(Vec3d(x, y, z), n, nullptr) - 0.2;
 	}
 	return amplitude(n) * v;
@@ -281,7 +291,7 @@ double ArbreLumiere::caillou(const Vec3d &q, int n, double *teinte) const {
 	double meilleur = 0.0;
 	double t = 0.0;
 	// Moins de gros blocs que de petits cailloux.
-	double densite = 0.22 + 0.04 * (n - OCTAVE_CAILLOUX_MIN);
+	double densite = 0.22 + 0.04 * (n - cail_min);
 	uint64_t g = graine ^ (0x5EED0000ULL + (uint64_t)n * 7919ULL);
 	for (int c = 0; c < 8; c++) {
 		int64_t ix = (int64_t)bx + (c & 1), iy = (int64_t)by + ((c >> 1) & 1), iz = (int64_t)bz + ((c >> 2) & 1);
@@ -331,7 +341,7 @@ void ArbreLumiere::couleur_sol(const Vec3d &dir, int octaves, float out[3]) cons
 	}
 	// Étape 7 : chaque caillou a sa propre teinte (plus clair ou plus sombre que le sol autour).
 	double pierres = 0;
-	for (int n = OCTAVE_CAILLOUX_MIN; n <= std::min(OCTAVE_CAILLOUX_MAX, octaves - 1); n++) {
+	for (int n = cail_min; n <= std::min(cail_max, octaves - 1); n++) {
 		double l = 1.0 / longueur_onde(n);
 		double t = 0;
 		caillou(Vec3d(p.x * l + n * 17.31, p.y * l - n * 9.77, p.z * l + n * 5.13), n, &t);
@@ -640,7 +650,7 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	double etal = 0;
 	for (int q = oct; q < oct + 8; q++) {
 		double pente = 2.0 * amplitude(q) / longueur_onde(q);
-		if (q >= OCTAVE_CAILLOUX_MIN && q <= OCTAVE_CAILLOUX_MAX) {
+		if (q >= cail_min && q <= cail_max) {
 			pente *= 1.5; // les bords raides des cailloux
 		}
 		etal += pente * pente;
@@ -671,7 +681,8 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	}
 	const Vec3d axes[NB_AZIMUTS] = { t1, t2, t1 * -1.0, t2 * -1.0 };
 	const double signe1[NB_AZIMUTS] = { 1, 0, -1, 0 }, signe2[NB_AZIMUTS] = { 0, 1, 0, -1 };
-	double d_max = 60000.0 * rayon / 600000.0;
+	// (grande planète : le relief garde sa hauteur, l'horizon utile s'allonge comme √R)
+	double d_max = rayon <= RAYON_ESSAI ? 60000.0 * rayon / RAYON_ESSAI : 60000.0 * std::sqrt(rayon / RAYON_ESSAI);
 	double l0 = longueur_onde(0);
 	for (int j = 0; j < NB_AZIMUTS; j++) {
 		double meilleur = -1.5707963;
@@ -798,7 +809,7 @@ void ArbreLumiere::considerer(Morceau *m) {
 	double t = taille_ecran(*m);
 	bool etait_coupe = interieurs_prec.count(m->adresse) > 0;
 	double seuil = etait_coupe ? seuil_fusion : seuil_couper;
-	if (t > seuil && m->niveau < NIVEAU_MAX) {
+	if (t > seuil && m->niveau < niveau_max) {
 		file.push_back({ t, m });
 		std::push_heap(file.begin(), file.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
 	} else {
@@ -1377,11 +1388,16 @@ ArbreLumiere::~ArbreLumiere() {}
 
 void ArbreLumiere::configurer(double p_rayon, int64_t p_graine, int p_places) {
 	rayon = p_rayon;
+	// Vraie taille : autant de niveaux en plus que de fois 2 entre ce rayon et celui de la planète d'essai.
+	decalage = rayon > RAYON_ESSAI ? (int)std::lround(std::log2(rayon / RAYON_ESSAI)) : 0;
+	niveau_max = std::min(NIVEAU_MAX + decalage, NIVEAU_PLAFOND);
+	cail_min = OCTAVE_CAILLOUX_MIN + decalage;
+	cail_max = OCTAVE_CAILLOUX_MAX + decalage;
 	graine = melanger((uint64_t)p_graine);
 	places = std::max(64, (p_places / 4) * 4);
 	relief_max = 0;
 	for (int n = 0; n < 40; n++) {
-		relief_max += amplitude(n) * ((n >= OCTAVE_CAILLOUX_MIN && n <= OCTAVE_CAILLOUX_MAX) ? 1.5 : 1.0);
+		relief_max += amplitude(n) * ((n >= cail_min && n <= cail_max) ? 1.5 : 1.0);
 	}
 	pistes.clear();
 	tout_oublier();
@@ -1447,7 +1463,7 @@ double ArbreLumiere::part_visible(const PackedFloat64Array &p, const PackedFloat
 }
 
 double ArbreLumiere::hauteur_sol(const PackedFloat64Array &p) const {
-	return hauteur(Vec3d(p[0], p[1], p[2]).normalized(), 28);
+	return hauteur(Vec3d(p[0], p[1], p[2]).normalized(), 28 + decalage);
 }
 
 int ArbreLumiere::niveau_de(int64_t a) {

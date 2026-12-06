@@ -802,7 +802,9 @@ func _tests_lumiere() -> void:
 	var h_tourne: float = l.hauteur_sol(gr.x, gr.y, gr.z)
 	var periode_lune: float = l.orbite.periode() / 3600.0
 	l.angle_planete = 0.0
-	_resultat(absf(h_tourne - h) < 0.01 and l.lune != null and absf(periode_lune - 13.65) < 0.05,
+	# (Kepler : T = 2π √(a³ / GM) ; la planète d'essai de ce test, 600 km, est bien plus légère que la Terre)
+	var periode_kepler: float = TAU * sqrt(pow(LumiereJeu.ORBITE_LUNE, 3.0) / GM) / 3600.0
+	_resultat(absf(h_tourne - h) < 0.01 and l.lune != null and absf(periode_lune / periode_kepler - 1.0) < 1e-6,
 		"Lumière : la planète tourne, la lune est là",
 		"Sol sous un point tourné avec la planète : %.2f m (attendu %.2f). Lune : un tour en %.2f h." % [h_tourne, h, periode_lune])
 
@@ -2656,20 +2658,23 @@ func _tests_grandes_distances() -> void:
 # =====================================================================
 # TESTS : SE POSER SUR LA LUNE (repère de la lune)
 # =====================================================================
-## La maison avec sa lune (comme dans le jeu) : [vaisseau, repères, orbite de la lune].
+## La maison avec sa lune (comme dans le jeu : la Terre et la Lune à leur vraie taille) : [vaisseau,
+## repères, orbite de la lune].
 func _maison_avec_lune(relief := Callable()) -> Array:
 	var v = _nouveau(true)
-	v.omega_planete = TAU / 7200.0
-	v.placer_en_orbite(100000.0)
+	v.gm = Jeu.GM_PLANETE
+	v.rayon_planete = Jeu.RAYON_PLANETE
+	v.omega_planete = TAU / Jeu.DUREE_JOUR
+	v.placer_en_orbite(200000.0)
 	var o = OrbiteLune.new()
 	var s0: Vector3 = LumiereJeu.VERS_SOLEIL.normalized()
-	o.configurer(GM, LumiereJeu.ORBITE_LUNE, s0, Vector3.UP.cross(s0))
+	o.configurer(Jeu.GM_PLANETE, LumiereJeu.ORBITE_LUNE, s0, Vector3.UP.cross(s0))
 	o.phase = LumiereJeu.PHASE_LUNE
 	var gm_l: float = OrbiteLune.gm_boule(LumiereJeu.RAYON_LUNE, LumiereJeu.MASSE_VOLUMIQUE_LUNE)
 	v.ajouter_astre_mobile("lune", gm_l, o.position, LumiereJeu.RAYON_LUNE)
 	var r = Reperes.new()
 	r.preparer(v)
-	r.configurer_lune(o, LumiereJeu.RAYON_LUNE, gm_l, GM, relief)
+	r.configurer_lune(o, LumiereJeu.RAYON_LUNE, gm_l, Jeu.GM_PLANETE, relief)
 	return [v, r, o]
 
 
@@ -2710,7 +2715,7 @@ func _tests_voyage() -> void:
 	var p = PiloteAuto.new()
 	p.activer(PiloteAuto.ORBITE, v)
 	var t := 0.0
-	while t < 1200.0 and not (p.arrete and t > 5.0):
+	while t < 8000.0 and not (p.arrete and t > 5.0):   # vraie Terre : un tour d'orbite dure 1 h 29
 		_image_pilote(v, p, 10)
 		t += 10.0 / 120.0
 	var o1: Dictionary = v.orbite()
@@ -2720,7 +2725,8 @@ func _tests_voyage() -> void:
 
 	# V-2. Aller jusqu'à la lune depuis l'orbite basse (100 km) : il contourne la planète si elle est sur le
 	#      chemin, voyage à 3 g au plus, passe dans le repère de la lune, s'arrête à 5 km au-dessus de son sol
-	#      et y reste en vol stationnaire. Comme dans le jeu, à x100 (il ralentit le temps lui-même).
+	#      et y reste en vol stationnaire. Comme dans le jeu, en temps accéléré (il le ralentit lui-même
+	#      quand il le faut). Vraie Lune (06/12/2026) : 384 400 km, au plus x10 000 (avant : x100 pour 6 000 km).
 	a = _maison_avec_lune()
 	v = a[0]
 	var r = a[1]
@@ -2731,12 +2737,12 @@ func _tests_voyage() -> void:
 	var alt_min := INF
 	var g_max := 0.0
 	var arrive_t := -1.0
-	while t < 4000.0 and not v.ecrase:
+	while t < 30000.0 and not v.ecrase:
 		r.verifier(v)
 		p.corps_principal = "lune" if r.sur_lune else "planète"
 		if not r.sur_lune:
 			alt_min = minf(alt_min, v.altitude())
-		var acc: int = mini(100, p.limite_temps(v))
+		var acc: int = mini(10000, p.limite_temps(v))
 		_image_pilote(v, p, acc)
 		t += acc / 120.0
 		g_max = maxf(g_max, v.acceleration_ressentie.length() / 9.80665)
@@ -2774,7 +2780,7 @@ func _tests_lune() -> void:
 	var r = a[1]
 	var o = a[2]
 	v.temps_univers = 12345.0
-	_au_dessus_de_la_lune(v, r, o, 400000.0, Vector3(0.3, 0.8, -0.5))
+	_au_dessus_de_la_lune(v, r, o, 100000000.0, Vector3(0.3, 0.8, -0.5))
 	var dehors = r.verifier(v)
 	var dedans_avant: bool = r.sur_lune
 	_au_dessus_de_la_lune(v, r, o, 50000.0, Vector3(0.3, 0.8, -0.5))
@@ -2797,11 +2803,11 @@ func _tests_lune() -> void:
 	var ecart_v := _ecart3(u0, PackedFloat64Array([v.vx, v.vy, v.vz])) + _ecart3(u0, u_vu)
 	var ecart_q := _ecart_angle(q0, v.orientation) + _ecart_angle(q0, q_vu)
 	var ok1: bool = not dehors and not dedans_avant and entre and absf(alt_lune - 50000.0 - float(bosses.call(PackedFloat64Array([0.3, 0.8, -0.5])))) > -1.0 \
-		and ecart_x < 1e-6 and ecart_vu < 1e-6 and ecart_v < 1e-9 and ecart_q < 1e-3 and v.gm == GM
+		and ecart_x < 1e-6 and ecart_vu < 1e-6 and ecart_v < 1e-9 and ecart_q < 1e-3 and v.gm == Jeu.GM_PLANETE
 	_resultat(ok1, "Lune : entrer dans son repère et en sortir",
-		"Sphère d'influence de la lune : %.0f km autour d'elle (à 400 km du sol : repère de la planète ; à 50 km : repère de la lune). Altitude lue dans le repère de la lune : %.0f m (le relief compte). Aller-retour : écart %s m, vitesse %s m/s, orientation %.5f°." % [r.rayon_soi / 1000.0, alt_lune, String.num_scientific(ecart_x), String.num_scientific(ecart_v), ecart_q])
+		"Sphère d'influence de la lune : %.0f km autour d'elle (à 100 000 km du sol : repère de la planète ; à 50 km : repère de la lune). Altitude lue dans le repère de la lune : %.0f m (le relief compte). Aller-retour : écart %s m, vitesse %s m/s, orientation %.5f°." % [r.rayon_soi / 1000.0, alt_lune, String.num_scientific(ecart_x), String.num_scientific(ecart_v), ecart_q])
 
-	# L-2. Le mouvement est le même dans les deux repères : chute de 10 min depuis 60 km au-dessus de la
+	# L-2. Le mouvement est le même dans les deux repères : chute de 3 min depuis 60 km au-dessus de la
 	#      lune (avec 40 m/s de côté), calculée dans le repère de la planète (lune = astre qui bouge) puis
 	#      dans celui de la lune (qui suit son orbite : son accélération exacte est retirée).
 	var ecarts := []
@@ -2820,7 +2826,7 @@ func _tests_lune() -> void:
 			w._lire_vitesse()
 			if avec_repere:
 				rw.entrer_lune(w)
-			for i in int(600.0 / pas_l):
+			for i in int(180.0 / pas_l):   # vraie Lune (1,62 m/s²) : 26 km de chute, sans toucher le sol
 				w.pas(pas_l)
 			if avec_repere:
 				rw.sortir_lune(w)
@@ -2831,7 +2837,7 @@ func _tests_lune() -> void:
 		ecarts.append(_ecart3(resultats[0], resultats[1]))
 	var ok2: bool = chute2 > 5000.0 and float(ecarts[0]) < 0.5 and float(ecarts[1]) < 0.5
 	_resultat(ok2, "Lune : même chute dans les deux repères",
-		"Lâché à 60 km de la lune : après 10 min, il est descendu de %.1f km. Calculé dans le repère de la planète ou dans celui de la lune : %.3f m d'écart avec des pas de 0,5 s, %.3f m avec des pas de 0,125 s." % [chute2 / 1000.0, ecarts[0], ecarts[1]])
+		"Lâché à 60 km de la lune : après 3 min, il est descendu de %.1f km. Calculé dans le repère de la planète ou dans celui de la lune : %.3f m d'écart avec des pas de 0,5 s, %.3f m avec des pas de 0,125 s." % [chute2 / 1000.0, ecarts[0], ecarts[1]])
 
 	# L-3. Se poser : à l'équateur de la lune (qui tourne une fois par tour autour de la planète), train sorti,
 	#      lâché à 1,5 m au-dessus du sol : il se pose sur ses roues et reste posé (sans glisser).
@@ -2862,7 +2868,7 @@ func _tests_lune() -> void:
 	var glisse: float = v.vitesse_par_rapport_au_sol().length()
 	var ok3: bool = v.au_sol and not v.ecrase and glisse < 0.05 and touche > 0.0
 	_resultat(ok3, "Lune : se poser sur ses roues",
-		"Lâché à 1,5 m (gravité de la lune %.3f m/s², 78 fois moins que sur Terre) : touché après %.1f s, puis posé : %s, glisse à %.3f m/s, sol de la lune à %.1f m/s dans l'espace." % [v.gm / (LumiereJeu.RAYON_LUNE ** 2), touche, "oui" if v.au_sol else "non", glisse, vs.length()])
+		"Lâché à 1,5 m (gravité de la lune %.3f m/s², 6 fois moins que sur Terre) : touché après %.1f s, puis posé : %s, glisse à %.3f m/s, sol de la lune à %.1f m/s dans l'espace." % [v.gm / (LumiereJeu.RAYON_LUNE ** 2), touche, "oui" if v.au_sol else "non", glisse, vs.length()])
 
 	# L-4. Le pilote auto sait se poser sur la lune (touche L), depuis 1 000 m.
 	var e := _maison_avec_lune()

@@ -85,7 +85,10 @@ const H_PLANCHER_URGENCE := 70.0 # m : en urgence, le vaisseau remonte au moins 
 const TAU_VOYAGE := 3.0          # s : temps pour corriger un écart de vitesse (orbite, voyage)
 const ZONE_MORTE := 0.05         # m/s² : écart trop petit pour rallumer les moteurs
 const H_ORBITE_MIN := 5000.0     # m : orbite jamais plus basse (et au moins 5 % du rayon de l'astre)
-const V_CROISIERE := 3000.0      # m/s : vitesse de croisière vers un astre
+const V_CROISIERE := 3000.0      # m/s : vitesse de croisière vers un astre proche (au moins)
+## Vraie taille (06/12/2026) : la Lune est à 384 400 km. Plus l'astre est loin, plus on file vite (on vise
+## environ 30 min de croisière), toujours en gardant de quoi freiner à temps : 3 km/s serait 36 h de route.
+const DUREE_CROISIERE := 1800.0  # s
 const PART_FREIN := 0.5          # part de l'accélération maximale prévue pour freiner (le reste : se retourner, marge)
 const H_ARRIVEE := 5000.0        # m : s'arrête à cette hauteur au-dessus du sol de l'astre visé
 const MARGE_CONTOURNER := 0.15   # part du rayon ajoutée pour contourner l'astre principal (au moins 30 km)
@@ -96,6 +99,7 @@ var destination := ""
 ## Nom de l'astre principal (celui de vaisseau.gm, au centre du repère) : réglé par le jeu.
 var corps_principal := "planète"
 var distance_restante := 0.0       # m : ALLER, distance jusqu'au point d'arrivée (affichage)
+var _d_croisiere := 0.0            # m : ALLER, plus grande distance restante du voyage (règle la croisière)
 var _r_orbite := 0.0               # m : ORBITE, rayon visé
 var cible := Quaternion.IDENTITY   # orientation visée
 var gaz := 0.0
@@ -169,6 +173,7 @@ func aller_vers(nom: String, v) -> String:
 		return "Je ne connais pas cet astre ici."
 	activer(ALLER, v)
 	destination = nom
+	_d_croisiere = 0.0
 	return ""
 
 
@@ -768,9 +773,11 @@ func _calculer_aller(v, duree_s: float) -> void:
 		else:
 			phase = ""
 	var a_max := _acc_max(v)
-	var v_mag := minf(V_CROISIERE, sqrt(2.0 * PART_FREIN * a_max * maxf(d, 0.0)))
+	_d_croisiere = maxf(_d_croisiere, d)
+	var v_croisiere := maxf(V_CROISIERE, _d_croisiere / DUREE_CROISIERE)
+	var v_mag := minf(v_croisiere, sqrt(2.0 * PART_FREIN * a_max * maxf(d, 0.0)))
 	if phase == "":
-		phase = "freinage" if v_rel.dot(dir) > v_mag + 5.0 else ("croisière" if v_mag >= V_CROISIERE - 1.0 else "approche")
+		phase = "freinage" if v_rel.dot(dir) > v_mag + 5.0 else ("croisière" if v_mag >= v_croisiere - 1.0 else "approche")
 	var g_rel := _g(v) - (c[2] as Vector3)
 	_pousser(v, ((dir * v_mag - v_rel) / TAU_VOYAGE - g_rel).limit_length(a_max), duree_s)
 
@@ -787,6 +794,8 @@ func _limite_temps_voyage(v) -> int:
 	if v.rayon_planete > 0.0:
 		var vv: float = absf(v.vitesse_verticale())
 		t = minf(t, maxf(v.altitude(), 0.0) / maxf(vv, 1.0))
+	if t > 3000.0:
+		return 1000   # vraie taille : plus d'une heure de route sans rien croiser
 	if t > 300.0:
 		return 100
 	if t > 30.0:

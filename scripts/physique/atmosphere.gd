@@ -5,9 +5,9 @@ extends RefCounted
 ## au sol (9,81 m/s²). On part de l'« atmosphère type » mesurée sur Terre (US Standard Atmosphere 1976) :
 ## température par couches, puis pression et densité par la loi de l'équilibre de l'air (chaque couche
 ## porte le poids de l'air au-dessus d'elle). Cette loi se calcule avec l'altitude « géopotentielle »,
-## qui tient compte de la gravité qui baisse en montant : notre planète est 10 fois plus petite que la
-## Terre, sa gravité baisse plus vite, donc son air s'étire un peu plus en hauteur (à 100 km, il est
-## comme celui de la Terre à 85,7 km). Au-dessus de 86 km (thermosphère), la densité vient des mesures
+## qui tient compte de la gravité qui baisse en montant. Depuis le 06/12/2026, la planète a la vraie taille
+## de la Terre : l'air a donc sa vraie épaisseur (ciel bleu sur une centaine de km, presque plus rien
+## au-dessus de 100 km, traces jusqu'à 600 km), soit un fin liseré de 1,6 % du rayon. Au-dessus de 86 km (thermosphère), la densité vient des mesures
 ## (activité moyenne du Soleil), passées par la même conversion. Au-delà de 600 km : vide.
 ##
 ## L'air tourne avec la planète (comme sur Terre) : le vent, vu du repère de la physique, vaut ω × r.

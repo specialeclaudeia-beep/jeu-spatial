@@ -46,9 +46,9 @@ const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const DOSSIER_ESSAI := "user://essais_atelier_etape3/"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
 ## Mêmes valeurs que scripts/jeu.gd (le test ne charge pas le jeu, trop lourd)
-const RAYON_PLANETE := 600000.0
-const GRAVITE_SURFACE := 9.81
-const DUREE_JOUR := 7200.0
+const RAYON_PLANETE := 6371000.0
+const GRAVITE_SURFACE := 3.986004418e14 / (6371000.0 * 6371000.0)
+const DUREE_JOUR := 86164.0905
 const Piste = preload("res://scripts/piste.gd")
 const LIEU_HANGAR := Piste.CENTRE
 const VERS_SOLEIL := Vector3(1.0, 0.25, 0.2)
@@ -590,7 +590,7 @@ func _tests_pose_au_sol() -> void:
 	var n: Vector3 = v.normale_sol(v.px, v.py, v.pz)
 	var pente := rad_to_deg(haut.angle_to(n))
 	var soleil := 90.0 - rad_to_deg(haut.angle_to(VERS_SOLEIL.normalized()))
-	var altitude: float = Vector3(v.px, v.py, v.pz).length() - RAYON_PLANETE
+	var altitude: float = sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz) - RAYON_PLANETE
 	var nez: Vector3 = -(Basis(v.orientation).z)
 	var dos_au_soleil := nez.dot(VERS_SOLEIL.normalized()) < 0.0
 	_resultat(pente < 4.0 and soleil > 20.0 and dos_au_soleil, "Départ devant le hangar : l'endroit",
@@ -2967,7 +2967,8 @@ static func _pose_puis(p, secondes: float) -> Array:
 	for i in roundi(secondes * 240.0):
 		v.commander(0.0, 0.0, 0.0, 0.0)
 		v.pas(1.0 / 240.0)
-	return [Vector3(v.px, v.py, v.pz).length() - RAYON_PLANETE, Vector3(v.vx, v.vy, v.vz).length()]
+	# (en 64 bits : à 6 371 km du centre, un Vector3 ne voit que des pas de 50 cm)
+	return [sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz) - RAYON_PLANETE, Vector3(v.vx, v.vy, v.vz).length()]
 
 
 func _tests_nouveau_vaisseau() -> void:

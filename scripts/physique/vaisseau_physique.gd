@@ -1685,7 +1685,7 @@ func _forces_sol(base: Basis) -> Array:
 		var dq := sqrt(qx * qx + qy * qy + qz * qz)
 		var cle: int = pt[2]   # numéro du point (roues 0, 1, 2…, coque 1000, 1001…)
 		var ip: int = pt[3]    # index de la prise du son (roues, puis points de la coque)
-		var ici := _vers_planete_64(qx, qy, qz)   # 64 bits : un Vector3 (32 bits) à 600 km ne voit pas 6 cm
+		var ici := _vers_planete_64(qx, qy, qz)   # 64 bits : un Vector3 (32 bits) à 6 400 km ne voit pas 50 cm
 		var sol_ici := _sol_sous(cle, ici, qx, qy, qz, false)
 		var h := dq - rayon_planete - float(sol_ici[0])
 		if h >= 0.0:
@@ -1893,7 +1893,7 @@ func _vers_planete(x: float, y: float, z: float) -> Vector3:
 	return Vector3(c * x - s * z, y, s * x + c * z)
 
 
-## La même chose en 64 bits (positions : à 600 km du centre, un Vector3 ne voit que des pas de 6 cm).
+## La même chose en 64 bits (positions : à 6 400 km du centre, un Vector3 ne voit que des pas de 50 cm).
 func _vers_planete_64(x: float, y: float, z: float) -> PackedFloat64Array:
 	var c := cos(angle_planete)
 	var s := sin(angle_planete)
@@ -2271,7 +2271,7 @@ func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage :=
 	_preparer_repartition()
 	_calculer_poussee_max()
 	var haut := _depuis_planete(haut_planete.normalized())
-	# positions en 64 bits (nombres séparés) : un Vector3 (32 bits) à 600 km ne voit que des pas de 6 cm
+	# positions en 64 bits (nombres séparés) : un Vector3 (32 bits) à 6 400 km ne voit que des pas de 50 cm
 	var r_sol := rayon_planete + hauteur_sol(haut.x * rayon_planete, haut.y * rayon_planete, haut.z * rayon_planete)
 	var sx := haut.x * r_sol
 	var sy := haut.y * r_sol
