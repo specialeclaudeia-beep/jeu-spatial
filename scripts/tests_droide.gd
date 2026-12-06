@@ -231,6 +231,14 @@ func _partie_sans_ia(d, jeu) -> void:
 		_verifier("la consigne donne les capteurs et la fiche de vol", cons.contains("Capteurs : nav1_alt (altitude, m).") and cons.ends_with("Vaisseau : poids 1000 N ; pour monter tout droit, part de la poussée : engine 1."), cons)
 		DroideHel.capteurs_connus = cap_avant
 		DroideHel.fiche_vaisseau = fiche_avant
+		# 06/12 : R-7 se relit contre la table de mélange de la fiche (ligne mal recopiée → ligne de la fiche)
+		var mel_avant: Dictionary = DroideHel.melange_connu
+		DroideHel.melange_connu = {"rcs a": "rz * 6.32", "moteur": "poussee * 0.6 + rx * 29.5"}
+		var relu := DroideHel.aligner_melange("poussee = 10\nrx = 0\nrz = 0\nalways repeat\n    put power(rcs a) to (pz * 6.32)\n    put power(moteur) to (poussee * 0.6 + rx * 29.5)")
+		_verifier("relecture : une ligne mal recopiée de la fiche est remise", relu.contains("    put power(rcs a) to (rz * 6.32)") and relu.contains("put power(moteur) to (poussee * 0.6 + rx * 29.5)"), relu)
+		var sans_rz := "poussee = 10\nput power(rcs a) to (pz * 6.32)"
+		_verifier("relecture : rien n'est changé si la variable de la fiche manque", DroideHel.aligner_melange(sans_rz) == sans_rz)
+		DroideHel.melange_connu = mel_avant
 		var lignes := DroideHel.expliquer_lignes("start engine\nwait (60)")
 		_verifier("explication sans IA : une ligne par instruction", lignes.split("\n").size() == 2 and lignes.begins_with("1. start engine → "), lignes)
 		var deja_bon: String = await d.corriger_programme("Corrige :\nstart engine")

@@ -3107,7 +3107,7 @@ func _tests_capteurs() -> void:
 	var c = Capteurs.new(p.pieces)
 	var noms := c.noms()
 	_resultat(p.valide() and Array(noms) == ["accel1_x", "accel1_y", "accel1_z", "gyro1_x", "gyro1_y", "gyro1_z", "radar1",
-		"baro1", "nav1_alt", "nav1_vv", "nav1_v", "accel2_x", "accel2_y", "accel2_z"],
+		"baro1", "nav1_alt", "nav1_vv", "nav1_v", "nav1_tangage", "nav1_roulis", "accel2_x", "accel2_y", "accel2_z"],
 		"Capteurs : leurs noms pour les programmes HELIOS-9", ", ".join(noms))
 
 	# 3. au hangar (posé sur ses roues, comme dans l'atelier) : l'accéléromètre sent le sol qui porte (+9,81 vers

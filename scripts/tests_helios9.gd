@@ -61,6 +61,7 @@ func _ready() -> void:
 	await _tests_ordinateurs_poses()
 	await _tests_capteurs()
 	_tests_pilote()
+	_tests_chaque_vaisseau()
 	_vider(DOSSIER_CATALOGUES)
 	OrdinateursBord.dossier_catalogues = catalogues_avant
 	if etat_avant != null:
@@ -1233,6 +1234,47 @@ func _tests_pilote() -> void:
 		code += "    put power(%s) to (poussee * %s)\n" % [n, str(f["parts"][n])]
 	var r: Dictionary = BancVol.voler({"programme": code, "epreuve": "stationnaire", "cible": 200, "depart": 200, "duree": 30})
 	_resultat(bool(r["reussi"]), "Pilote HEL-Lang : tenir 200 m (banc de vol)", String(r["bilan"]))
+
+
+## 05/12 (Gwenaël : « que R-7 s'adapte à chaque vaisseau que je crée dans l'atelier ») : noms des propulseurs posés,
+## assiette de la centrale, fiche de vol d'un vaisseau quelconque (se redresser, raison quand c'est impossible),
+## et un pilote qui le tient en l'air SANS le stabilisateur du jeu.
+func _tests_chaque_vaisseau() -> void:
+	_resultat(OrdinateursBord.nom_hel("Propulseur d'orientation 3 gauche") == "Propulseur d orientation 3 gauche",
+		"Nom HEL d'une pièce de l'atelier (apostrophe)", OrdinateursBord.nom_hel("Propulseur d'orientation 3 gauche"))
+	var w = BancVol.vaisseau("stationnaire", 200.0, 1012)
+	var h = OrdinateursBord.new(w)
+	var props := 0
+	for n in h.noms_appareils():
+		props += 1 if String(n).begins_with("Propulseur d orientation") else 0
+	_resultat(props >= 4 and h.noms_refuses.is_empty(), "Les propulseurs d'orientation posés sont des appareils HEL-Lang",
+		"%d propulseurs, refusés : %s" % [props, h.noms_refuses])
+	var f: Dictionary = h.fiche_vol(w)
+	var ok_f: bool = f["raison"] == "" and not (f["redresser"] as Dictionary).is_empty() and String(f["axes_moteurs"]) == "z"
+	_resultat(ok_f, "Fiche d'un vaisseau à 2 moteurs gauche/droite : roulis par les moteurs, tangage par les propulseurs",
+		OrdinateursBord.texte_fiche(f))
+	# l'assiette : nez qui monte (rotation x positive) → le tangage monte
+	var w2 = BancVol.vaisseau("stationnaire", 2000.0, 1013)
+	var h2 = OrdinateursBord.new(w2)
+	w2.omega = Vector3(0.1, 0.0, 0.0)
+	for i in 60:
+		w2.commander(0.0, 0.0, 0.0, 0.0)
+		w2.pas(1.0 / 120.0)
+	var m: Dictionary = h2.capteurs.lire(w2, 0.0, false)
+	_resultat(absf(float(m["nav1_tangage"]) - 2.86) < 0.1 and absf(float(m["nav1_roulis"])) < 0.1,
+		"Centrale de navigation : tangage et roulis", "après 0,5 s à 0,1 rad/s en x : tangage %s°, roulis %s°" % [m["nav1_tangage"], m["nav1_roulis"]])
+	# un seul moteur décalé, pas de propulseur : la fiche dit pourquoi il ne peut pas voler droit
+	var w3 = BancVol.vaisseau("stationnaire", 200.0, 1001)
+	var f3: Dictionary = OrdinateursBord.new(w3).fiche_vol(w3)
+	_resultat(String(f3["raison"]).begins_with("moteurs mal placés") and (f3["parts"] as Dictionary).is_empty(),
+		"Fiche d'un vaisseau qui ne peut pas monter droit : la raison", String(f3["raison"]))
+	# le pilote de référence tient un vaisseau à 3 moteurs SANS propulseur ni stabilisateur du jeu
+	var w4 = BancVol.vaisseau("stationnaire", 200.0, 1013)
+	var h4 = OrdinateursBord.new(w4)
+	var code := BancVol.programme_reference(h4.fiche_vol(w4), h4.noms_capteurs(), 250.0)
+	var r: Dictionary = BancVol.voler({"programme": code, "epreuve": "stationnaire", "cible": 250, "depart": 220, "duree": 60,
+		"vaisseau": 1013, "stabilisateur_jeu": false})
+	_resultat(bool(r["reussi"]), "Pilote qui se redresse : 3 moteurs, aucun propulseur, stabilisateur du jeu éteint", String(r["bilan"]))
 
 
 func _journal_contient(h, texte: String) -> bool:

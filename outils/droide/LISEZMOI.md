@@ -103,3 +103,54 @@ un pilote automatique (une grosse tâche qui demande de comprendre le vaisseau).
   ```
 - Attention machine : pendant un entraînement, ne rien lancer d'autre de lourd (4 cœurs : un seul cœur pris
   ailleurs et un pas passe de 13 s à 5 min).
+
+## Version 5 (05/12/2026) : R-7 s'adapte à CHAQUE vaisseau de l'atelier
+
+Demande de Gwenaël : « je voudrais que Qwen puisse s'adapter à chaque vaisseau que je crée dans l'atelier ».
+
+Ce qui n'allait pas (mesuré sur 16 vaisseaux construits comme dans l'atelier, `vaisseaux_varies.gd`) :
+- les propulseurs d'orientation posés s'appellent « Propulseur d'orientation N » : l'apostrophe ne s'écrit pas en
+  HEL-Lang, ils étaient TOUS laissés de côté. Maintenant « Propulseur d orientation N » (`OrdinateursBord.nom_hel`) ;
+- un pilote v4 ne fait que porter le poids : sur le chasseur, c'était le stabilisateur du jeu (T) qui le tenait droit.
+  Sans lui (T est éteint au départ), ou sur un vaisseau sans propulseurs, il se retourne : un pilote écrit à la
+  main ne tenait que 8 vols sur 28.
+
+Ce qui a changé :
+- la centrale de navigation mesure aussi l'assiette : `nav1_tangage`, `nav1_roulis` (°, par rapport à l'horizontale
+  du lieu ; ils montent quand le gyroscope x / z est positif) ;
+- la fiche de vol vaut pour n'importe quel vaisseau : poids d'ICI (gravité du lieu) ; parts de poussée de 1 à N moteurs
+  (le moins d'effort pour chacun) ; avec un ou deux moteurs, le couple qui reste est tenu par des propulseurs
+  d'orientation (ils ont une part eux aussi) ; « pour se redresser » : ce que chaque moteur (ou propulseur) ajoute
+  par °/s² voulu, comme un drone ; et la RAISON quand le vaisseau ne peut pas monter droit (R-7 la dit au lieu
+  d'écrire un pilote) ;
+- le pilote v5 se redresse lui-même : `rx = 0 - (nav1_tangage + gyro1_x * 2)`, `rz = …`, puis
+  `put power(M) to (poussee * part + rx * coef_x + rz * coef_z)` ; sans gyroscope, la rotation vient de l'assiette
+  (différence d'un tick à l'autre, lissée). Pilote de référence (`banc_vol.gd`, `programme_reference`) : 24 vols sur 24
+  sans aucune aide ;
+- leçons : `banc_vol.gd -- exporter 400 vaisseaux.jsonl 5000` (400 vaisseaux variés + le chasseur, avec leur vraie
+  fiche), puis `python lecons_vaisseaux.py vaisseaux.jsonl brut.jsonl 1400 11` (un tiers renommés pour apprendre à lire
+  les noms), `verifier_exemples.gd` (1 400 / 1 400), 60 essayées en vol : 59 réussies ;
+- banc : `banc_vol.gd -- preparer_varies res://outils/droide/banc_pilote.json 16 demandes.jsonl` (vaisseaux 1000 à 1015,
+  jamais vus à l'entraînement, stabilisateur du jeu éteint).
+
+## Version 6 (05-06/12/2026) : table de mélange, relecture, fichier moins compressé
+
+Mesure v5 sur des vaisseaux jamais vus : 11 vols sur 21. Ratés : signes des propulseurs inversés, parts inventées,
+« ask » oubliés, mauvais capteur. Ce qui a changé :
+- la fiche donne une TABLE DE MÉLANGE prête à recopier : pour chaque appareil, sa puissance en HEL-Lang
+  (`poussee * part ± rx * coef ± rz * coef`, `OrdinateursBord.melange`) ; R-7 n'a plus de calcul à faire ;
+- `DroideHel.completer_ask` : un capteur du vaisseau lu dans la boucle sans son `ask` reçoit son `ask` ;
+- `DroideHel.aligner_melange` (06/12) : R-7 se relit contre la fiche. Une ligne `put power` d'un appareil de la table
+  qui ne ressemble pas à la fiche (« pz * 6.32 » ou « poussee * 6.32 » au lieu de « rz * 6.32 ») est remise comme
+  dans la fiche, seulement si ses variables (poussee, rx, rz) existent dans le programme ;
+- leçons `lecons_vaisseaux.py` refaites avec la table (1 500, toutes acceptées par le moteur, 20 / 20 en vol) ;
+  entraînement depuis v4, 150 pas, micro-paquets un par un au-delà de 700 mots (sinon la mémoire déborde).
+
+Résultats (banc de 97 tâches : 87 sur 11 vaisseaux jamais vus + 10 sur le chasseur, stabilisateur du jeu éteint) :
+- v6 seul : 72 / 87 vaisseaux variés, chasseur 10 / 10 ; v6 + relecture : 79 / 87, chasseur 10 / 10 ;
+- ratés restants : « stabilise-nous » dans l'espace (4, ancien style tout-ou-rien), « descends à 100 m » où R-7
+  force la descente jusqu'au sol (3), une montée à 1 000 m qui se retourne (1).
+
+Fichier du jeu : en Q4_0 (371 Mo, comme v4), v6 oublie la table et revient aux vieux pilotes tout-ou-rien.
+En Q8_0 (`gguf_depuis_base.py … --q8`, 640 Mo) : 24 / 24 réponses identiques au modèle non compressé, 24 / 24 vols
+réussis. `evaluer_banc.py` accepte maintenant un fichier .gguf pour vérifier exactement ce que le jeu chargera.
