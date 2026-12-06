@@ -31,6 +31,7 @@ const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
 const CielJeu = preload("res://scripts/galaxie/ciel_jeu.gd")
+const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
 
 # =====================================================================
 # CONSTANTES
@@ -138,6 +139,13 @@ var commandes                        # touches du clavier et de la manette (modi
 var ecran_touches: Control = null    # écran de configuration, quand il est ouvert
 var ecran_helios: Control = null     # écran de programmation HELIOS-9 (F7, étape F), quand il est ouvert
 var nom_vaisseau := ""               # le nom du plan (pour l'écran HELIOS-9)
+var chemin_plan := ""                # le fichier du plan (pour la sauvegarde du vol)
+## Sauvegarde du vol (06/12/2026, scripts/sauvegarde_vol.gd) : F5, chaque minute, et en quittant le vol.
+const SAUVEGARDE_AUTO_S := 60.0
+var fichier_vol := SauvegardeVol.FICHIER
+var sauvegarde_auto := true          # (seulement quand le jeu est l'écran en cours : pas dans les tests)
+var _sauvegarde_t := 0.0
+var vol_repris := false              # ce vol a repris un vol enregistré
 var image_fermeture := -1
 var tete := Vector2.ZERO             # x = tête levée / baissée, y = tête tournée à gauche / à droite (radians)
 var vue_interieure := true           # true = cockpit, false = vue extérieure (3e personne)
@@ -320,7 +328,7 @@ func _ready() -> void:
 	commandes.appliquer()
 	# le vaisseau : construit à partir de son plan (celui choisi dans l'atelier, sinon le chasseur de départ)
 	var plan = Plan.par_defaut()
-	var chemin_plan := Partie.plan_choisi()
+	chemin_plan = Partie.plan_choisi()
 	# « -- --mesure --plan <fichier> » : mesurer la vitesse avec un autre vaisseau (atelier, étape 5)
 	var args := OS.get_cmdline_user_args()
 	var k_plan := args.find("--plan")
@@ -337,6 +345,10 @@ func _ready() -> void:
 	# lancé depuis l'atelier ou l'accueil : devant le hangar ; lancé tout seul (ou --mesure) : en orbite
 	if Partie.depart() == Partie.DEPART_HANGAR and _mesure.is_empty():
 		depart = Partie.DEPART_HANGAR
+	# « Reprendre le vol » (accueil) : « recommencer » ramène là où ce vol était parti au début
+	var reprise := Partie.prendre_reprise() if _mesure.is_empty() else {}
+	if not reprise.is_empty():
+		depart = Partie.DEPART_HANGAR if String(reprise.get("depart", "")) == Partie.DEPART_HANGAR else Partie.DEPART_ORBITE
 	vaisseau.gm = GM_PLANETE
 	vaisseau.rayon_planete = RAYON_PLANETE
 	vaisseau.omega_planete = TAU / DUREE_JOUR
@@ -346,7 +358,7 @@ func _ready() -> void:
 	_brancher_lumiere()
 	vaisseau.trou_de_ver = trou_de_ver
 	reperes.preparer(vaisseau)   # après la lune : ajoute la gravité du Soleil et de la compagne
-	if depart == Partie.DEPART_HANGAR:
+	if depart == Partie.DEPART_HANGAR and reprise.is_empty():
 		_poser_devant_hangar()   # après le relief et les astres : il se pose sur le vrai sol
 	_creer_hud()
 	_fusionner_pieces_immobiles()
@@ -369,6 +381,60 @@ func _ready() -> void:
 	son.name = "Son"
 	add_child(son)
 	son.installer(vaisseau, pilote, camera, oeil_pilote)
+	if not reprise.is_empty():
+		reprendre(reprise)
+
+
+## Remet le vol enregistré (sauvegarde_vol.gd) : en cas de souci, le vol reste au départ normal.
+func reprendre(d: Dictionary) -> bool:
+	var pourquoi: String = SauvegardeVol.appliquer(self, d)
+	if pourquoi != "":
+		if depart == Partie.DEPART_HANGAR:
+			_poser_devant_hangar()
+		_info("Le vol enregistré n'a pas pu reprendre (%s)." % pourquoi, 10000)
+		return false
+	vol_repris = true
+	_appliquer_vue()
+	_ecrire_aide()
+	var texte := "Vol repris : %s" % SauvegardeVol.resume(d)
+	if String(d.get("plan", "")) != chemin_plan:
+		texte += "\n(le vaisseau enregistré est introuvable : c'est %s qui reprend le vol)" % nom_vaisseau
+	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
+		texte += "\n" + _helios_info   # (les programmes HELIOS-9 retrouvés)
+	_info(texte, 8000)
+	return true
+
+
+## Enregistre le vol (F5 : à_la_main, avec un message ; sinon en silence). Vrai si c'est fait.
+func sauver_vol(a_la_main := false) -> bool:
+	_sauvegarde_t = 0.0
+	var pourquoi: String = SauvegardeVol.ecrire(self, fichier_vol)
+	if a_la_main:
+		_info("Vol enregistré : « Reprendre le vol » à l'accueil le relance ici." if pourquoi == ""
+			else "Vol pas enregistré : %s (le précédent est gardé)." % pourquoi, 5000)
+	return pourquoi == ""
+
+
+## Enregistrement automatique : seulement quand le jeu est l'écran en cours (pas dans les tests, ni --mesure).
+func _sauvegarde_auto_permise() -> bool:
+	return sauvegarde_auto and _mesure.is_empty() and is_inside_tree() and get_tree().current_scene == self
+
+
+func _sauvegarde_auto(delta: float) -> void:
+	_sauvegarde_t += delta
+	if _sauvegarde_t >= SAUVEGARDE_AUTO_S and _sauvegarde_auto_permise():
+		sauver_vol(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _sauvegarde_auto_permise():
+		sauver_vol(false)   # la fenêtre se ferme : on garde le vol
+
+
+## Un message quelques secondes (même place que les messages de HELIOS-9).
+func _info(texte: String, duree_ms: int) -> void:
+	_helios_info = texte
+	_helios_info_fin = Time.get_ticks_msec() + duree_ms
 
 
 ## Fil « 20 i/s » : les pièces immobiles du vaisseau et du cockpit qui ont la même matière sont réunies
@@ -854,6 +920,7 @@ func _ecrire_aide() -> void:
 		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
 		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord   %s : écran de programmation HELIOS-9   %s : commandes normales / du code (la manette va aux programmes)\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
 		+ "%s : carte de la galaxie (%s)\n" % [c.resume("carte_galaxie"), galaxie.nom]
+		+ "%s : enregistrer le vol (aussi tout seul chaque minute et en quittant ; « Reprendre le vol » à l'accueil)\n" % c.resume("sauver_vol")
 		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
@@ -973,7 +1040,11 @@ func _lire_boutons() -> void:
 			_poser_devant_hangar()   # recommencer : on repart d'où on est parti
 		else:
 			vaisseau.placer_en_orbite(ALTITUDE_DEPART)
+	if _appui("sauver_vol"):
+		sauver_vol(true)
 	if _appui("atelier"):
+		if _sauvegarde_auto_permise():
+			sauver_vol(false)   # on quitte le vol : il est gardé pour « Reprendre le vol »
 		Partie.aller_atelier(get_tree())   # le jeu est libéré, l'atelier rechargé
 		clics.clear()
 		return
@@ -1510,6 +1581,7 @@ func _process(delta: float) -> void:
 	if ecran_helios == null:
 		_regler_resolution(delta)
 	_lire_boutons()
+	_sauvegarde_auto(delta)
 	if son != null:
 		son.regler(en_pause or _ecran_ouvert(), acc_effectif, vue_interieure)
 	if ecran_helios != null:

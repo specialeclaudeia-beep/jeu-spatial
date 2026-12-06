@@ -14,7 +14,25 @@ choses qui ne sont pas dans le dépôt (trop lourdes) : l'extension `addons/nobo
 3. Appuie sur **Lecture ▶** (en haut à droite) ou **F5**.
 
 Le jeu s'ouvre sur l'**écran d'accueil** (provisoire) : **Atelier**, **Jouer** (le dernier vaisseau,
-posé au sol devant le hangar) et **Charger un vaisseau**.
+posé au sol devant le hangar), **Reprendre le vol** (le vol enregistré) et **Charger un vaisseau**.
+
+## Sauvegarde du vol (06/12/2026)
+Avant, seuls les vaisseaux de l'atelier étaient enregistrés : chaque vol repartait devant le hangar. Maintenant
+le vol en cours est gardé dans `user://vol.json` (`scripts/sauvegarde_vol.gd`) :
+- **F5** dans le jeu : « Vol enregistré » ; il s'enregistre aussi **tout seul chaque minute** et quand on quitte le
+  vol (F3 vers l'atelier, fenêtre fermée). Pas quand le vaisseau est écrasé (on garde le dernier bon moment), ni
+  dans la gorge du trou de ver.
+- À l'accueil, **REPRENDRE LE VOL** (visible s'il y a un vol gardé, avec le vaisseau, l'endroit et l'heure)
+  relance le jeu exactement là, après le contrôle avant le vol.
+- Gardé : le vaisseau, la galaxie (graine), le repère (planète, Lune, autre étoile : Alpha du Centaure,
+  Gaia BH1, ou une étoile de la carte F9 retrouvée par son identifiant), position, vitesse, orientation,
+  rotation, heure de l'univers et du pilote, rotation de la planète (en 64 bits, rien n'est arrondi), ailes,
+  train, vol vertical, puissance, gaz, élan des moteurs, stabilisateur, chaleur du nez, cabine (air,
+  réserves, vanne, parois cassées). Pas de carburant (les propulseurs n'en ont pas). Au retour : temps x1,
+  pilote automatique arrêté ; « Recommencer » (R) ramène au départ d'origine de ce vol.
+- Tests : `godot --headless --path . res://scenes/tests_sauvegarde.tscn` (orbite, sol, Lune, trou noir, galaxie
+  inventée : chaque fois le vol repris est au même endroit et continue pareil). Captures :
+  `outils/captures_sauvegarde.gd`.
 
 ## Atelier (étapes 2 à 8)
 L'atelier est un écran à part : le jeu (planète, lumière, son) n'est chargé qu'au clic sur **Lancer**,
