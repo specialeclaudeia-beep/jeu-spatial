@@ -1220,6 +1220,8 @@ func entrer_planete(v, k: int) -> void:
 	# angle de la planète : tiré de son nom (toujours le même à la même heure)
 	v.angle_planete = fposmod(float(Planetes.graine_relief(p) % 6283) * 0.001 + om * t, TAU)
 	v.sol_solide = bool(p["sol"])
+	# étape 4 : la mer liquide (son niveau est calculé quand la planète est dessinée : lumiere_jeu.visiter)
+	v.niveau_mer = float(p["niveau_mer"]) if bool(p.get("mer_liquide", false)) else -1.0e30
 	v.atmosphere = AirPlanete.depuis_planete(p, r, om) if float(p.get("pression", 0.0)) != 0.0 else null
 	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
 	# les étoiles et les lunes, vues de la planète (elles bougent)
@@ -1264,6 +1266,7 @@ func sortir_planete(v) -> void:
 	v.angle_planete = _avant_planete["angle_planete"]
 	v.acceleration_repere = Callable()
 	v.sol_solide = true
+	v.niveau_mer = -1.0e30
 
 
 ## À chaque pas : entrer dans la sphère d'influence d'une planète du système, ou en sortir.

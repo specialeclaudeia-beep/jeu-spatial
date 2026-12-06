@@ -1266,6 +1266,8 @@ func _suivre_monde() -> void:
 	var pv: Dictionary = reperes.planete_visitee()
 	if String(pv.get("nom", "")) != String(lumiere.visite.get("nom", "")):
 		lumiere.visiter(pv)
+		# étape 4 des planètes : la mer liquide de la planète, pour la physique (flotter, freiner, s'écraser)
+		vaisseau.niveau_mer = lumiere.niveau_mer if lumiere.mer_liquide and not pv.is_empty() else -1.0e30
 
 
 ## La carte du système (F10, idée de Gwenaël du 06/12) : le système où l'on est (la maison : Soleil, compagne,

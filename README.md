@@ -726,9 +726,20 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   ×9,81/g, couleurs selon le type), son air (`scripts/physique/air_planete.gd` : troposphère qui refroidit de 0,6·g/cp,
   stratosphère à T_éq/2^¼) et son ciel (`Planetes.optique` : Rayleigh selon P/kT et le gaz, poussières, brumes, nuages).
   L'étoile principale prend la place « Soleil » de la lumière, avec sa couleur et son éclat. La Terre et la Lune sont
-  cachées pendant ce temps. Géantes : pas de sol (niveau de 1 bar), écrasé sous 200 bars. Limites : pas encore de mers,
+  cachées pendant ce temps. Géantes : pas de sol (niveau de 1 bar), écrasé sous 200 bars. Limites : pas encore
   de nuages ni de lumière diffusée plusieurs fois (Vénus et Titan trop sombres au sol).
   Captures : `outils/captures_aller_planete.gd`.
+- Continents et mers (étape 4 des planètes) : sur une planète qui a de l'eau (mers et continents, monde-océan, planète
+  gelée), la croûte est coupée en 10 à 40 plaques (`ArbreLumiere.regler_mers`, `continent()`) : continents hauts, fonds
+  4,5 km plus bas ; là où elles se heurtent, chaînes (continent-continent), cordillères et fosses (océan sous continent),
+  arcs d'îles (océan-océan) ; là où elles s'écartent, dorsales et rifts ; points chauds = chaînes d'îles. Les détails
+  d'avant restent, plus forts dans les montagnes, plus doux au fond. Le niveau de la mer vient de l'eau de la planète
+  (`Planetes.profondeur_eau` : un tiers de son eau en surface) : l'eau remplit les creux jusqu'à ce volume. Dessin :
+  coins sous la mer posés sur une surface plate, couleur de l'eau selon la profondeur (le fond se voit près des plages),
+  reflet du ciel (Fresnel) et du Soleil (vaguelettes de Cox et Munk) dans `planete.gdshader` ; plages ; banquise sur
+  une planète gelée (un sol pour la physique). Physique (`vaisseau_physique._forces_eau`) : poussée d'Archimède,
+  freinage de l'eau et des vagues, écrasé si on entre dans l'eau à plus de 5 × la limite de la coque sur le sol.
+  La Terre de la maison ne change pas. Captures : `outils/captures_mers.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

@@ -140,10 +140,276 @@ double ArbreLumiere::amplitude(int n) const {
 double ArbreLumiere::hauteur(const Vec3d &dir, int octaves) const {
 	double h = 0;
 	Vec3d p = dir * rayon;
+	if (plaques.empty()) {
+		for (int n = 0; n < octaves; n++) {
+			h += octave(p, n);
+		}
+		return h;
+	}
+	// Étape 4 des planètes : la grande forme vient des plaques, les détails suivent la rugosité du lieu.
+	double rug = 1.0;
+	h = continent(dir, &rug);
 	for (int n = 0; n < octaves; n++) {
-		h += octave(p, n);
+		h += octave(p, n) * facteur_octave(n, rug);
 	}
 	return h;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Étape 4 des planètes : continents et mers (06/12/2026)
+// ---------------------------------------------------------------------------------------------
+// Comme les plaques de la Terre (Cortial 2019, Red Blob Games) : la croûte est coupée en plaques qui
+// bougent. Les continents sont des plaques légères (hautes) ; les fonds des mers, des plaques lourdes
+// (basses, environ 4,5 km plus bas : la Terre a ces deux étages, « hypsométrie » en deux bosses). Là où
+// deux plaques se heurtent : chaîne de montagnes (deux continents : Himalaya), cordillère et fosse (un
+// océan plonge sous un continent : Andes), arc d'îles et fosse (deux océans : Japon). Là où elles
+// s'écartent : dorsale au fond de la mer, rift sur un continent. Points chauds : chaînes d'îles (Hawaï).
+// Les bords des plaques sont tordus par un bruit doux (côtes découpées, pas de lignes droites).
+// Tout est une fonction de la direction et de la graine : le même lieu a toujours la même hauteur.
+
+static const double H_CONTINENT = 600.0;      // m : plaine continentale moyenne
+static const double H_OCEAN = -4300.0;        // m : plaine abyssale
+static const double LARGEUR_MARGE = 180000.0; // m : passage continent → fond (plateau et talus)
+
+static inline double gauss(double x, double w) { return std::exp(-(x / w) * (x / w)); }
+static inline double lisse(double x) {
+	x = std::clamp(x, 0.0, 1.0);
+	return x * x * (3 - 2 * x);
+}
+
+double ArbreLumiere::facteur_octave(int n, double rugueux) const {
+	if (plaques.empty()) {
+		return 1.0;
+	}
+	if (n < 2 + decalage) {
+		return 0.25; // les très grandes formes : ce sont les plaques qui les font
+	}
+	if (n < 8 + decalage) {
+		return rugueux; // les crêtes : fortes dans les montagnes, douces dans les plaines et au fond
+	}
+	return 1.0;
+}
+
+double ArbreLumiere::continent(const Vec3d &d, double *rugueux) const {
+	if (plaques.empty()) {
+		if (rugueux) *rugueux = 1.0;
+		return 0.0;
+	}
+	// Bords tordus : on cherche la plaque à un endroit un peu déplacé (deux tailles de bruit).
+	uint64_t g = graine ^ 0x9A7E5ULL;
+	double f1 = 2.2, f2 = 5.5;
+	Vec3d w(bruit(d.x * f1 + 1.7, d.y * f1 - 4.1, d.z * f1 + 2.9, g),
+			bruit(d.x * f1 - 3.3, d.y * f1 + 0.7, d.z * f1 - 6.2, g + 1),
+			bruit(d.x * f1 + 5.1, d.y * f1 + 2.2, d.z * f1 + 0.3, g + 2));
+	Vec3d w2(bruit(d.x * f2 + 0.4, d.y * f2 - 1.9, d.z * f2 + 7.7, g + 3),
+			bruit(d.x * f2 - 8.3, d.y * f2 + 3.1, d.z * f2 - 0.6, g + 4),
+			bruit(d.x * f2 + 2.6, d.y * f2 + 9.2, d.z * f2 + 4.4, g + 5));
+	Vec3d q = (d + w * 0.13 + w2 * 0.045).normalized();
+	// La plaque du lieu : la plus proche (distance pesée).
+	const int N = (int)plaques.size();
+	double dist[64];
+	int i1 = 0;
+	for (int i = 0; i < N; i++) {
+		dist[i] = std::acos(std::clamp(q.dot(plaques[i].centre), -1.0, 1.0)) - plaques[i].poids;
+		if (dist[i] < dist[i1]) i1 = i;
+	}
+	const lumiere::Plaque &a = plaques[i1];
+	double ha = a.continentale ? H_CONTINENT : H_OCEAN;
+	double h = ha;
+	double rug = a.continentale ? 0.55 : 0.3;
+	Vec3d va = a.omega.cross(q);
+	for (int j = 0; j < N; j++) {
+		if (j == i1) continue;
+		double b = 0.5 * (dist[j] - dist[i1]) * rayon; // m : distance au bord commun
+		if (b > 1200000.0) continue;
+		const lumiere::Plaque &c = plaques[j];
+		double hc = c.continentale ? H_CONTINENT : H_OCEAN;
+		if (c.continentale != a.continentale) {
+			// au bord, la moyenne des deux étages ; au-delà de la marge, l'étage de la plaque du lieu
+			h += (hc - ha) * 0.5 * (1.0 - lisse(b / LARGEUR_MARGE));
+		}
+		// Les deux plaques se rapprochent-elles ? (vitesse de l'une vers l'autre, de -1 à 1)
+		Vec3d nb = c.centre - q * q.dot(c.centre);
+		double ln = nb.length();
+		if (ln < 1e-9) continue;
+		nb = nb * (1.0 / ln);
+		double conv = std::clamp((va - c.omega.cross(q)).dot(nb), -1.0, 1.0);
+		double rampe = lisse(b / 30000.0); // les reliefs d'un seul côté partent de zéro au bord
+		if (conv > 0) {
+			if (a.continentale && c.continentale) {
+				h += 5500.0 * conv * gauss(b, 220000.0);            // chaîne de collision
+				rug += 0.6 * conv * gauss(b, 320000.0);
+			} else if (a.continentale) {
+				h += 4000.0 * conv * gauss(b - 160000.0, 90000.0) * rampe;   // cordillère (volcans)
+				rug += 0.5 * conv * gauss(b - 160000.0, 160000.0);
+			} else if (c.continentale || a.vieille > c.vieille) {
+				h -= 3500.0 * conv * gauss(b - 45000.0, 35000.0) * rampe;    // fosse : cette plaque plonge
+			} else {
+				h += 5000.0 * conv * gauss(b - 110000.0, 45000.0) * rampe;   // arc d'îles volcaniques
+				rug += 0.5 * conv * gauss(b - 110000.0, 60000.0);
+			}
+		} else if (conv < 0) {
+			double e = -conv;
+			if (!a.continentale && !c.continentale) {
+				h += 2500.0 * e * gauss(b, 350000.0);               // dorsale
+			} else if (a.continentale && c.continentale) {
+				h += e * (-1800.0 * gauss(b, 40000.0) + 700.0 * gauss(b - 90000.0, 40000.0)); // rift
+				rug += 0.3 * e * gauss(b, 120000.0);
+			}
+		}
+	}
+	// Points chauds : des volcans en chaîne, du plus jeune (haut) au plus vieux (usé, sous la mer).
+	for (const lumiere::PointChaud &pc : points_chauds) {
+		if (d.dot(pc.dir) < 0.9) continue; // à plus de ~2 500 km : rien
+		for (int k = 0; k < 6; k++) {
+			double ang = k * 160000.0 / rayon;
+			Vec3d c = (pc.dir * std::cos(ang) + pc.pas * std::sin(ang));
+			double s = std::acos(std::clamp(d.dot(c), -1.0, 1.0)) * rayon;
+			if (s > 200000.0) continue;
+			double hv = pc.hauteur * std::pow(0.78, k);
+			h += hv * gauss(s, 55000.0);
+			rug += 0.4 * gauss(s, 70000.0);
+		}
+	}
+	if (rugueux) *rugueux = std::clamp(rug, 0.2, 1.0);
+	return h * facteur_relief;
+}
+
+PackedFloat64Array ArbreLumiere::regler_mers(int p_nb, double p_part, double p_volume, int p_genre) {
+	plaques.clear();
+	points_chauds.clear();
+	genre_mer = 0;
+	niveau_mer = -1.0e30;
+	part_mer = 0;
+	int n = std::clamp(p_nb, 0, 60);
+	uint64_t g = graine ^ 0x9C1A9E5ULL;
+	auto hasard = [&](uint64_t k) { return (double)(melanger(g ^ (k * 0x9E3779B97F4A7C15ULL)) >> 11) / 9007199254740992.0; };
+	auto direction = [&](uint64_t k) {
+		double z = 2.0 * hasard(k) - 1.0, a = 6.283185307179586 * hasard(k + 1);
+		double r = std::sqrt(std::max(0.0, 1.0 - z * z));
+		return Vec3d(r * std::cos(a), z, r * std::sin(a));
+	};
+	for (int i = 0; i < n; i++) {
+		lumiere::Plaque p;
+		p.centre = direction(100 + i * 8);
+		// vitesse : un axe au hasard, de 0,3 à 1 (seuls les écarts entre plaques comptent)
+		p.omega = direction(101 + i * 8 + 2) * (0.3 + 0.7 * hasard(101 + i * 8 + 4));
+		// tailles variées (la Terre a 7 grandes plaques et beaucoup de petites)
+		p.poids = 0.25 * std::pow(hasard(101 + i * 8 + 5), 2.0);
+		p.vieille = hasard(101 + i * 8 + 6);
+		plaques.push_back(p);
+	}
+	// Échantillons de la surface (spirale de Fibonacci : des points également répartis).
+	const int E = 6000;
+	std::vector<Vec3d> ech(E);
+	for (int k = 0; k < E; k++) {
+		double z = 1.0 - (2.0 * k + 1.0) / E;
+		double r = std::sqrt(std::max(0.0, 1.0 - z * z));
+		double a = k * 2.399963229728653;
+		ech[k] = Vec3d(r * std::cos(a), z, r * std::sin(a));
+	}
+	if (n > 0) {
+		// Part continentale : on rend continentales des plaques (dans un ordre tiré au hasard) jusqu'à la
+		// part voulue de la surface.
+		std::vector<int> aire(n, 0);
+		for (const Vec3d &e : ech) {
+			int best = 0;
+			double bd = 1e9;
+			for (int i = 0; i < n; i++) {
+				double dd = std::acos(std::clamp(e.dot(plaques[i].centre), -1.0, 1.0)) - plaques[i].poids;
+				if (dd < bd) { bd = dd; best = i; }
+			}
+			aire[best]++;
+		}
+		std::vector<int> ordre(n);
+		for (int i = 0; i < n; i++) ordre[i] = i;
+		for (int i = n - 1; i > 0; i--) {
+			int j = (int)(hasard(9000 + i) * (i + 1));
+			std::swap(ordre[i], ordre[std::min(j, i)]);
+		}
+		double cumul = 0;
+		for (int i : ordre) {
+			if (cumul >= p_part * E) break;
+			// on évite de dépasser de beaucoup : une plaque trop grande est sautée
+			if (cumul + aire[i] > (p_part + 0.12) * E && cumul > 0) continue;
+			plaques[i].continentale = true;
+			cumul += aire[i];
+		}
+		// Points chauds (2 à 6), où la plaque les emporte.
+		int nc = 2 + (int)(hasard(7000) * 5.0);
+		for (int k = 0; k < nc; k++) {
+			lumiere::PointChaud pc;
+			pc.dir = direction(7100 + k * 4);
+			int best = 0;
+			double bd = 1e9;
+			for (int i = 0; i < n; i++) {
+				double dd = std::acos(std::clamp(pc.dir.dot(plaques[i].centre), -1.0, 1.0)) - plaques[i].poids;
+				if (dd < bd) { bd = dd; best = i; }
+			}
+			Vec3d v = plaques[best].omega.cross(pc.dir);
+			v = v - pc.dir * v.dot(pc.dir);
+			if (v.length() < 1e-6) v = Vec3d(0, 1, 0).cross(pc.dir);
+			pc.pas = v.normalized(); // la plaque emporte les vieux volcans dans le sens où elle avance
+			pc.hauteur = plaques[best].continentale ? 2500.0 : 5200.0 + 1500.0 * hasard(7101 + k * 4);
+			points_chauds.push_back(pc);
+		}
+	}
+	calculer_relief_max();
+	PackedFloat64Array res;
+	if (p_genre > 0 && p_volume > 0) {
+		// Niveau de la mer : l'eau remplit les creux. On cherche le niveau L où le volume sous L (au-dessus du
+		// sol) vaut le volume d'eau (dichotomie). Détails jusqu'à ~60 km : les plus petits ne changent presque
+		// rien au volume.
+		int oct = 6 + decalage;
+		std::vector<double> hs(E);
+		double hmin = 1e30, hmax = -1e30;
+		for (int k = 0; k < E; k++) {
+			hs[k] = hauteur(ech[k], oct);
+			hmin = std::min(hmin, hs[k]);
+			hmax = std::max(hmax, hs[k]);
+		}
+		double aire = 4.0 * 3.141592653589793 * rayon * rayon / E;
+		double lo = hmin, hi = hmax + p_volume / (aire * E) + 1.0;
+		for (int it = 0; it < 60; it++) {
+			double L = 0.5 * (lo + hi);
+			double v = 0;
+			for (double h : hs) v += std::max(0.0, L - h);
+			if (v * aire < p_volume) lo = L; else hi = L;
+		}
+		niveau_mer = 0.5 * (lo + hi);
+		int couvert = 0;
+		for (double h : hs) if (h < niveau_mer) couvert++;
+		part_mer = (double)couvert / E;
+		genre_mer = std::clamp(p_genre, 1, 2);
+	}
+	calculer_relief_max();
+	tout_oublier();
+	res.push_back(genre_mer > 0 ? niveau_mer : -1.0e30);
+	res.push_back(part_mer);
+	return res;
+}
+
+PackedFloat64Array ArbreLumiere::lieu_plaques(const PackedFloat64Array &p) const {
+	Vec3d d = Vec3d(p[0], p[1], p[2]).normalized();
+	double rug = 1.0;
+	double h = continent(d, &rug);
+	int best = -1;
+	if (!plaques.empty()) {
+		double bd = 1e9;
+		// (sans la torsion des bords : seulement pour les tests et la fiche)
+		for (int i = 0; i < (int)plaques.size(); i++) {
+			double dd = std::acos(std::clamp(d.dot(plaques[i].centre), -1.0, 1.0)) - plaques[i].poids;
+			if (dd < bd) { bd = dd; best = i; }
+		}
+	}
+	double sol = hauteur(d, 28 + decalage);
+	PackedFloat64Array r;
+	r.push_back(h);
+	r.push_back(rug);
+	r.push_back(best);
+	r.push_back(best >= 0 && plaques[best].continentale ? 1.0 : 0.0);
+	r.push_back(genre_mer > 0 ? std::max(0.0, niveau_mer - sol) : 0.0);
+	return r;
 }
 
 // Un détail du relief. Octaves 2 à 7 : des crêtes (chaînes de montagnes). Étape 7, octaves 17 à 25
@@ -509,7 +775,7 @@ void ArbreLumiere::finir_calcul(Morceau &m, const Morceau *parent, int k) const 
 	Vec3d pos[NB_COINS];
 	Vec3d somme;
 	for (int i = 0; i < NB_COINS; i++) {
-		double h = lumiere_coin(dir[i], nais[i], m.albedo[i], m.direction[i], m.horizon[i]);
+		double h = lumiere_coin(dir[i], nais[i], m.albedo[i], m.direction[i], m.horizon[i], &m.eau[i]);
 		pos[i] = dir[i] * (rayon + h);
 		somme = somme + pos[i];
 	}
@@ -612,9 +878,10 @@ void ArbreLumiere::repere_lieu(const Vec3d &d, Vec3d &t1, Vec3d &t2) {
 // hauteur de l'horizon dans 4 directions. Tout ne dépend que de la direction du coin et de son niveau
 // de naissance : deux morceaux qui partagent ce coin trouvent exactement la même chose (pas de couture).
 double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], float direction[3],
-		float horizon[NB_AZIMUTS]) const {
+		float horizon[NB_AZIMUTS], float *eau) const {
 	int oct = std::max(0, nais - 1);
 	couleur_sol(d, oct, albedo);
+	if (eau) *eau = 0.0f;
 	// Pente du relief : différences de hauteur à l'écart des coins de ce niveau, de part et d'autre.
 	// Chaque détail (octave) est gardé à part : sa pente sert ensuite pour l'horizon.
 	double e = 1.0515 * rayon / std::ldexp(1.0, nais) * 0.5;
@@ -626,16 +893,30 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	double v0[40], g1[40], g2[40];
 	double h0 = 0, hp[4] = { 0, 0, 0, 0 };
 	Vec3d p0 = d * rayon;
+	// Étape 4 des planètes : la grande forme des plaques, et la rugosité de chaque point.
+	double rug0 = 1.0, rugj[4] = { 1, 1, 1, 1 };
+	if (!plaques.empty()) {
+		h0 = continent(d, &rug0);
+		for (int j = 0; j < 4; j++) {
+			hp[j] = continent(u_pts[j], &rugj[j]);
+		}
+	}
+	double gc1 = (hp[0] - hp[1]) / (2.0 * e), gc2 = (hp[2] - hp[3]) / (2.0 * e);
 	for (int n = 0; n < oct; n++) {
-		v0[n] = octave(p0, n);
+		v0[n] = octave(p0, n) * facteur_octave(n, rug0);
 		double o[4];
 		for (int j = 0; j < 4; j++) {
-			o[j] = octave(u_pts[j] * rayon, n);
+			o[j] = octave(u_pts[j] * rayon, n) * facteur_octave(n, rugj[j]);
 			hp[j] += o[j];
 		}
 		h0 += v0[n];
 		g1[n] = (o[0] - o[1]) / (2.0 * e);
 		g2[n] = (o[2] - o[3]) / (2.0 * e);
+	}
+	// La mer est plate : la surface vue est celle de l'eau là où le sol est plus bas.
+	const bool mer = genre_mer > 0;
+	if (mer) {
+		for (int j = 0; j < 4; j++) hp[j] = std::max(hp[j], niveau_mer);
 	}
 	auto point = [&](int j) { return u_pts[j] * (rayon + hp[j]); };
 	Vec3d gx = point(0) - point(1);
@@ -672,7 +953,8 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	// qu'incliner le sol à cette échelle, suivent leur pente ; les plus petits ne cachent presque rien
 	// de si loin. La courbure de la planète fait baisser le sol au loin (D² / 2R).
 	double prefixe1[41], prefixe2[41];
-	prefixe1[0] = prefixe2[0] = 0;
+	prefixe1[0] = gc1; // la pente des plaques (très grande forme) compte toujours
+	prefixe2[0] = gc2;
 	for (int q = 0; q < oct; q++) {
 		prefixe1[q + 1] = prefixe1[q] + g1[q];
 		prefixe2[q + 1] = prefixe2[q] + g2[q];
@@ -697,15 +979,56 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 				if (n_hi >= n_lo) {
 					Vec3d q = (d + axes[j] * (D / rayon)).normalized() * rayon;
 					for (int o = n_lo; o <= n_hi; o++) {
-						dh += octave(q, o) - v0[o];
+						dh += octave(q, o) * facteur_octave(o, rug0) - v0[o];
 					}
 				}
+			} else {
+				dh = (gc1 * signe1[j] + gc2 * signe2[j]) * D;
+			}
+			if (mer) {
+				// la mer cache le sol plus bas qu'elle, et un lieu sous la mer voit depuis sa surface
+				dh = std::max(h0 + dh, niveau_mer) - std::max(h0, niveau_mer);
 			}
 			dh -= D * D / (2.0 * rayon);
 			meilleur = std::max(meilleur, std::atan2(dh, D));
 			D *= pas < 3 ? 2.0 : 4.0;
 		}
 		horizon[j] = (float)meilleur;
+	}
+	if (mer) {
+		double prof = niveau_mer - h0;
+		if (prof > 0) {
+			if (genre_mer == 2) {
+				// Banquise : glace de mer (albédo 0,5 à 0,7), presque lisse.
+				const float glace[3] = { 0.62f, 0.68f, 0.74f };
+				for (int i = 0; i < 3; i++) albedo[i] = glace[i];
+				direction[0] = (float)(d.x * 0.98);
+				direction[1] = (float)(d.y * 0.98);
+				direction[2] = (float)(d.z * 0.98);
+				return niveau_mer;
+			}
+			// Mer liquide : la lumière qui ressort de l'eau. L'eau absorbe le rouge en quelques mètres, le vert
+			// en une quinzaine, le bleu en une cinquantaine (eau pure : 0,35 ; 0,06 ; 0,02 par mètre). Près du
+			// rivage on voit le fond (aller et retour : 2 × la profondeur) ; au large, il ne reste que la lumière
+			// bleue renvoyée par l'eau elle-même (~1 à 2 %). Le reflet du ciel et du Soleil est ajouté au dessin.
+			const double k[3] = { 0.35, 0.06, 0.02 };
+			const double fond_mer[3] = { 0.0025, 0.009, 0.022 };
+			for (int i = 0; i < 3; i++) {
+				double t = std::exp(-2.0 * k[i] * prof);
+				albedo[i] = (float)(fond_mer[i] + ((double)albedo[i] - fond_mer[i]) * t);
+			}
+			direction[0] = (float)d.x;
+			direction[1] = (float)d.y;
+			direction[2] = (float)d.z;
+			if (eau) *eau = 1.0f;
+			return niveau_mer;
+		}
+		if (genre_mer == 1 && h0 - niveau_mer < 12.0) {
+			// Plage : du sable, plus clair, juste au-dessus de l'eau.
+			const float sable[3] = { 0.32f, 0.27f, 0.19f };
+			double w = 1.0 - lisse((h0 - niveau_mer) / 12.0);
+			for (int i = 0; i < 3; i++) albedo[i] = (float)(albedo[i] + (sable[i] - albedo[i]) * w);
+		}
 	}
 	return h0;
 }
@@ -1023,7 +1346,7 @@ void ArbreLumiere::ecrire_place(int p, const Morceau &m) {
 		}
 		r[o + 3] = 255;
 		r[o + 7] = 255;
-		r[o + 11] = 255;
+		r[o + 11] = octet(1.0 - m.eau[k]); // étape 4 des planètes : 255 = terre, 0 = mer liquide
 		// Étape 7 : l'horizon (4 azimuts), codé par la racine de sa hauteur : plus de finesse près de 0
 		// (là où le Soleil se couche derrière les cailloux).
 		for (int q = 0; q < NB_AZIMUTS; q++) {
@@ -1402,6 +1725,11 @@ void ArbreLumiere::configurer(double p_rayon, int64_t p_graine, int p_places) {
 	}
 	clarte_haut = 0.17;
 	clarte_bas = 0.075;
+	plaques.clear();
+	points_chauds.clear();
+	niveau_mer = -1.0e30;
+	genre_mer = 0;
+	part_mer = 0;
 	calculer_relief_max();
 	pistes.clear();
 	tout_oublier();
@@ -1411,6 +1739,9 @@ void ArbreLumiere::calculer_relief_max() {
 	relief_max = 0;
 	for (int n = 0; n < 40; n++) {
 		relief_max += amplitude(n) * ((n >= cail_min && n <= cail_max) ? 1.5 : 1.0);
+	}
+	if (!plaques.empty()) {
+		relief_max += 12000.0 * facteur_relief; // fonds, fosses, chaînes et volcans des plaques
 	}
 }
 
@@ -1488,7 +1819,13 @@ double ArbreLumiere::part_visible(const PackedFloat64Array &p, const PackedFloat
 }
 
 double ArbreLumiere::hauteur_sol(const PackedFloat64Array &p) const {
-	return hauteur(Vec3d(p[0], p[1], p[2]).normalized(), 28 + decalage);
+	double h = hauteur(Vec3d(p[0], p[1], p[2]).normalized(), 28 + decalage);
+	// Étape 4 des planètes : une mer gelée (banquise) porte le vaisseau ; une mer liquide non (c'est la
+	// physique du vaisseau qui la traite : poussée d'Archimède, freinage de l'eau).
+	if (genre_mer == 2) {
+		h = std::max(h, niveau_mer);
+	}
+	return h;
 }
 
 int ArbreLumiere::niveau_de(int64_t a) {
@@ -1598,6 +1935,10 @@ void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("configurer", "rayon", "graine", "places"), &ArbreLumiere::configurer);
 	ClassDB::bind_method(D_METHOD("regler_seuils", "couper_px", "fusionner_px"), &ArbreLumiere::regler_seuils);
 	ClassDB::bind_method(D_METHOD("regler_aspect", "facteur_relief", "couleurs"), &ArbreLumiere::regler_aspect);
+	ClassDB::bind_method(D_METHOD("regler_mers", "nb_plaques", "part_continents", "volume_eau", "genre"), &ArbreLumiere::regler_mers);
+	ClassDB::bind_method(D_METHOD("get_niveau_mer"), &ArbreLumiere::get_niveau_mer);
+	ClassDB::bind_method(D_METHOD("get_genre_mer"), &ArbreLumiere::get_genre_mer);
+	ClassDB::bind_method(D_METHOD("lieu_plaques", "direction"), &ArbreLumiere::lieu_plaques);
 	ClassDB::bind_method(D_METHOD("get_rayon"), &ArbreLumiere::get_rayon);
 	ClassDB::bind_method(D_METHOD("get_relief_max"), &ArbreLumiere::get_relief_max);
 	ClassDB::bind_method(D_METHOD("choisir", "camera", "axes", "tan_h", "tan_v", "hauteur_px", "temps"), &ArbreLumiere::choisir);
