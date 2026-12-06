@@ -42,8 +42,8 @@ const FOND_CENTRE := 7.0e-4
 static var _efficacite_soleil := -1.0
 
 var nombre := 0
-const PLACES_EN_PLUS := 20              # planète et lune vues de loin (lumiere_jeu.gd), puis 10 planètes
-                                         # d'une autre étoile et 8 lunes (reperes.gd, regler_planetes)
+const PLACES_EN_PLUS := 40              # planète et lune vues de loin (lumiere_jeu.gd), puis 10 planètes
+                                         # d'une autre étoile, 8 lunes et 20 gros astéroïdes (reperes.gd)
 var ascension := PackedFloat32Array()  # rad
 var declinaison := PackedFloat32Array()
 var magnitude := PackedFloat32Array()

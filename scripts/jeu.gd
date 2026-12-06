@@ -31,6 +31,7 @@ const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
 const CarteSysteme = preload("res://scripts/galaxie/carte_systeme.gd")
+const Asteroides = preload("res://scripts/galaxie/asteroides.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const CielJeu = preload("res://scripts/galaxie/ciel_jeu.gd")
 const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
@@ -1297,7 +1298,7 @@ func construire_carte_systeme(id := ""):
 			return null
 		var liste: Array = Planetes.systeme(e, int(galaxie.graine))
 		c.nom_systeme = String(e["nom"])
-		c.corps = CarteSysteme.corps_galaxie(e, liste)
+		c.corps = CarteSysteme.corps_galaxie(e, liste, Asteroides.du_systeme(e, liste, int(galaxie.graine)))
 		if not liste.is_empty():
 			c.normale = liste[0]["plan_systeme"]
 		var ici: bool = s.get("galaxie", "") == id
@@ -2123,6 +2124,28 @@ func _barre(x: float) -> String:
 	return "#".repeat(n) + ".".repeat(10 - n)
 
 
+## Astéroïdes (06/12) : dans une ceinture, le caillou le plus proche (recalculé chaque seconde).
+var _champ := {}
+var _champ_ms := -100000
+
+
+func _ligne_ceinture() -> String:
+	if Time.get_ticks_msec() - _champ_ms > 1000:
+		_champ_ms = Time.get_ticks_msec()
+		_champ = reperes.champ_asteroides(vaisseau)
+	if _champ.is_empty():
+		return ""
+	var nom := String(_champ["ceinture"]["nom"])
+	var vois: Array = _champ["voisins"]
+	if vois.is_empty():
+		return "CEINTURE      %s · aucun caillou de plus de 10 m à portée" % nom
+	var c: Dictionary = vois[0]
+	var vc: Vector3 = c["v"]
+	var dv := (vc - Vector3(vaisseau.vx, vaisseau.vy, vaisseau.vz)).length()
+	return "CEINTURE      %s · caillou le plus proche : %s à %s (%s par rapport à vous)" % [nom,
+		Asteroides._distance(float(c["diametre"])), Asteroides._distance(float(c["distance"])), _vitesse_txt(dv)]
+
+
 func _mettre_a_jour_hud() -> void:
 	var o: Dictionary = vaisseau.orbite()
 	var orbite_txt := ""
@@ -2143,6 +2166,9 @@ func _mettre_a_jour_hud() -> void:
 	lignes.append(_ligne_einstein())
 	lignes.append("ALTITUDE      %s" % _distance(vaisseau.altitude()))
 	lignes.append("ORBITE        %s" % orbite_txt)
+	var ceinture := _ligne_ceinture()
+	if ceinture != "":
+		lignes.append(ceinture)
 	lignes.append(_ligne_air())
 	lignes.append(_ligne_cabine())
 	lignes.append("RESSENTI      %.2f g" % (vaisseau.acceleration_ressentie.length() / VaisseauPhysique.G0))

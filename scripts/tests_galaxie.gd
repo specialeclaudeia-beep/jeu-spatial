@@ -10,6 +10,9 @@ const Reperes = preload("res://scripts/physique/reperes.gd")
 const CielGalaxie = preload("res://scripts/galaxie/ciel_galaxie.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const CarteSysteme = preload("res://scripts/galaxie/carte_systeme.gd")
+const Asteroides = preload("res://scripts/galaxie/asteroides.gd")
+const Anneaux = preload("res://scripts/galaxie/anneaux.gd")
+const AnneauxDessin = preload("res://scripts/anneaux/anneaux_dessin.gd")
 const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
 const AirPlanete = preload("res://scripts/physique/air_planete.gd")
 const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
@@ -32,6 +35,10 @@ func _ready() -> void:
 	_tests_air_planetes()
 	_tests_banquise()
 	await _tests_aller_planete()
+	_tests_asteroides()
+	await _tests_aller_asteroide()
+	_tests_anneaux()
+	await _tests_aller_anneaux()
 	_tests_ciel()
 	await _tests_ciel_en_jeu()
 	print("=== Galaxie : %d / %d réussis ===" % [reussis, reussis + rates])
@@ -604,13 +611,15 @@ func _tests_carte_systeme() -> void:
 	var i_planete := -1
 	for p in liste:
 		attendu += 1 + (p["lunes"] as Array).size()
+	var ast := Asteroides.du_systeme(e, liste, int(g.graine))
+	attendu += (ast["ceintures"] as Array).size() + (ast["asteroides"] as Array).size()
 	for k in c.corps.size():
 		if c.corps[k]["genre"] == "planete" and i_planete < 0:
 			i_planete = k
 	c.choisir(i_planete, true)
 	await _attendre(2)
 	_resultat(jeu.carte_galaxie == null and c != null and c.corps.size() == attendu and c.fiche.text.contains("masse") and c.fiche.text.contains("UA"),
-		"Carte du système d'une autre étoile", "%s : %d astres (étoile, planètes, lunes) ; fiche : %s" % [e["nom"], c.corps.size(), c.fiche.text.replace("\n", " | ").left(220)])
+		"Carte du système d'une autre étoile", "%s : %d astres (étoile, planètes, lunes, ceintures, astéroïdes) ; fiche : %s" % [e["nom"], c.corps.size(), c.fiche.text.replace("\n", " | ").left(220)])
 	jeu.fermer_carte_systeme()
 	# l'écran du milieu du cockpit en mode carte (F11) : le modèle du système où l'on est
 	jeu.ecran_carte = true
@@ -1009,3 +1018,356 @@ func _tests_aller_planete() -> void:
 		"Retour à la maison", "Terre et Lune dessinées de nouveau")
 	jeu.queue_free()
 	await _attendre(3)
+
+
+# =====================================================================
+# ASTÉROÏDES ET CEINTURES (06/12/2026, étapes A et B)
+# =====================================================================
+## Une étoile proche avec une ceinture principale (et ses trous de Kirkwood).
+func _systeme_avec_ceinture(g) -> Array:
+	for x in g.etoiles_autour(g.maison, 40.0, 0.7):
+		if x.has("compagnon"):
+			continue
+		var pl := Planetes.systeme(x, int(g.graine))
+		var s := Asteroides.du_systeme(x, pl, int(g.graine))
+		for c in s["ceintures"]:
+			if c["genre"] == "principale" and not (c["trous"] as Array).is_empty():
+				return [x, pl, s]
+	return []
+
+
+func _tests_asteroides() -> void:
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var trouve := _systeme_avec_ceinture(g)
+	if trouve.is_empty():
+		_resultat(false, "Système avec une ceinture", "aucun dans 40 pc")
+		return
+	var e: Dictionary = trouve[0]
+	var pl: Array = trouve[1]
+	var s: Dictionary = trouve[2]
+	var c: Dictionary = s["ceintures"][0]
+	var gk: Dictionary = pl[int(c["geante"])]
+	var ag := float(gk["a"])
+	var t0: Dictionary = c["trous"][0]
+	var res: String = t0["resonance"]
+	var p_ := float(res.get_slice(":", 0))
+	var q_ := float(res.get_slice(":", 1))
+	_resultat(absf(float(t0["a"]) / ag - pow(q_ / p_, 2.0 / 3.0)) < 1e-9 and float(c["a_min"]) >= ag * pow(0.25, 2.0 / 3.0) - 1e-9
+		and float(c["a_max"]) <= ag * pow(0.5, 2.0 / 3.0) + 1e-9,
+		"Ceinture et trous de Kirkwood", "%s : ceinture de %.2f à %.2f UA, géante à %.2f UA ; trou %s à %.3f UA (= a × (%d/%d)^(2/3))" % [
+			e["nom"], c["a_min"], c["a_max"], ag, res, t0["a"], int(q_), int(p_)])
+	# le trou est presque vide, la ceinture à côté non
+	var plan: Vector3 = c["plan"]
+	var ex := (Vector3.RIGHT - plan * plan.x).normalized()
+	var at := float(t0["a"]) * Planetes.UA
+	var a_cote := at + 6.0 * float(t0["largeur"]) * Planetes.UA
+	var d_trou := Asteroides.densite(c, PackedFloat64Array([ex.x * at, ex.y * at, ex.z * at]), 1000.0)
+	var d_cote := Asteroides.densite(c, PackedFloat64Array([ex.x * a_cote, ex.y * a_cote, ex.z * a_cote]), 1000.0)
+	_resultat(d_trou < 0.1 * d_cote and d_cote > 0.0, "Le trou de Kirkwood est vide", "densité dans le trou : %s du reste" % Planetes._court(d_trou / d_cote))
+	# une vraie ceinture est presque vide
+	var esp := Asteroides.espacement(c, 1000.0)
+	var esp10 := Asteroides.espacement(c, 10.0)
+	_resultat(esp > 1.0e8 and esp10 > 5.0e6, "Une ceinture est presque vide",
+		"entre deux cailloux de plus de 1 km : %s ; de plus de 10 m : %s" % [Asteroides._distance(esp), Asteroides._distance(esp10)])
+	# les gros astéroïdes : du plus gros au plus petit, tas de gravats sous 10 km, lents, troyens à 60°
+	var asts: Array = s["asteroides"]
+	var ordre := true
+	var gravats_ok := true
+	var n_gravats := 0
+	for k in asts.size():
+		var a: Dictionary = asts[k]
+		if bool(a["gravats"]):
+			n_gravats += 1
+			gravats_ok = gravats_ok and float(a["jour"]) >= Asteroides.ROTATION_MIN and float(a["densite"]) < 2700.0 \
+				and float(a["v_liberation"]) < 0.01
+	for k in range(1, 4):
+		ordre = ordre and float(asts[k]["diametre"]) < float(asts[k - 1]["diametre"])
+	_resultat(ordre and gravats_ok and n_gravats >= 1, "Gros astéroïdes et tas de gravats",
+		"%s (%s km), %s (%s km)… ; %d tas de gravats, tous plus lents que 2,2 h, vitesse de libération < 10 m/s" % [
+			asts[0]["nom"], Planetes._milliers(float(asts[0]["diametre"]) / 1000.0), asts[1]["nom"],
+			Planetes._milliers(float(asts[1]["diametre"]) / 1000.0), n_gravats])
+	var troyen := {}
+	for a in asts:
+		if a["type"] == Asteroides.TROYEN and String(a["ceinture"]).begins_with("troyens L4 de " + String(gk["nom"])):
+			troyen = a
+	if not troyen.is_empty():
+		var tt := 1.0e8
+		var pg := Planetes.position(gk, tt)
+		var pt := Planetes.position(troyen, tt)
+		var vg := Vector3(pg[0], pg[1], pg[2]).normalized()
+		var vt := Vector3(pt[0], pt[1], pt[2]).normalized()
+		var ang := rad_to_deg(vg.signed_angle_to(vt, gk["normale"]))
+		_resultat(ang > 40.0 and ang < 80.0, "Troyen 60° devant sa géante", "%s : %.1f° devant %s (après 3 ans)" % [troyen["nom"], ang, gk["nom"]])
+	# les cailloux autour du vaisseau : toujours les mêmes, chacun à la vitesse de son orbite
+	var mid := 0.5 * (float(c["a_min"]) + float(c["a_max"])) * Planetes.UA
+	var x := PackedFloat64Array([ex.x * mid, ex.y * mid, ex.z * mid])
+	var gm := float(pl[0]["gm_etoile"])
+	var t1 := Time.get_ticks_usec()
+	var v1 := Asteroides.voisins(s["ceintures"], x, 5000.0, 0.0, gm, 7)
+	var ms := (Time.get_ticks_usec() - t1) / 1000.0
+	var v2 := Asteroides.voisins(s["ceintures"], x, 5000.0, 0.0, gm, 7)
+	var meme := v1.size() == v2.size() and (v1.is_empty() or _dist(v1[0]["p"], v2[0]["p"]) == 0.0)
+	var vit_ok := true
+	for q in v1:
+		var pq: PackedFloat64Array = q["p"]
+		var rq := Vector3(pq[0], pq[1], pq[2])
+		var rp := (rq - plan * rq.dot(plan)).length()
+		vit_ok = vit_ok and absf((q["v"] as Vector3).length() / sqrt(gm / rp) - 1.0) < 0.01
+	_resultat(meme and vit_ok and not v1.is_empty() and float(v1[0]["distance"]) > 1.0e6, "Cailloux autour du vaisseau",
+		"%d cailloux de plus de 10 m trouvés en %.1f ms ; le plus proche : %s à %s ; vitesse de leur orbite" % [v1.size(), ms,
+			Asteroides._distance(float(v1[0]["diametre"])) if not v1.is_empty() else "-", Asteroides._distance(float(v1[0]["distance"])) if not v1.is_empty() else "-"])
+	# la carte du système : les ceintures et les gros astéroïdes, avec leurs fiches
+	var corps := CarteSysteme.corps_galaxie(e, pl, s)
+	var n_c := 0
+	var n_a := 0
+	var fiche_c := ""
+	for k in corps.size():
+		if corps[k]["genre"] == "ceinture":
+			n_c += 1
+			if fiche_c == "":
+				fiche_c = corps[k]["fiche"]
+		elif corps[k]["genre"] == "asteroide":
+			n_a += 1
+	_resultat(n_c == (s["ceintures"] as Array).size() and n_a == asts.size() and fiche_c.contains("Kirkwood"), "Ceintures sur la carte",
+		"%d ceintures, %d astéroïdes ; %s" % [n_c, n_a, fiche_c.replace("\n", " | ").left(200)])
+
+
+func _tests_aller_asteroide() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var g = jeu.galaxie
+	var trouve := _systeme_avec_ceinture(g)
+	if trouve.is_empty():
+		jeu.queue_free()
+		return
+	var e: Dictionary = trouve[0]
+	var pl: Array = trouve[1]
+	var s: Dictionary = trouve[2]
+	# le plus petit astéroïde de la ceinture principale (quelques centaines de m)
+	var ka := -1
+	for k in (s["asteroides"] as Array).size():
+		var a: Dictionary = s["asteroides"][k]
+		if a["ceinture"] == "ceinture principale" and (ka < 0 or float(a["diametre"]) < float(s["asteroides"][ka]["diametre"])):
+			ka = k
+	var k := pl.size() + ka
+	jeu.sauter_vers_planete(String(e["id"]), k)
+	await _attendre(5)
+	var v = jeu.vaisseau
+	var r = jeu.reperes
+	var l = jeu.lumiere
+	var p: Dictionary = r.planete_visitee()
+	_resultat(r.planete_ici == k and Asteroides.est_asteroide(p) and absf(v.gm / Planetes.gm(p) - 1.0) < 1e-9 and l.visite.get("nom", "") == p["nom"]
+		and not v.ecrase and v.altitude() > 0.0,
+		"Saut vers un astéroïde", "%s (%s, %s m) : à %.0f m de son sol ; dessiné : %s" % [p["nom"], p["forme"], Planetes._milliers(float(p["diametre"])),
+			v.altitude(), str(l.visite.get("nom", "") == p["nom"])])
+	# ses bosses : bien plus marquées qu'une planète (patate), mais le sol dessiné est celui de la physique
+	var hmin := INF
+	var hmax := -INF
+	for i in 400:
+		var zf := 1.0 - (2.0 * i + 1.0) / 400.0
+		var rf := sqrt(maxf(0.0, 1.0 - zf * zf))
+		var d := Vector3(rf * cos(i * 2.39996323), zf, rf * sin(i * 2.39996323))
+		var h: float = l.hauteur_sol_planete(d.x * l.rayon, d.y * l.rayon, d.z * l.rayon)
+		hmin = minf(hmin, h)
+		hmax = maxf(hmax, h)
+	var bosses: float = (hmax - hmin) / l.rayon
+	_resultat(bosses > 0.15 and bosses < 1.2, "Forme de patate", "bosses de %.0f %% de son rayon (%.0f m à %.0f m)" % [100.0 * bosses, hmin, hmax])
+	# se poser : la pesanteur est minuscule
+	# (à cette pesanteur, le vaisseau met une dizaine de secondes à descendre le dernier centimètre : on vérifie
+	# qu'il reste là, sans rebondir vers l'espace)
+	v.poser_au_sol(Vector3(0.3, 0.9, 0.2).normalized(), Vector3(1.0, 0.0, 0.0))
+	jeu.gaz = 0.0
+	var alt0: float = v.altitude()
+	await _attendre(120)
+	var dalt: float = v.altitude() - alt0
+	var vv: float = v.vitesse_verticale()
+	_resultat(not v.ecrase and absf(dalt) < 0.3 and absf(vv) < 0.05, "Posé sur l'astéroïde",
+		"reste posé : bouge de %.3f m en 2 s (vitesse verticale %.4f m/s) ; pesanteur : %s" % [dalt, vv, Asteroides.pesanteur_texte(float(p["gravite"]))])
+	# repartir d'un petit saut : 2 fois sa vitesse de libération suffit à le quitter pour toujours
+	var vlib := float(p["v_liberation"]) * 1000.0
+	var hd := Vector3(v.px, v.py, v.pz).normalized()
+	v.au_sol = false
+	v.placer_en_orbite(v.rayon_planete * 0.6)
+	v.px = hd.x * v.rayon_planete * 1.6
+	v.py = hd.y * v.rayon_planete * 1.6
+	v.pz = hd.z * v.rayon_planete * 1.6
+	var w := Vector3(v.px, v.py, v.pz).normalized() * vlib * 2.0
+	v.vx = w.x
+	v.vy = w.y
+	v.vz = w.z
+	v._lire_vitesse()
+	var o: Dictionary = v.orbite()
+	_resultat(o["apo"] == INF, "Un saut suffit pour partir", "vitesse de libération %s : à %s, on s'en va pour toujours" % [
+		Asteroides.vitesse_texte(vlib), Asteroides.vitesse_texte(2.0 * vlib)])
+	# la ceinture : quitter l'astéroïde, se placer au milieu de la ceinture, le caillou le plus proche
+	var c: Dictionary = s["ceintures"][0]
+	r.sortir_planete(v)
+	var plan: Vector3 = c["plan"]
+	var ex := (Vector3.RIGHT - plan * plan.x).normalized()
+	var mid := 0.5 * (float(c["a_min"]) + float(c["a_max"])) * Planetes.UA
+	v.px = ex.x * mid
+	v.py = ex.y * mid
+	v.pz = ex.z * mid
+	var ch: Dictionary = r.champ_asteroides(v)
+	var vois: Array = ch.get("voisins", [])
+	_resultat(not ch.is_empty() and ch["ceinture"]["nom"] == c["nom"] and not vois.is_empty() and float(vois[0]["distance"]) > 1.0e5,
+		"Dans la ceinture", "%s ; %s" % [String(ch.get("ceinture", {}).get("nom", "?")), jeu._ligne_ceinture() if ch.size() > 0 else ""])
+	jeu.queue_free()
+	await _attendre(3)
+
+
+# =====================================================================
+# Étape C du chantier des astéroïdes : les anneaux des géantes
+# =====================================================================
+
+## [étoile, planètes, indice] d'une géante dont les anneaux sont du genre voulu, à moins de 40 pc.
+func _geante_anneaux(g, genre: String) -> Array:
+	for x in g.etoiles_autour(g.maison, 40.0, 0.7):
+		if x.has("compagnon"):
+			continue
+		var pl := Planetes.systeme(x, int(g.graine))
+		Asteroides.du_systeme(x, pl, int(g.graine))
+		for k in pl.size():
+			var an: Dictionary = pl[k].get("anneaux", {})
+			if not an.is_empty() and String(an["genre"]) == genre:
+				return [x, pl, k]
+	return []
+
+
+func _tests_anneaux() -> void:
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	# qui en a : toutes les géantes, jamais les planètes à sol
+	var n_geantes := 0
+	var n_avec := 0
+	var sol_sans := true
+	var genres := {}
+	var roche_ok := true
+	for x in g.etoiles_autour(g.maison, 15.0, 0.7):
+		var pl := Planetes.systeme(x, int(g.graine))
+		Asteroides.du_systeme(x, pl, int(g.graine))
+		for p in pl:
+			var an: Dictionary = p.get("anneaux", {})
+			if bool(p["sol"]):
+				sol_sans = sol_sans and an.is_empty()
+			elif float(p["masse"]) >= 10.0:
+				n_geantes += 1
+				if not an.is_empty():
+					n_avec += 1
+					genres[an["genre"]] = int(genres.get(an["genre"], 0)) + 1
+					roche_ok = roche_ok and float(an["r_int"]) > Planetes.rayon_m(p) and float(an["r_ext"]) < 1.25 * float(an["roche"]) \
+						and float(an["r_ext"]) > float(an["r_int"])
+	_resultat(n_geantes > 0 and n_avec == n_geantes and sol_sans and roche_ok, "Anneaux : toutes les géantes, sous la limite de Roche",
+		"%d géantes à moins de 15 pc, %d avec anneaux %s ; aucune planète à sol n'en a ; tous entre la planète et ~la limite de Roche" % [n_geantes, n_avec, str(genres)])
+	var t := _geante_anneaux(g, Anneaux.GLACE)
+	if t.is_empty():
+		_resultat(false, "Géante aux anneaux de glace", "aucune à moins de 40 pc")
+		return
+	var p: Dictionary = t[1][t[2]]
+	var an: Dictionary = p["anneaux"]
+	var rp := Planetes.rayon_m(p)
+	# même graine, mêmes anneaux
+	var pl2 := Planetes.systeme(t[0], int(g.graine))
+	var an2 := Anneaux.de_planete(pl2[t[2]], int(g.graine))
+	_resultat(an2["profil"] == an["profil"] and float(an2["r_ext"]) == float(an["r_ext"]), "Anneaux : même graine, mêmes anneaux",
+		"%s : %s" % [p["nom"], Anneaux.fiche(an).get_slice("\n", 1)])
+	# le vide principal (division de Cassini) : presque rien dedans, de la matière de chaque côté
+	var v0: Dictionary = an["vides"][0]
+	var t_dans := Anneaux.tau(an, float(v0["a"]))
+	var t_cote := maxf(Anneaux.tau(an, float(v0["a"]) - 2.0 * float(v0["largeur"])), Anneaux.tau(an, float(v0["a"]) + 2.0 * float(v0["largeur"])))
+	var res_ok := true
+	var lune_res := ""
+	for l in p.get("lunes", []):
+		if String(v0["nom"]).contains(String(l["nom"])):
+			res_ok = absf(float(v0["a"]) / (float(l["distance"]) * pow(0.5, 2.0 / 3.0)) - 1.0) < 1e-9
+			lune_res = " = a(%s) × (1/2)^(2/3)" % l["nom"]
+	_resultat(t_dans < 0.15 * t_cote and res_ok, "Anneaux : la division est vide",
+		"%s à %s km%s : τ = %s dedans, %s à côté" % [v0["nom"], Planetes._milliers(float(v0["a"]) / 1000.0), lune_res,
+			Planetes._court(t_dans), Planetes._court(t_cote)])
+	# masse : comme Saturne (1,5·10¹⁹ kg), à un facteur 10 près
+	_resultat(float(an["masse"]) > 1.0e18 and float(an["masse"]) < 3.0e20, "Anneaux de glace : masse comme Saturne",
+		"%s kg (Saturne : 1,5·10^19 kg)" % str(float(an["masse"])))
+	# lumière : vu de dessous, un anneau épais (τ = 4) est noir, un anneau clair (τ = 0,1) laisse passer
+	var lit := Anneaux.i_sur_f(an, 2.0, 0.4, 0.5, true, 0.9)
+	var dessous_epais := Anneaux.i_sur_f(an, 4.0, 0.4, 0.5, false, 0.9)
+	var dessous_clair := Anneaux.i_sur_f(an, 0.1, 0.4, 0.5, false, 0.9)
+	_resultat(lit > 0.1 and dessous_clair > 3.0 * dessous_epais, "Anneaux : lumière d'en dessus et d'en dessous",
+		"I/F éclairé (τ 2) %s ; de dessous : τ 4 → %s, τ 0,1 → %s (comme les anneaux B et C de Saturne)" % [
+			Planetes._court(lit), Planetes._court(dessous_epais), Planetes._court(dessous_clair)])
+	# ce que voit l'œil : verticalement, la part cachée vaut 1 − e^(−τ)
+	var n := Vector3.UP
+	var r_mi := 0.5 * (float(an["r_int"]) + float(an["r_ext"]))
+	var tm := Anneaux.tau(an, Vector3(r_mi, 0.0, 0.0).length())   # (les Vector3 sont en 32 bits)
+	var vu: Array = Anneaux.vu(an, Vector3(r_mi, 1.0e6, 0.0), Vector3.DOWN, n, Vector3(0.6, 0.8, 0.0), 1.0e4)
+	var vu_ombre: Array = Anneaux.vu(an, Vector3(-r_mi, 1.0e6, 0.0), Vector3.DOWN, n, Vector3(1.0, 0.05, 0.0).normalized(), 1.0e4)
+	_resultat(absf(float(vu[1]) - (1.0 - exp(-tm))) < 1e-3 and float(vu[0]) > 0.0 and absf(float(vu[2]) - 1.0e6) < 1.0
+		and float(vu_ombre[0]) == 0.0 and float(vu_ombre[1]) > 0.0, "Anneaux : part cachée et ombre de la planète",
+		"vu de haut à %s km : cache %s (τ %s), %s cd/m² ; derrière la planète (dans son ombre) : noir" % [
+			Planetes._milliers(r_mi / 1000.0), Planetes._court(float(vu[1])), Planetes._court(tm), Planetes._court(float(vu[0]))])
+	# de près : les blocs autour de l'œil, fixes dans le repère qui tourne avec eux
+	var d = AnneauxDessin.new()
+	add_child(d)
+	d.regler(an, 5, Planetes.gm(p), rp)
+	var k_max := 0
+	var prof: PackedFloat32Array = an["profil"]
+	for k in prof.size():
+		if prof[k] > prof[k_max]:
+			k_max = k
+	var r_b := float(an["r_int"]) + (k_max + 0.5) / prof.size() * (float(an["r_ext"]) - float(an["r_int"]))
+	var oeil := PackedFloat64Array([r_b, 0.0, 0.0])
+	d.mettre_a_jour(Vector3(-r_b, 0.0, 0.0), Basis.IDENTITY, oeil, 0.0, 1.0e4, Vector3(0.6, 0.8, 0.0))
+	var nb1: int = d.nb_blocs
+	var c0: Dictionary = d.classes[0]
+	var xf1: Transform3D = (c0["mmi"] as MultiMeshInstance3D).transform
+	# 10 s plus tard, l'œil a suivi l'orbite des blocs : il les voit à la même place
+	var om := sqrt(Planetes.gm(p) / (r_b * r_b * r_b))
+	var ang := om * 10.0
+	var oeil2 := PackedFloat64Array([r_b * cos(ang), 0.0, -r_b * sin(ang)])
+	d.mettre_a_jour(Vector3(-oeil2[0], 0.0, -oeil2[2]), Basis.IDENTITY, oeil2, 10.0, 1.0e4, Vector3(0.6, 0.8, 0.0))
+	var xf2: Transform3D = (c0["mmi"] as MultiMeshInstance3D).transform
+	var dans_couche := float(an["epaisseur"]) / 2.0
+	_resultat(nb1 > 200 and nb1 < 6000 and d.nb_blocs == nb1 and xf1.origin.distance_to(xf2.origin) < 0.5,
+		"Anneaux : blocs de glace autour de l'œil",
+		"dans l'anneau (τ %s, couche de ±%s m) : %d blocs dessinés, de 2 cm à 5 m ; 10 s plus tard sur l'orbite des blocs : décalés de %s m" % [
+			Planetes._court(d.tau_ici), Planetes._court(dans_couche), nb1, Planetes._court(xf1.origin.distance_to(xf2.origin))])
+	d.queue_free()
+
+
+func _tests_aller_anneaux() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var g = jeu.galaxie
+	var t := _geante_anneaux(g, Anneaux.GLACE)
+	if t.is_empty():
+		jeu.queue_free()
+		return
+	jeu.sauter_vers_planete(String(t[0]["id"]), int(t[2]))
+	await _attendre(5)
+	var l = jeu.lumiere
+	var p: Dictionary = jeu.reperes.planete_visitee()
+	var an: Dictionary = p.get("anneaux", {})
+	var ok: bool = l.anneaux != null and not an.is_empty() and l.anneaux.an == an
+	# le vaisseau au milieu de l'anneau le plus épais : les blocs apparaissent
+	var v = jeu.vaisseau
+	var r_b := 0.0
+	var tmax := 0.0
+	var prof: PackedFloat32Array = an["profil"]
+	for k in prof.size():
+		if prof[k] > tmax:
+			tmax = prof[k]
+			r_b = float(an["r_int"]) + (k + 0.5) / prof.size() * (float(an["r_ext"]) - float(an["r_int"]))
+	v.px = r_b
+	v.py = 0.0
+	v.pz = 0.0
+	var vit := sqrt(Planetes.gm(p) / r_b)
+	v.vx = 0.0
+	v.vy = 0.0
+	v.vz = -vit
+	v._lire_vitesse()
+	await _attendre(5)
+	var nb: int = l.anneaux.nb_blocs if l.anneaux else 0
+	_resultat(ok and nb > 100, "Jeu : les anneaux de la géante visitée",
+		"%s : anneaux dessinés ; dans l'anneau B (τ %s), %d blocs de glace autour du vaisseau" % [p["nom"], Planetes._court(tmax), nb])
+	jeu.queue_free()
+	await _attendre(2)
