@@ -657,6 +657,9 @@ static func mers(p: Dictionary) -> Dictionary:
 ## qui va comme 1/g : 9 km sur Terre, 22 km sur Mars). Une géante n'a pas de sol : boule lisse (son niveau de
 ## 1 bar). Couleurs (albédo, lumière linéaire) : hauts plateaux puis plaines, puis leur clarté.
 static func aspect(p: Dictionary) -> Array:
+	if p.has("couleurs"):
+		# un astéroïde (asteroides.gd) : son relief (patate bosselée ou boule) et la couleur de sa matière
+		return [float(p["facteur_relief"]), p["couleurs"]]
 	var f := facteur_relief(p)
 	var c: Array
 	match String(p["type"]):

@@ -50,6 +50,11 @@ uniform vec4 occulteur = vec4(0.0);
 // Étape 6 : rayon de l'astre lui-même (niveau 0). Il cache le Soleil et l'étoile compagne quand elles
 // sont sous l'horizon : sans cela, une pente tournée vers elles s'éclairait en pleine nuit.
 uniform float rayon_corps = 0.0;
+// Anneaux d'une géante (chantier des astéroïdes, étape C) : leur ombre sur la planète. Épaisseur optique
+// de r_int (x) à r_ext (y) dans la texture ; y = 0 : pas d'anneau.
+uniform sampler2D anneau_profil : filter_linear, repeat_disable;
+uniform vec3 anneau_normale = vec3(0.0, 1.0, 0.0);
+uniform vec2 anneau_bords = vec2(0.0);
 
 varying vec3 albedo_v;
 varying vec3 direction_v;
@@ -184,6 +189,19 @@ void vertex() {
 	compagnon_lieu = vers_lieu(compagnon_direction, up, t1, t2);
 	// L'ombre d'une éclipse varie lentement à l'échelle d'un rayon : calculée aux coins.
 	soleil_visible = part_etoile(p, soleil_direction, soleil_rayon_angle) * atmo_transmission_soleil(p, soleil_direction);
+	// L'ombre des anneaux : la lumière de l'étoile traverse le plan de l'anneau avant d'arriver ici.
+	if (anneau_bords.y > 0.0) {
+		vec3 qa = p - centre_planete;
+		float ha = dot(qa, anneau_normale);
+		float sa = dot(soleil_direction, anneau_normale);
+		if (ha * sa < 0.0) {
+			float ra = length(qa + soleil_direction * (-ha / sa));
+			if (ra > anneau_bords.x && ra < anneau_bords.y) {
+				float ta = textureLod(anneau_profil, vec2((ra - anneau_bords.x) / (anneau_bords.y - anneau_bords.x), 0.5), 0.0).r;
+				soleil_visible *= exp(-ta / max(abs(sa), 1e-3));
+			}
+		}
+	}
 	// Atmosphère : entre le sol et l'œil, l'air atténue la lumière et ajoute la sienne (brume bleue
 	// au loin, liseré bleu de la planète vue de l'espace). Varie lentement : calculé aux coins.
 	atmo_tr_v = vec3(1.0);

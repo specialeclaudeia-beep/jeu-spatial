@@ -164,6 +164,11 @@ public:
 	double continent(const lumiere::Vec3d &dir, double *rugueux) const;
 	// Force du détail n selon la rugosité du lieu (1 sans plaques).
 	double facteur_octave(int n, double rugueux) const;
+	// Astéroïdes (06/12/2026) : la grande forme d'un petit corps, ajoutée au relief (m). forme = [genre (0 aucune,
+	// 1 patate, 2 toupie, 3 double), axes a, b, c (ellipsoïde, axe Y = axe de rotation), bosses (part du
+	// rayon), rapport des deux lobes (double), graine]. À appeler après configurer().
+	void regler_forme(const PackedFloat64Array &p_forme);
+	double forme(const lumiere::Vec3d &dir) const;
 
 	// 1. CHOISIR. camera = position de l'œil dans le repère de la planète (m, 64 bits) ;
 	// axes = devant, droite, haut (9 nombres, repère de la planète) ; tan_h / tan_v = demi-champ ;
@@ -292,6 +297,12 @@ private:
 	std::vector<lumiere::PointChaud> points_chauds;
 	double niveau_mer = -1.0e30;
 	int genre_mer = 0;
+	int genre_forme = 0;
+	double forme_axes[3] = { 1.0, 1.0, 1.0 };
+	double forme_bosses = 0;
+	double forme_lobes = 0.7;
+	double forme_max = 0;
+	uint64_t graine_forme = 0;
 	double part_mer = 0;
 	void tout_oublier(); // vide le cache et recalcule les 20 racines
 	void calculer_relief_max();

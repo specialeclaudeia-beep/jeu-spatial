@@ -28,6 +28,7 @@ const LumiereJeu = preload("res://scripts/lumiere_jeu.gd")
 const SystemeSolaire = preload("res://scripts/physique/systeme_solaire.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+const Asteroides = preload("res://scripts/galaxie/asteroides.gd")
 
 const C := 299792458.0                   # m/s
 const UA := 1.495978707e11               # m
@@ -679,6 +680,11 @@ func ajouter_etoile_galaxie(galaxie, e: Dictionary) -> int:
 	var sys := _systeme(String(e["nom"]), false, o, v)
 	sys["galaxie"] = id
 	sys["planetes"] = Planetes.systeme(e, int(galaxie.graine))
+	# astéroïdes et ceintures (06/12) : les gros astéroïdes se visitent comme des planètes (voir corps())
+	var ast := Asteroides.du_systeme(e, sys["planetes"], int(galaxie.graine))
+	sys["ceintures"] = ast["ceintures"]
+	sys["asteroides"] = ast["asteroides"]
+	sys["graine"] = int(galaxie.graine)
 	var principale := _etoile_galaxie(String(e["nom"]) + " A" if e.has("compagnon") else String(e["nom"]), e,
 		PackedFloat64Array([0.0, 0.0, 0.0]))
 	sys["etoiles"] = [principale]
@@ -732,6 +738,7 @@ static func _etoile_galaxie(nom: String, e: Dictionary, p: PackedFloat64Array) -
 var lux_planetes := PackedFloat64Array()   # éclairement reçu de chaque planète (tests, affichage)
 var directions_planetes := PackedVector3Array()
 var lux_lunes := PackedFloat64Array()       # les lunes de la planète la plus proche
+var lux_asteroides := PackedFloat64Array()  # les gros astéroïdes (s'il reste des places)
 
 
 func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
@@ -758,9 +765,21 @@ func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
 		for l in liste[plus_proche].get("lunes", []):
 			if astres.size() < places:
 				astres.append([Planetes.position_lune(liste[plus_proche], l, t), float(l["rayon"]) * Planetes.R_TERRE, float(l["albedo"])])
+	var n_lu := astres.size() - n_pl
+	# les gros astéroïdes : des points de lumière (Vesta, la plus brillante, se voit à peine à l'œil nu)
+	var ici := planete_ici
+	var asts: Array = s.get("asteroides", [])
+	for ka in asts.size():
+		if astres.size() < places:
+			if planete_ici == n_pl + ka:
+				ici = astres.size()
+			astres.append([Planetes.position(asts[ka], t), float(asts[ka]["rayon"]) * Planetes.R_TERRE, float(asts[ka]["albedo"])])
+	if planete_ici >= n_pl and ici == planete_ici:
+		ici = -1
 	lux_planetes.resize(n_pl)
 	directions_planetes.resize(n_pl)
-	lux_lunes.resize(astres.size() - n_pl)
+	lux_lunes.resize(n_lu)
+	lux_asteroides.resize(astres.size() - n_pl - n_lu)
 	var etoile: Dictionary = s["etoiles"][0]
 	var t_et := float(etoile["temperature"])
 	# lux reçus à 1 UA de l'étoile (le Soleil : 126 600 lux), selon sa luminosité et sa couleur vue par l'œil
@@ -780,13 +799,15 @@ func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
 				var alpha := vers_etoile.angle_to(-dv / d)
 				var phase := (sin(alpha) + (PI - alpha) * cos(alpha)) / PI
 				e = e_1ua * pow(UA / dc, 2.0) * (2.0 / 3.0) * float(astres[k][2]) * phase * pow(rp / d, 2.0)
-			if k == planete_ici:
+			if k == ici:
 				e = 0.0   # on y est : elle est dessinée en vrai
 			if k < n_pl:
 				lux_planetes[k] = e
 				directions_planetes[k] = dv / d
-			else:
+			elif k < n_pl + n_lu:
 				lux_lunes[k - n_pl] = e
+			else:
+				lux_asteroides[k - n_pl - n_lu] = e
 			if e > 0.0:
 				lg = log(e) / log(10.0)
 				dir = dv / d
@@ -1108,7 +1129,36 @@ var _qz := PackedFloat64Array([0.0, 0.0, 1.0])
 func planete_visitee() -> Dictionary:
 	if planete_ici < 0 or a_la_maison():
 		return {}
-	return systemes[courant]["planetes"][planete_ici]
+	return corps()[planete_ici]
+
+
+## Étape B des astéroïdes : la ceinture où se trouve le vaisseau et les cailloux de plus de 10 m autour de lui
+## (fabriqués par cases avec la graine, voir Asteroides.voisins). {} hors d'une ceinture ou près d'un astre.
+func champ_asteroides(v) -> Dictionary:
+	if a_la_maison() or planete_ici >= 0:
+		return {}
+	var s: Dictionary = systemes[courant]
+	var ce: Array = s.get("ceintures", [])
+	if ce.is_empty():
+		return {}
+	var t: float = v.temps_univers
+	var x := PackedFloat64Array([v.px, v.py, v.pz])
+	var gps := []
+	for c in ce:
+		gps.append(Planetes.position(s["planetes"][int(c["geante"])], t))
+	var ici := Asteroides.ceinture_ici(ce, x, gps)
+	if ici.is_empty():
+		return {}
+	var gm := float(s["planetes"][0]["gm_etoile"])
+	var vois := Asteroides.voisins(ce, x, t, 0.0, gm, int(s.get("graine", 0)), Asteroides.D_CHAMP, gps)
+	return {"ceinture": ici, "voisins": vois}
+
+
+## Tous les corps où l'on peut entrer dans le système i : ses planètes, puis ses gros astéroïdes (asteroides.gd :
+## mêmes clés qu'une planète). L'indice d'un astéroïde est donc le nombre de planètes + son rang.
+func corps(i := -1) -> Array:
+	var s: Dictionary = systemes[courant if i < 0 else i]
+	return (s.get("planetes", []) as Array) + (s.get("asteroides", []) as Array)
 
 
 func _regler_axes_planete(p: Dictionary) -> void:
@@ -1200,7 +1250,7 @@ func entrer_planete(v, k: int) -> void:
 		return
 	if planete_ici >= 0:
 		sortir_planete(v)
-	var liste: Array = systemes[courant].get("planetes", [])
+	var liste: Array = corps()
 	if k < 0 or k >= liste.size():
 		return
 	var p: Dictionary = liste[k]
@@ -1280,7 +1330,7 @@ func verifier_planetes(v) -> void:
 			v.ecrase = true   # au fond d'une géante : l'air écrase le vaisseau
 			v.vitesse_impact = v.vitesse()
 		return
-	var liste: Array = systemes[courant].get("planetes", [])
+	var liste: Array = corps()
 	var t: float = v.temps_univers
 	for k in liste.size():
 		var c := Planetes.position(liste[k], t)
@@ -1296,7 +1346,7 @@ const PRESSION_ECRASE := 2.0e7   # Pa (200 bars : ~ la limite des sous-marins le
 ## Saut d'essai vers la planète k du système i : en orbite ronde, assez haut pour être au-dessus de son air.
 func aller_planete(v, i: int, k: int) -> void:
 	aller_systeme(v, i)
-	var p: Dictionary = systemes[i]["planetes"][k]
+	var p: Dictionary = corps(i)[k]
 	var t: float = v.temps_univers
 	var c := Planetes.position(p, t)
 	var vp := Planetes.vitesse(p, t)
@@ -1310,6 +1360,8 @@ func aller_planete(v, i: int, k: int) -> void:
 	entrer_planete(v, k)
 	var r := Planetes.rayon_m(p)
 	var haut := r * 0.05
+	if Asteroides.est_asteroide(p):
+		haut = r * 1.5   # au-dessus de ses plus hautes bosses (une patate peut dépasser son rayon de 30 %)
 	if v.atmosphere != null:
 		haut = maxf(haut, minf(float(v.atmosphere.HAUT), r * 0.5) + 50000.0)
 	v.placer_en_orbite(haut)

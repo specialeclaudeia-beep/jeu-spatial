@@ -144,7 +144,7 @@ double ArbreLumiere::hauteur(const Vec3d &dir, int octaves) const {
 		for (int n = 0; n < octaves; n++) {
 			h += octave(p, n);
 		}
-		return h;
+		return h + forme(dir);
 	}
 	// Étape 4 des planètes : la grande forme vient des plaques, les détails suivent la rugosité du lieu.
 	double rug = 1.0;
@@ -190,10 +190,75 @@ double ArbreLumiere::facteur_octave(int n, double rugueux) const {
 	return 1.0;
 }
 
+// Astéroïdes (06/12/2026) : la grande forme d'un petit corps (m au-dessus du rayon). Comme les vrais :
+//  - patate : un ellipsoïde allongé (Eros, Itokawa : 2 fois plus long que large), avec de grosses bosses ;
+//  - toupie : deux cônes émoussés et un bourrelet à l'équateur (Ryugu, Bennu : la rotation rapide pousse les
+//    gravats vers l'équateur) ;
+//  - double : deux boules collées (Itokawa, Arrokoth, 67P : deux corps qui se sont touchés doucement).
+// Rayon moyen ≈ 1 (en rayons) ; axe Y = axe de rotation.
+void ArbreLumiere::regler_forme(const PackedFloat64Array &f) {
+	genre_forme = f.size() >= 1 ? (int)f[0] : 0;
+	for (int i = 0; i < 3; i++) {
+		forme_axes[i] = f.size() >= 4 ? std::max((double)f[1 + i], 0.2) : 1.0;
+	}
+	forme_bosses = f.size() >= 5 ? (double)f[4] : 0.0;
+	forme_lobes = f.size() >= 6 ? std::clamp((double)f[5], 0.3, 1.0) : 0.7;
+	graine_forme = melanger((uint64_t)(f.size() >= 7 ? (int64_t)f[6] : 1));
+	forme_max = 0;
+	if (genre_forme > 0) {
+		// le plus grand écart (pour la profondeur du dessin et ce que cache la planète)
+		for (int i = 0; i < 4096; i++) {
+			double z = 1.0 - (2.0 * i + 1.0) / 4096.0;
+			double rr = std::sqrt(std::max(0.0, 1.0 - z * z));
+			double a = i * 2.39996323;
+			forme_max = std::max(forme_max, std::fabs(forme(Vec3d(rr * std::cos(a), z, rr * std::sin(a)))));
+		}
+		forme_max *= 1.05;
+	}
+	calculer_relief_max();
+	tout_oublier();
+}
+
+double ArbreLumiere::forme(const Vec3d &d) const {
+	if (genre_forme <= 0) {
+		return 0.0;
+	}
+	double x = d.x / forme_axes[0], y = d.y / forme_axes[1], z = d.z / forme_axes[2];
+	double r = 1.0 / std::sqrt(x * x + y * y + z * z);
+	if (genre_forme == 2) {
+		double s = std::fabs(d.y);
+		r *= 1.13 - 0.36 * std::pow(s, 1.3);
+	} else if (genre_forme == 3) {
+		// deux boules sur l'axe X, qui se recouvrent un peu ; même volume qu'une boule de rayon 1
+		double q = forme_lobes;
+		double r1 = 1.0 / std::cbrt(1.0 + q * q * q), r2 = q * r1;
+		double dc = 0.85 * (r1 + r2);
+		double c1 = -dc * (q * q * q) / (1.0 + q * q * q), c2 = c1 + dc;
+		double b1 = d.x * c1, b2 = d.x * c2;
+		double e1 = b1 * b1 - c1 * c1 + r1 * r1, e2 = b2 * b2 - c2 * c2 + r2 * r2;
+		double t1 = e1 >= 0 ? b1 + std::sqrt(e1) : 0.0;
+		double t2 = e2 >= 0 ? b2 + std::sqrt(e2) : 0.0;
+		// union adoucie (le « cou » est comblé de gravats, comme sur Itokawa)
+		double k = 0.12;
+		double hmax = std::max(t1, t2), hmin = std::min(t1, t2);
+		double m = std::max(k - (hmax - hmin), 0.0) / k;
+		double t = hmax + m * m * k * 0.25;
+		r *= std::max(t, 0.25);
+	}
+	if (forme_bosses > 0) {
+		uint64_t g = graine_forme;
+		double b = 0.6 * bruit(d.x * 1.3 + 2.1, d.y * 1.3 - 0.7, d.z * 1.3 + 5.3, g)
+				+ 0.3 * bruit(d.x * 2.7 - 4.4, d.y * 2.7 + 1.9, d.z * 2.7 - 2.2, g + 1)
+				+ 0.15 * bruit(d.x * 5.5 + 7.7, d.y * 5.5 + 3.1, d.z * 5.5 - 6.6, g + 2);
+		r += forme_bosses * b;
+	}
+	return rayon * (r - 1.0);
+}
+
 double ArbreLumiere::continent(const Vec3d &d, double *rugueux) const {
 	if (plaques.empty()) {
 		if (rugueux) *rugueux = 1.0;
-		return 0.0;
+		return forme(d);
 	}
 	// Bords tordus : on cherche la plaque à un endroit un peu déplacé (deux tailles de bruit).
 	uint64_t g = graine ^ 0x9A7E5ULL;
@@ -272,7 +337,7 @@ double ArbreLumiere::continent(const Vec3d &d, double *rugueux) const {
 		}
 	}
 	if (rugueux) *rugueux = std::clamp(rug, 0.2, 1.0);
-	return h * facteur_relief;
+	return h * facteur_relief + forme(d);
 }
 
 PackedFloat64Array ArbreLumiere::regler_mers(int p_nb, double p_part, double p_volume, int p_genre) {
@@ -895,7 +960,7 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	Vec3d p0 = d * rayon;
 	// Étape 4 des planètes : la grande forme des plaques, et la rugosité de chaque point.
 	double rug0 = 1.0, rugj[4] = { 1, 1, 1, 1 };
-	if (!plaques.empty()) {
+	if (!plaques.empty() || genre_forme > 0) {
 		h0 = continent(d, &rug0);
 		for (int j = 0; j < 4; j++) {
 			hp[j] = continent(u_pts[j], &rugj[j]);
@@ -1730,6 +1795,8 @@ void ArbreLumiere::configurer(double p_rayon, int64_t p_graine, int p_places) {
 	niveau_mer = -1.0e30;
 	genre_mer = 0;
 	part_mer = 0;
+	genre_forme = 0;
+	forme_max = 0;
 	calculer_relief_max();
 	pistes.clear();
 	tout_oublier();
@@ -1743,6 +1810,7 @@ void ArbreLumiere::calculer_relief_max() {
 	if (!plaques.empty()) {
 		relief_max += 12000.0 * facteur_relief; // fonds, fosses, chaînes et volcans des plaques
 	}
+	relief_max += forme_max; // astéroïdes : leur grande forme (patate, toupie, double)
 }
 
 void ArbreLumiere::regler_aspect(double p_facteur_relief, const PackedFloat64Array &couleurs) {
@@ -1939,6 +2007,7 @@ void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_niveau_mer"), &ArbreLumiere::get_niveau_mer);
 	ClassDB::bind_method(D_METHOD("get_genre_mer"), &ArbreLumiere::get_genre_mer);
 	ClassDB::bind_method(D_METHOD("lieu_plaques", "direction"), &ArbreLumiere::lieu_plaques);
+	ClassDB::bind_method(D_METHOD("regler_forme", "forme"), &ArbreLumiere::regler_forme);
 	ClassDB::bind_method(D_METHOD("get_rayon"), &ArbreLumiere::get_rayon);
 	ClassDB::bind_method(D_METHOD("get_relief_max"), &ArbreLumiere::get_relief_max);
 	ClassDB::bind_method(D_METHOD("choisir", "camera", "axes", "tan_h", "tan_v", "hauteur_px", "temps"), &ArbreLumiere::choisir);

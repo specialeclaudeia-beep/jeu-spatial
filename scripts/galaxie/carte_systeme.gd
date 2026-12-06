@@ -18,6 +18,8 @@ signal aller_demande(k: int)
 const Style = preload("res://scripts/atelier/style.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
+const Asteroides = preload("res://scripts/galaxie/asteroides.gd")
+const Anneaux = preload("res://scripts/galaxie/anneaux.gd")
 
 const UA := 1.495978707e11
 const LARGEUR_PANNEAU := 360.0
@@ -194,6 +196,9 @@ func choisir(i: int, zoom := false) -> void:
 		if c["genre"] == "etoile":
 			centre = Vector2.ZERO
 			r = _demi_max / 1.25
+		elif c["genre"] == "ceinture":
+			centre = Vector2.ZERO
+			r = float(c["ceinture"]["a_max"]) * UA
 		demi = clampf(r * 1.4 if r > 0.0 else float(c["rayon"]) * 40.0, 2.0e6, _demi_max)
 	_maj_fiche()
 	queue_redraw()
@@ -204,19 +209,31 @@ func _maj_fiche() -> void:
 		return
 	var n_pl := 0
 	var n_lu := 0
+	var n_as := 0
+	var n_ce := 0
 	for c in corps:
 		if c["genre"] == "planete":
 			n_pl += 1
 		elif c["genre"] == "lune":
 			n_lu += 1
+		elif c["genre"] == "asteroide":
+			n_as += 1
+		elif c["genre"] == "ceinture":
+			n_ce += 1
 	info.text = "%d planète%s, %d grosse%s lune%s · vue : %s de large" % [n_pl, "s" if n_pl > 1 else "", n_lu,
 		"s" if n_lu > 1 else "", "s" if n_lu > 1 else "", distance_texte(2.0 * demi)]
+	if n_ce > 0:
+		info.text += "\n%d ceinture%s ou nuage%s d'astéroïdes, %d gros astéroïde%s" % [n_ce, "s" if n_ce > 1 else "",
+			"s" if n_ce > 1 else "", n_as, "s" if n_as > 1 else ""]
 	if bouton_aller != null:
 		bouton_aller.visible = aller_possible and choisi >= 0 and corps[choisi].has("indice_planete")
 	if choisi < 0:
 		return
 	var c: Dictionary = corps[choisi]
 	var txt := String(c["nom"]) + "\n" + String(c.get("fiche", ""))
+	if c["genre"] == "ceinture":
+		fiche.text = txt
+		return
 	var t := _t()
 	var p := position_corps(choisi, t)
 	if c["genre"] != "etoile":
@@ -280,6 +297,7 @@ func _draw() -> void:
 	for i in corps.size():
 		ecrans.append(vers_ecran(_plan(position_corps(i, t))))
 	var places: Array[Rect2] = []
+	_dessiner_ceintures(ecrans, e, t)
 	# orbites : celles des lunes seulement quand elles sont assez grandes à l'écran
 	for i in corps.size():
 		var pts: PackedVector2Array = _orbites[i]
@@ -294,17 +312,18 @@ func _draw() -> void:
 		for q in pts:
 			ligne.append(o + Vector2(q.x / e, -q.y / e))
 		var col: Color = corps[i]["couleur"]
-		draw_polyline(ligne, Color(col, 0.35 if i != choisi else 0.8), 1.0 if i != choisi else 2.0)
+		var fond := 0.15 if corps[i]["genre"] == "asteroide" else 0.35
+		draw_polyline(ligne, Color(col, fond if i != choisi else 0.8), 1.0 if i != choisi else 2.0)
 	# les astres
 	for i in corps.size():
 		var c: Dictionary = corps[i]
 		var q: Vector2 = ecrans[i]
-		if not z.grow(20.0).has_point(q):
+		if c["genre"] == "ceinture" or not z.grow(20.0).has_point(q):
 			continue
 		var par := int(c["parent"])
 		if c["genre"] == "lune" and par >= 0 and (q - ecrans[par]).length() < 8.0:
 			continue   # trop près de sa planète à cette échelle
-		var r := maxf(float(c["rayon"]) / e, 3.0 if c["genre"] != "etoile" else 6.0)
+		var r := maxf(float(c["rayon"]) / e, (2.0 if c["genre"] == "asteroide" else 3.0) if c["genre"] != "etoile" else 6.0)
 		var col: Color = c["couleur"]
 		draw_circle(q, minf(r, 4000.0), col)
 		if i == choisi:
@@ -400,6 +419,8 @@ func cliquer(ecran: Vector2) -> void:
 	var meilleur := -1
 	var dmin := 16.0
 	for i in corps.size():
+		if corps[i]["genre"] == "ceinture":
+			continue
 		var d := vers_ecran(_plan(position_corps(i, t))).distance_to(ecran)
 		if d < dmin:
 			dmin = d
@@ -412,7 +433,7 @@ func cliquer(ecran: Vector2) -> void:
 # LES CORPS
 # =====================================================================
 ## Une étoile de la galaxie (fiche de galaxie.gd) et ses planètes (planetes.gd), avec leurs lunes.
-static func corps_galaxie(e: Dictionary, planetes: Array) -> Array:
+static func corps_galaxie(e: Dictionary, planetes: Array, ast := {}) -> Array:
 	var liste := []
 	var t_et := float(e.get("temperature", 5772.0))
 	liste.append({"nom": String(e.get("nom", "?")), "genre": "etoile", "parent": -1,
@@ -427,13 +448,97 @@ static func corps_galaxie(e: Dictionary, planetes: Array) -> Array:
 		liste.append({"nom": String(p["nom"]), "genre": "planete", "parent": 0, "couleur": couleur_planete(p),
 			"indice_planete": kp,
 			"rayon": float(p["rayon"]) * Planetes.R_TERRE, "periode": float(p["periode"]),
-			"pos_rel": func(t): return Planetes.position(pp, t), "fiche": Planetes.fiche(p)})
+			"pos_rel": func(t): return Planetes.position(pp, t), "fiche": Planetes.fiche(p)
+				+ ("\n\nANNEAUX : " + Anneaux.fiche(p["anneaux"]) if not (p.get("anneaux", {}) as Dictionary).is_empty() else "")})
 		for l in p.get("lunes", []):
 			var ll: Dictionary = l
 			liste.append({"nom": String(l["nom"]), "genre": "lune", "parent": ip, "couleur": Color(0.75, 0.75, 0.72) if not l["glacee"] else Color(0.8, 0.88, 0.95),
 				"rayon": float(l["rayon"]) * Planetes.R_TERRE, "periode": float(l["periode"]),
 				"pos_rel": func(t): return Planetes.position_autour(ll, t), "fiche": Planetes.fiche_lune(l)})
+	# astéroïdes et ceintures (06/12) : les ceintures sont dessinées en bandes, les gros astéroïdes comme des
+	# planètes (on peut y aller : leur rang suit celui des planètes, comme dans reperes.corps())
+	for cb in ast.get("ceintures", []):
+		var ce: Dictionary = cb
+		var ig := -1
+		for k in liste.size():
+			if int(liste[k].get("indice_planete", -1)) == int(ce["geante"]):
+				ig = k
+		liste.append({"nom": String(ce["nom"]).substr(0, 1).to_upper() + String(ce["nom"]).substr(1), "genre": "ceinture",
+			"parent": 0, "couleur": couleur_ceinture(ce), "rayon": 0.0, "periode": 0.0, "ceinture": ce, "corps_geante": ig,
+			"pos_rel": func(_t): return PackedFloat64Array([0.0, 0.0, 0.0]), "fiche": Asteroides.fiche_ceinture(ce)})
+	var asts: Array = ast.get("asteroides", [])
+	for ka in asts.size():
+		var a: Dictionary = asts[ka]
+		liste.append({"nom": String(a["nom"]), "genre": "asteroide", "parent": 0, "couleur": couleur_asteroide(a),
+			"indice_planete": planetes.size() + ka, "rayon": float(a["rayon"]) * Planetes.R_TERRE, "periode": float(a["periode"]),
+			"pos_rel": func(t): return Planetes.position(a, t), "fiche": Asteroides.fiche(a)})
 	return liste
+
+
+static func couleur_ceinture(c: Dictionary) -> Color:
+	match String(c["genre"]):
+		"kuiper":
+			return Color(0.55, 0.7, 0.85)
+		"L4", "L5", "hilda":
+			return Color(0.75, 0.6, 0.45)
+	return Color(0.7, 0.62, 0.52)
+
+
+static func couleur_asteroide(a: Dictionary) -> Color:
+	match String(a["classe"]):
+		"S":
+			return Color(0.8, 0.68, 0.55)
+		"M":
+			return Color(0.75, 0.75, 0.8)
+		"glace":
+			return Color(0.8, 0.85, 0.95)
+	return Color(0.55, 0.53, 0.5)
+
+
+## Les ceintures : des bandes à peine visibles (une vraie ceinture est presque vide), avec leurs trous de
+## Kirkwood ; les troyens en deux nuages à 60° de leur géante ; les Hilda en triangle.
+func _dessiner_ceintures(ecrans: Array, e: float, _t_: float) -> void:
+	var o: Vector2 = ecrans[0]
+	for i in corps.size():
+		var c: Dictionary = corps[i]
+		if c["genre"] != "ceinture":
+			continue
+		var ce: Dictionary = c["ceinture"]
+		var r0 := float(ce["a_min"]) * UA / e
+		var r1 := float(ce["a_max"]) * UA / e
+		var col: Color = c["couleur"]
+		var alpha := 0.16 if i != choisi else 0.35
+		var genre := String(ce["genre"])
+		var angle_g := 0.0
+		var ig := int(c["corps_geante"])
+		if ig >= 0:
+			var dg: Vector2 = ecrans[ig] - o
+			angle_g = atan2(dg.y, dg.x)
+		var largeur := maxf(r1 - r0, 1.0)
+		if genre == "L4" or genre == "L5":
+			# l'écran a l'axe y vers le bas : « devant » (sens de l'orbite) = angle qui diminue à l'écran
+			var centre_a := angle_g - float(ce["decalage"])
+			draw_arc(o, 0.5 * (r0 + r1), centre_a - 0.35, centre_a + 0.35, 24, Color(col, alpha * 1.6), largeur)
+		elif genre == "hilda":
+			for k in 3:
+				var ca := angle_g + PI / 3.0 + k * TAU / 3.0
+				draw_arc(o, 0.5 * (r0 + r1), ca - 0.3, ca + 0.3, 24, Color(col, alpha * 1.6), largeur)
+		else:
+			draw_arc(o, 0.5 * (r0 + r1), 0.0, TAU, 180, Color(col, alpha), largeur)
+			for tr in ce["trous"]:
+				var rt := float(tr["a"]) * UA / e
+				var lt := maxf(2.0 * float(tr["largeur"]) * UA / e, 1.0)
+				draw_arc(o, rt, 0.0, TAU, 180, Color(0.01, 0.012, 0.02, 0.85), lt)
+		if i == choisi or r1 - r0 > 30.0 or genre == "principale" or genre == "kuiper":
+			var police := get_theme_default_font()
+			var lieu := o + Vector2(0.0, -r1 - 4.0)
+			if genre == "L4" or genre == "L5":
+				var ca := angle_g - float(ce["decalage"])
+				lieu = o + Vector2(cos(ca), sin(ca)) * (r1 + 6.0)
+			elif genre == "hilda":
+				continue
+			draw_string(police, lieu, String(c["nom"]), HORIZONTAL_ALIGNMENT_CENTER if genre != "L4" and genre != "L5" else HORIZONTAL_ALIGNMENT_LEFT,
+				-1, 12, Color(col.lightened(0.3), 0.8 if i == choisi else 0.55))
 
 
 static func couleur_planete(p: Dictionary) -> Color:

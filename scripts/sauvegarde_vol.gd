@@ -226,7 +226,7 @@ static func appliquer(jeu, d: Dictionary) -> String:
 			r._angle_depart = float(dm[1])
 		var k := int(d.get("planete", -1))
 		if k >= 0:
-			if k >= (r.systemes[j].get("planetes", []) as Array).size():
+			if k >= (r.corps(j) as Array).size():
 				return "planète inconnue"
 			v.temps_univers = float(d["temps_univers"])
 			r.entrer_planete(v, k)   # sa gravité, son air, son sol, astres vus d'elle

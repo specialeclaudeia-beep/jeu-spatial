@@ -32,6 +32,8 @@ const Orbite = preload("res://scripts/lumiere/orbite.gd")
 const Lentille = preload("res://scripts/physique/lentille.gd")
 const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
+const AnneauxDessin = preload("res://scripts/anneaux/anneaux_dessin.gd")
+const Anneaux = preload("res://scripts/galaxie/anneaux.gd")
 
 const GRAINE := 7                         # la même planète que dans le labo
 const VERS_SOLEIL := Vector3(1.0, 0.25, 0.2)
@@ -172,6 +174,12 @@ var oeil_planete := PackedFloat64Array([0.0, 0.0, 0.0])       # l'œil dans le r
 ## dans les axes du dessin ; oeil_monde = l'œil dans ses axes (64 bits, donné par la physique).
 var visite := {}                        # la planète visitée (planetes.gd), vide = chez nous
 var base_monde := Basis.IDENTITY
+## Les anneaux de la géante visitée (scripts/anneaux/anneaux_dessin.gd), ou null.
+var anneaux: Node3D = null
+var _an_q0 := Vector3.ZERO
+var _an_n := Vector3.UP
+var _an_s := Vector3.UP
+var _an_e := 0.0
 var oeil_monde := PackedFloat64Array()
 var air_monde := true                   # faux : la planète où l'on est n'a pas d'air
 var _planete_maison: MultiMeshInstance3D
@@ -206,8 +214,12 @@ func visiter(p: Dictionary) -> void:
 		pv.free()
 		return
 	var asp := Planetes.aspect(p)
+	if p.has("forme_cpp") and pv.arbre.has_method("regler_forme"):
+		pv.arbre.regler_forme(p["forme_cpp"])   # astéroïde : patate, toupie ou double (asteroides.gd)
 	pv.arbre.regler_aspect(asp[0], asp[1])
 	_h_relief = 12000.0 * maxf(float(asp[0]), 0.1)
+	if p.has("couleurs"):
+		_h_relief = pv.arbre.get_relief_max() + 1.0   # un astéroïde : ses bosses suivent sa taille (voir asteroides.gd)
 	# étape 4 des planètes : plaques (continents, fonds, chaînes, îles) et mer (niveau selon l'eau)
 	niveau_mer = -1.0e30
 	mer_liquide = false
@@ -233,9 +245,24 @@ func visiter(p: Dictionary) -> void:
 	air_monde = not _optique.is_empty()
 	atmo.regler(_optique)
 	visite = p
+	_retirer_anneaux()
+	var an: Dictionary = p.get("anneaux", {})
+	if not an.is_empty():
+		anneaux = AnneauxDessin.new()
+		anneaux.name = "Anneaux"
+		anneaux.regler(an, Planetes.graine_relief(p), Planetes.gm(p), rayon)
+		add_child(anneaux)
+		pv.materiau.set_shader_parameter("anneau_profil", anneaux.texture_profil)
+		pv.materiau.set_shader_parameter("anneau_bords", Vector2(float(an["r_int"]), float(an["r_ext"])))
 	planete.materiau.set_shader_parameter("sans_lumiere_godot", not _ombre_sol)
 	_pose_echantillons.clear()
 	_premier = true
+
+
+func _retirer_anneaux() -> void:
+	if anneaux:
+		anneaux.queue_free()
+		anneaux = null
 
 
 func revenir_maison() -> void:
@@ -256,6 +283,7 @@ func revenir_maison() -> void:
 	air_monde = true
 	atmo.regler({})
 	visite = {}
+	_retirer_anneaux()
 	base_monde = Basis.IDENTITY
 	oeil_monde = PackedFloat64Array()
 	planete.materiau.set_shader_parameter("sans_lumiere_godot", not _ombre_sol)
@@ -496,6 +524,8 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	if beta != Vector3.ZERO:
 		var b := minf(beta.length(), 0.999999)
 		loin *= (1.0 + b) / sqrt(1.0 - b * b)
+	if anneaux:
+		loin = maxf(loin, d + float(anneaux.an["r_ext"]))   # les anneaux, jusqu'à leur bord le plus loin
 	planete.profondeur_pres = PRES
 	planete.profondeur_loin = loin
 	var rs := RenderingServer
@@ -572,6 +602,14 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	_g("oeil_vitesse", beta)
 	var vu: Array = Etoiles.aberration(s, beta)
 	_g("soleil_direction_vue", vu[0])
+	if anneaux:
+		_an_q0 = -rel
+		_an_n = base_monde.y.normalized()
+		_an_s = s
+		_an_e = e
+		planete.materiau.set_shader_parameter("anneau_normale", _an_n)
+		var oe := oeil_monde if oeil_monde.size() == 3 else _dans_repere(base_monde, oeil64[0], oeil64[1], oeil64[2])
+		anneaux.mettre_a_jour(rel, base_monde, oe, temps_astres, e, s)
 	if noeud_etoiles:
 		for nd in [noeud_etoiles, noeud_etoiles_2]:
 			var m := nd.material_override as ShaderMaterial
@@ -948,6 +986,12 @@ func _rangee_posemetre(j: int, vis: float, e: float, inv: Basis, oeil_local: Vec
 		var l: float = _pose_cases[j * 16 + i]
 		if atmosphere and atmo.rayon > 0.0:
 			l = _case_atmosphere(l, j * 16 + i, dir)
+		if anneaux:
+			# les anneaux : devant le fond, et devant la planète s'ils sont plus près que son centre
+			var vr: Array = Anneaux.vu(anneaux.an, _an_q0, dir, _an_n, _an_s, _an_e)
+			var couvre := float(_pose_couv[j * 16 + i]) if j * 16 + i < _pose_couv.size() else 0.0
+			if float(vr[1]) > 0.0 and (float(vr[2]) < _an_q0.length() or couvre < 0.5):
+				l = float(vr[0]) + (1.0 - float(vr[1])) * l
 		if objets.nb_faces > 0:
 			var lv: float = objets.luminance_vue(oeil_local, inv * dir, s_local, e * vis, e_autre)
 			if lv >= 0.0:
