@@ -25,6 +25,7 @@ const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
 const EtoileProche = preload("res://scripts/lumiere/etoile_proche.gd")
 const ShaderEtoiles = preload("res://scripts/lumiere/etoiles.gdshader")
 const Objets = preload("res://scripts/lumiere/objets.gd")
+const Piste = preload("res://scripts/piste.gd")
 const ChronoBoucle = preload("res://scripts/lumiere/chrono_boucle.gd")
 const Reflets = preload("res://scripts/lumiere/reflets.gd")
 const Orbite = preload("res://scripts/lumiere/orbite.gd")
@@ -197,6 +198,8 @@ func preparer(p_camera: Camera3D, p_rayon: float, gm_planete := 0.0) -> bool:
 		planete.free()
 		planete = null
 		return false
+	# la piste d'atterrissage devant le hangar : le sol y est aplani (dessin, ombres et physique, scripts/piste.gd)
+	Piste.tracer(planete.arbre)
 	add_child(planete)
 
 	lune = Planete.new()

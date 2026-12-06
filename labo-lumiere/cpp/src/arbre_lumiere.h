@@ -60,6 +60,20 @@ struct Vec3d {
 	Vec3d normalized() const;
 };
 
+// Une piste d'atterrissage (et son aire devant le hangar) : une zone où le sol est aplani. Repère de la
+// planète. s = distance le long de la piste (m), t = distance sur le côté (m), depuis le point « centre ».
+struct Piste {
+	Vec3d centre;             // direction (longueur 1) du point s = 0
+	Vec3d axe, cote;          // directions (longueur 1) le long de la piste et vers sa droite
+	double s0 = 0, s1 = 0, demi_largeur = 0;            // la piste
+	double a0 = 0, a1 = 0, a_demi_largeur = 0;          // l'aire (béton) devant le hangar
+	double marge = 0;         // m : bande où le sol naturel rejoint le sol aplani
+	double rayon_lim = 0;     // m : au-delà, la piste ne change rien (calcul rapide)
+	double v0[40], v1[40];    // chaque détail du relief : sa hauteur moyenne (m) et sa pente (m/m) le long de la piste
+	double s_milieu = 0;      // m : milieu de la piste et de l'aire (là où la hauteur vaut la moyenne)
+	double k_pente = 1;       // pente gardée (1 = celle du terrain d'un bout à l'autre)
+};
+
 // Un triangle de l'arbre, calculé et gardé en mémoire (cache).
 struct Morceau {
 	uint64_t adresse = 0;
@@ -155,6 +169,18 @@ public:
 
 	// Relief (m au-dessus du rayon de la planète) sous une direction, au détail le plus fin.
 	double hauteur_sol(const PackedFloat64Array &p_direction) const;
+	// Piste d'atterrissage (fil « hangar et piste », 06/12/2026) : le sol est aplani dans une zone en
+	// forme de piste + aire devant le hangar. centre = direction du point de départ (repère de la planète),
+	// axe = direction de la piste. Les longueurs sont en m. Tous les morceaux déjà calculés sont oubliés.
+	void definir_piste(const PackedFloat64Array &p_centre, const PackedFloat64Array &p_axe, double p_s0,
+			double p_s1, double p_demi_largeur, double p_a0, double p_a1, double p_a_demi_largeur, double p_marge,
+			double p_pente_max);
+	// 0 hors de la piste, 1 dessus (le sol est tout à fait plat), entre les deux dans la marge.
+	// Renvoie aussi s, t (m, voir Piste) et la distance au bord (m, 0 dedans).
+	double poids_piste(const lumiere::Vec3d &p, double &s, double &t, double &dist) const;
+	// [s, t, poids, distance au bord] du point de direction p (pour les tests et le jeu).
+	PackedFloat64Array lieu_piste(const PackedFloat64Array &p_direction) const;
+	bool a_une_piste() const { return !pistes.empty(); }
 
 	// Compteurs.
 	int nb_morceaux() const { return (int)affiches.size(); }
@@ -213,6 +239,8 @@ private:
 	int niveau_max = lumiere::NIVEAU_MAX;
 	int cail_min = lumiere::OCTAVE_CAILLOUX_MIN;
 	int cail_max = lumiere::OCTAVE_CAILLOUX_MAX;
+	std::vector<lumiere::Piste> pistes;
+	void tout_oublier(); // vide le cache et recalcule les 20 racines
 	double seuil_couper = 8.0;
 	double seuil_fusion = 6.0;
 	mutable PackedFloat32Array derniere_couverture;
@@ -261,10 +289,12 @@ public:
 	double hauteur(const lumiere::Vec3d &dir, int octaves) const;
 	// Un seul détail (octave n) du relief au point p (m, repère de la planète), en m.
 	double octave(const lumiere::Vec3d &p, int n) const;
+	double octave_brut(const lumiere::Vec3d &p, int n) const; // sans la piste
 	// Cailloux de l'octave n autour de q (coordonnées en tailles de cellule) : 0 hors d'un caillou,
 	// jusqu'à 1 au sommet ; teinte = de -1 à 1 (pierre plus claire ou plus sombre).
 	double caillou(const lumiere::Vec3d &q, int n, double *teinte) const;
 	void couleur_sol(const lumiere::Vec3d &dir, int octaves, float out[3]) const;
+	void peindre_piste(const lumiere::Vec3d &p, int octaves, float out[3]) const;
 	double amplitude(int octave) const;
 	// Renvoie la hauteur du coin (m) ; remplit couleur, direction moyenne et horizon (4 azimuts).
 	double lumiere_coin(const lumiere::Vec3d &dir, int naissance, float albedo[3], float direction[3],

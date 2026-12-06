@@ -184,12 +184,22 @@ func _lire_appareils(vaisseau) -> void:
 		var nom := String(t["nom"])
 		if t.has("nom_ajout"):
 			nom = String(t["nom_ajout"]) if int(par_ajout[t["nom_ajout"]]) == 1 else "%s %s" % [t["nom_ajout"], String(t["nom"]).replace("_", " ")]
-		nom = nom.strip_edges()
+		nom = nom_hel(nom)
 		if not nom_valide(nom) or appareils.has(nom):
 			noms_refuses.append(nom)
 			continue
 		appareils[nom] = String(t["id"])
 		nominales[nom] = float(t["poussee_n"])
+
+
+## Le nom d'une pièce écrit pour HEL-Lang (05/12/2026) : l'apostrophe et le tiret ne s'écrivent pas dans le
+## langage ; ils deviennent une espace (« Propulseur d'orientation 1 » → « Propulseur d orientation 1 »).
+## Sans cela, tous les propulseurs d'orientation posés dans l'atelier étaient laissés de côté.
+static func nom_hel(nom: String) -> String:
+	var t := nom.replace("'", " ").replace("’", " ").replace("-", " ").replace("_", " ").strip_edges()
+	while t.contains("  "):
+		t = t.replace("  ", " ")
+	return t
 
 
 ## Les capteurs posés dans l'atelier : leurs noms HEL et leur mesure de départ (exacte, au moment où le vaisseau
@@ -270,13 +280,25 @@ func arreter() -> String:
 ## des couples autour du centre de gravité, calculé ici), et quels petits propulseurs font tourner dans quel sens.
 ## Tout vient de la physique du vaisseau tel qu'il est maintenant (mode vertical compris).
 const G_HANGAR := 9.81
+## 05/12/2026 (Gwenaël : « R-7 doit s'adapter à chaque vaisseau que je crée dans l'atelier ») : la fiche vaut pour
+## n'importe quel vaisseau. Le poids est celui d'ICI (gravité du lieu ; 9,81 au hangar ou loin de tout) ; les
+## moteurs qui poussent vers le haut se partagent le poids au prorata de leur taille (le plus petit effort
+## possible pour chacun) ; avec un ou deux moteurs, le couple qui reste est laissé aux petits propulseurs s'ils
+## peuvent le tenir ; sinon la fiche dit POURQUOI le vaisseau ne peut pas monter tout droit (« raison »).
+const PART_RCS_MAX := 0.5    # part de la force des petits propulseurs qu'on peut prendre pour tenir le couple qui reste
 
 func fiche_vol(vaisseau) -> Dictionary:
 	var par_id := {}
 	for t in vaisseau.moteurs + vaisseau.rcs:
 		par_id[String(t["id"])] = t
 	var cg: Vector3 = vaisseau.centre_gravite
-	var poids: float = float(vaisseau.masse) * G_HANGAR
+	var g := G_HANGAR
+	if float(vaisseau.gm) != 0.0 or not (vaisseau.autres_astres as Array).is_empty():
+		var a: Array = vaisseau.gravite(float(vaisseau.px), float(vaisseau.py), float(vaisseau.pz))
+		var gl := Vector3(float(a[0]), float(a[1]), float(a[2])).length()
+		if gl > 0.05:
+			g = gl
+	var poids: float = float(vaisseau.masse) * g
 	# moteurs qui poussent vers le haut (repère du vaisseau : +Y en haut)
 	var levage := []
 	for n in appareils:
@@ -285,54 +307,150 @@ func fiche_vol(vaisseau) -> Dictionary:
 			continue
 		if (t["direction"] as Vector3).dot(Vector3.UP) > 0.7:
 			levage.append([String(n), t])
+	# couple que les petits propulseurs peuvent donner sur chaque axe (le plus faible des deux sens)
+	var cap_plus := Vector3.ZERO
+	var cap_moins := Vector3.ZERO
+	for t in vaisseau.rcs:
+		var c0: Vector3 = (t["position"] as Vector3 - cg).cross(t["direction"]) * float(t["poussee_max"])
+		for i in 3:
+			if c0[i] > 0.0:
+				cap_plus[i] += c0[i]
+			else:
+				cap_moins[i] -= c0[i]
+	var cap_rcs := Vector3(minf(cap_plus.x, cap_moins.x), minf(cap_plus.y, cap_moins.y), minf(cap_plus.z, cap_moins.z)) * PART_RCS_MAX
 	var parts := {}
-	if not levage.is_empty():
-		# poussées f_i (N) : somme = poids, couples de tangage et de roulis nuls ; la plus petite solution
-		# (f = Aᵀ (A Aᵀ)⁻¹ b), exacte quand il y a au moins trois moteurs bien placés
-		var lignes := [[], [], []]
+	var raison := ""
+	var reste_couple := Vector3.ZERO
+	if levage.is_empty():
+		raison = "aucun moteur ne pousse vers le haut" + (" (passe en vol vertical)" if _a_vol_vertical(vaisseau) else "")
+	else:
+		var total_max := 0.0
+		for l in levage:
+			total_max += float(l[1]["poussee_max"]) * (l[1]["direction"] as Vector3).y
+		if total_max < poids:
+			raison = "moteurs trop faibles : ils poussent %d N vers le haut, le vaisseau pèse %d N" % [int(total_max), int(poids)]
+		else:
+			# poussées f_i (N) : somme = poids, couples de tangage et de roulis nuls ; on cherche la solution qui
+			# demande le moins d'effort à chaque moteur (f_i / max_i le plus petit possible) :
+			# f = W Aᵀ (A W Aᵀ + ε)⁻¹ b, W = max² ; le petit ε donne la meilleure solution approchée quand il n'y a
+			# qu'un ou deux moteurs (le couple qui reste est alors pour les petits propulseurs)
+			var lignes := [[], [], []]
+			var wk := []
+			for l in levage:
+				var t = l[1]
+				var d: Vector3 = t["direction"]
+				var c: Vector3 = (t["position"] as Vector3 - cg).cross(d)
+				lignes[0].append(d.y)
+				lignes[1].append(c.x)
+				lignes[2].append(c.z)
+				wk.append(pow(float(t["poussee_max"]) / 1000.0, 2.0))
+			var m := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+			var trace := 0.0
+			# les couples comptent 1 000 fois moins que le poids : quand tout ne peut pas être exact (un ou deux
+			# moteurs), le poids est porté d'abord et le couple qui reste est le plus petit possible
+			var echelle := [1.0, 1e-3, 1e-3]
+			for i in 3:
+				for j in 3:
+					var s := 0.0
+					for k in levage.size():
+						s += float(lignes[i][k]) * float(lignes[j][k]) * float(wk[k]) * float(echelle[i]) * float(echelle[j])
+					m[i][j] = s
+				trace += float(m[i][i])
+			for i in 3:
+				m[i][i] = float(m[i][i]) + 1e-9 * trace
+			var y: Array = _resoudre3(m, [poids, 0.0, 0.0])
+			for i in 3:
+				y[i] = float(y[i]) * float(echelle[i])
+			var reste := Vector3(-poids, 0, 0)
+			var ok := true
+			for k in levage.size():
+				var f := (float(lignes[0][k]) * float(y[0]) + float(lignes[1][k]) * float(y[1]) + float(lignes[2][k]) * float(y[2])) * float(wk[k])
+				ok = ok and f >= 0.0 and f <= float(levage[k][1]["poussee_max"])
+				reste += Vector3(float(lignes[0][k]), float(lignes[1][k]), float(lignes[2][k])) * f
+				parts[levage[k][0]] = snappedf(f / poids, 0.0001)
+			reste_couple = Vector3(reste.y, 0.0, reste.z)
+			if not ok:
+				raison = "moteurs mal placés : pour monter sans basculer, un moteur devrait tirer au lieu de pousser, ou pousser plus que son maximum (rapproche les moteurs du centre de gravité, ou mets-en de chaque côté)"
+			elif absf(reste.x) > 0.02 * poids:
+				raison = "moteurs mal placés : ils ne peuvent pas porter tout le poids sans basculer"
+			elif absf(reste.y) > cap_rcs.x + 0.02 * poids or absf(reste.z) > cap_rcs.z + 0.02 * poids:
+				raison = "moteurs mal placés : ils feraient basculer le vaisseau (couple de %d N·m) et les propulseurs d'orientation ne peuvent pas le retenir" % int(Vector2(reste.y, reste.z).length())
+			if raison != "":
+				parts.clear()
+	# SE REDRESSER avec les moteurs de levage (comme un drone) : combien ajouter (ou enlever) à chaque moteur, en
+	# newtons, pour une accélération de rotation de 1 °/s² autour de x (tangage) ou de z (roulis), sans changer
+	# la poussée totale. Un programme demande par exemple 0 − (tangage + 2 × vitesse de rotation) °/s² : il revient
+	# à plat en quelques secondes, même si le vaisseau est mal équilibré. Un axe que les moteurs ne peuvent pas
+	# tourner (un seul moteur, ou deux sur une même ligne) est laissé aux propulseurs d'orientation.
+	var redresser := {}
+	var axes_moteurs := ""
+	if raison == "" and levage.size() >= 2:
+		var lg := [[], [], []]
+		var wr := []
 		for l in levage:
 			var t = l[1]
-			var d: Vector3 = t["direction"]
-			var c: Vector3 = (t["position"] as Vector3 - cg).cross(d)
-			lignes[0].append(d.y)
-			lignes[1].append(c.x)
-			lignes[2].append(c.z)
-		var m := Basis()
+			var c: Vector3 = (t["position"] as Vector3 - cg).cross(t["direction"])
+			lg[0].append((t["direction"] as Vector3).y)
+			lg[1].append(c.x)
+			lg[2].append(c.z)
+			wr.append(pow(float(t["poussee_max"]) / 1000.0, 2.0))
+		var mm := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+		var tr := 0.0
 		for i in 3:
 			for j in 3:
 				var s := 0.0
 				for k in levage.size():
-					s += float(lignes[i][k]) * float(lignes[j][k])
-				m[i][j] = s
-		if absf(m.determinant()) > 1e-9:
-			var y := m.inverse() * Vector3(poids, 0, 0)
-			var reste := Vector3(-poids, 0, 0)
-			var ok := true
+					s += float(lg[i][k]) * float(lg[j][k]) * float(wr[k])
+				mm[i][j] = s
+			tr += float(mm[i][i])
+		for i in 3:
+			mm[i][i] = float(mm[i][i]) + 1e-9 * tr
+		var coef := {}
+		for ax in [1, 2]:
+			var e := [0.0, 0.0, 0.0]
+			e[ax] = 1.0
+			var y: Array = _resoudre3(mm, e)
+			var obtenu := [0.0, 0.0, 0.0]
+			var df := []
 			for k in levage.size():
-				var f := float(lignes[0][k]) * y.x + float(lignes[1][k]) * y.y + float(lignes[2][k]) * y.z
-				ok = ok and f >= 0.0 and f <= float(levage[k][1]["poussee_max"])
-				reste += Vector3(float(lignes[0][k]), float(lignes[1][k]), float(lignes[2][k])) * f
-				parts[levage[k][0]] = snappedf(f / poids, 0.0001)
-			# pas d'équilibre possible (moteurs mal placés, trop faibles…) : pas de parts plutôt que des fausses
-			if not ok or absf(reste.x) > 0.02 * poids or Vector2(reste.y, reste.z).length() > 0.02 * poids:
-				parts.clear()
-	# petits propulseurs : l'axe qu'ils font le plus tourner (x tangage, y lacet, z roulis) et le sens
+				var f := (float(lg[0][k]) * float(y[0]) + float(lg[1][k]) * float(y[1]) + float(lg[2][k]) * float(y[2])) * float(wr[k])
+				df.append(f)
+				for i in 3:
+					obtenu[i] = float(obtenu[i]) + float(lg[i][k]) * f
+			# l'axe est tenu par les moteurs si 1 N·m demandé donne bien 1 N·m, sans pousser ni tourner ailleurs
+			if absf(float(obtenu[ax]) - 1.0) < 0.05 and absf(float(obtenu[3 - ax])) < 0.05 and absf(float(obtenu[0])) < 0.05:
+				var inert: float = float(vaisseau.inertie[0 if ax == 1 else 2]) * PI / 180.0
+				var plus_fort := 0.0
+				for k in levage.size():
+					plus_fort = maxf(plus_fort, absf(float(df[k])))
+				for k in levage.size():
+					if absf(float(df[k])) < 0.01 * plus_fort:
+						continue    # (un moteur sur l'axe : il ne sert à rien pour cette rotation)
+					var nom := String(levage[k][0])
+					if not coef.has(nom):
+						coef[nom] = {}
+					coef[nom]["xz"[ax - 1]] = _chiffres(float(df[k]) * inert, 3)
+				axes_moteurs += "xz"[ax - 1]
+		redresser = coef
+	# petits propulseurs : l'axe qu'ils font le plus tourner (x tangage, y lacet, z roulis) et le sens, comme le
+	# calcul des rôles du vaisseau (bras de levier rapporté à sa taille : un petit vaisseau a de petits bras)
+	var masse := maxf(float(vaisseau.masse), 1e-6)
+	var inertie: Vector3 = vaisseau.inertie
+	var giration := Vector3(maxf(sqrt(inertie.x / masse), 1e-6), maxf(sqrt(inertie.y / masse), 1e-6), maxf(sqrt(inertie.z / masse), 1e-6))
 	var rotations := {}
 	for n in appareils:
 		var t = par_id.get(String(appareils[n]))
 		if t == null or not vaisseau.rcs.has(t):
 			continue
 		var c: Vector3 = (t["position"] as Vector3 - cg).cross(t["direction"])
-		var k := 0
-		for i in 3:
-			if absf(c[i]) > absf(c[k]):
-				k = i
-		if absf(c[k]) < 0.5:
+		var effet := Vector3(absf(c.x) / giration.x, absf(c.y) / giration.y, absf(c.z) / giration.z)
+		var k := 0 if effet.x >= effet.y and effet.x >= effet.z else (1 if effet.y >= effet.z else 2)
+		if effet[k] < 0.3 and absf(c[k]) < 0.5:
 			continue
 		var cle := "xyz"[k] + ("+" if c[k] > 0 else "-")
 		if not rotations.has(cle):
 			rotations[cle] = []
-		rotations[cle].append([String(n), absf(c[k])])
+		rotations[cle].append([String(n), effet[k]])
 	# seulement les propulseurs faits pour tourner (les buses de déplacement tournent un peu aussi : on les laisse)
 	for cle in rotations:
 		var fort := 0.0
@@ -343,7 +461,119 @@ func fiche_vol(vaisseau) -> Dictionary:
 			if float(e[1]) >= 0.3 * fort:
 				noms.append(e[0])
 		rotations[cle] = noms
-	return {"poids": roundf(poids), "parts": parts, "rotations": rotations}
+	# un axe que les moteurs ne tournent pas : ses propulseurs d'orientation, en douceur (put power proportionnel :
+	# ceux qui tournent dans le bon sens reçoivent coefficient × voulu, les autres un nombre négatif, donc 0)
+	if raison == "":
+		for ax in ["x", "z"]:
+			if axes_moteurs.contains(ax) or not (rotations.has(ax + "+") and rotations.has(ax + "-")):
+				continue
+			var i_ax: int = 0 if ax == "x" else 2
+			var inert2: float = float(vaisseau.inertie[i_ax]) * PI / 180.0
+			for sens in ["+", "-"]:
+				var bras_total := 0.0
+				for n in rotations[ax + sens]:
+					var t = par_id.get(String(appareils[n]))
+					bras_total += absf(((t["position"] as Vector3 - cg).cross(t["direction"]))[i_ax])
+				for n in rotations[ax + sens]:
+					if not redresser.has(n):
+						redresser[n] = {}
+					redresser[n][ax] = _chiffres(inert2 / maxf(bras_total, 1e-6) * (1.0 if sens == "+" else -1.0), 3)
+	# le couple qui reste (un ou deux moteurs de levage mal centrés) : des propulseurs d'orientation le tiennent
+	# en permanence ; leur part est rapportée au poids, comme celle des moteurs (elle grandit avec la poussée)
+	if raison == "":
+		for ax in ["x", "z"]:
+			var i_ax: int = 0 if ax == "x" else 2
+			var c_reste: float = reste_couple[i_ax]     # couple que font les moteurs, à annuler
+			if absf(c_reste) < 1e-3 * poids:
+				continue
+			var cle: String = ax + ("-" if c_reste > 0.0 else "+")
+			if not rotations.has(cle):
+				raison = "moteurs mal placés : ils feraient basculer le vaisseau et aucun propulseur d'orientation ne peut le retenir"
+				break
+			var bras_total := 0.0
+			for n in rotations[cle]:
+				var t = par_id.get(String(appareils[n]))
+				bras_total += absf(((t["position"] as Vector3 - cg).cross(t["direction"]))[i_ax])
+			for n in rotations[cle]:
+				var t = par_id.get(String(appareils[n]))
+				var f_rcs: float = absf(c_reste) / maxf(bras_total, 1e-6)
+				if f_rcs > float(t["poussee_max"]) * 0.8:
+					raison = "moteurs mal placés : ils feraient basculer le vaisseau (couple de %d N·m) et les propulseurs d'orientation sont trop faibles pour le retenir" % int(absf(c_reste))
+				parts[n] = snappedf(float(parts.get(n, 0.0)) + f_rcs / poids, 0.0001)
+	# un axe que ni les moteurs ni les propulseurs ne peuvent redresser : le vaisseau finira par se retourner
+	if raison != "":
+		pass
+	elif not axes_moteurs.contains("x") and not (rotations.has("x+") and rotations.has("x-")):
+		raison = "rien ne peut le redresser en tangage (il faudrait des moteurs de levage devant et derrière, ou des propulseurs d'orientation)"
+	elif not axes_moteurs.contains("z") and not (rotations.has("z+") and rotations.has("z-")):
+		raison = "rien ne peut le redresser en roulis (il faudrait des moteurs de levage à gauche et à droite, ou des propulseurs d'orientation)"
+	if raison != "":
+		parts.clear()
+		redresser.clear()
+	return {"poids": roundf(poids), "g": snappedf(g, 0.01), "parts": parts, "rotations": rotations, "raison": raison,
+		"redresser": redresser, "axes_moteurs": axes_moteurs, "melange": melange(parts, redresser)}
+
+
+## LE MÉLANGE (05/12/2026) : pour chaque appareil qui sert à voler, sa puissance en HEL-Lang, prête à recopier :
+## « poussee * part + rx * coef_x − rz * coef_z » (poussee : poussée totale voulue, N ; rx, rz : rotations voulues,
+## °/s²). C'est la table de mélange du vaisseau, comme celle d'un contrôleur de vol de drone : elle vient de la
+## physique (parts et coefficients ci-dessus) ; le programme, lui, décide de poussee, rx et rz.
+static func melange(parts: Dictionary, redresser: Dictionary) -> Dictionary:
+	var tous: Array = parts.keys()
+	for n in redresser:
+		if not tous.has(n):
+			tous.append(n)
+	var out := {}
+	for n in tous:
+		var t := ("poussee * %s" % str(parts[n])) if parts.has(n) else ""
+		var red: Dictionary = redresser.get(n, {})
+		for ax in ["x", "z"]:
+			if red.has(ax):
+				var c := float(red[ax])
+				if t == "":
+					t = ("r%s * %s" % [ax, str(c)]) if c >= 0.0 else ("0 - r%s * %s" % [ax, str(-c)])
+				else:
+					t += (" + r%s * %s" % [ax, str(c)]) if c >= 0.0 else (" - r%s * %s" % [ax, str(-c)])
+		out[n] = t
+	return out
+
+
+## x arrondi à n chiffres significatifs.
+static func _chiffres(x: float, n: int) -> float:
+	if x == 0.0:
+		return 0.0
+	var e := floori(log(absf(x)) / log(10.0)) - n + 1
+	return snappedf(x, pow(10.0, e))
+
+
+## Résout m · y = b (3 × 3, en nombres de 64 bits : Basis et Vector3 n'ont que 32 bits, trop peu ici).
+static func _resoudre3(m: Array, b: Array) -> Array:
+	var a := []
+	for i in 3:
+		a.append([float(m[i][0]), float(m[i][1]), float(m[i][2]), float(b[i])])
+	for c in 3:
+		var piv := c
+		for i in range(c + 1, 3):
+			if absf(float(a[i][c])) > absf(float(a[piv][c])):
+				piv = i
+		var t = a[c]
+		a[c] = a[piv]
+		a[piv] = t
+		if absf(float(a[c][c])) < 1e-300:
+			return [0.0, 0.0, 0.0]
+		for i in 3:
+			if i != c:
+				var k: float = float(a[i][c]) / float(a[c][c])
+				for j in range(c, 4):
+					a[i][j] = float(a[i][j]) - k * float(a[c][j])
+	return [float(a[0][3]) / float(a[0][0]), float(a[1][3]) / float(a[1][1]), float(a[2][3]) / float(a[2][2])]
+
+
+static func _a_vol_vertical(vaisseau) -> bool:
+	for a in vaisseau.articulations.values():
+		if String((a as Dictionary).get("commande", "")) == "vertical":
+			return float(vaisseau.vertical) < 0.99
+	return false
 
 
 ## La même fiche en une phrase courte, pour la consigne du droïde (gyro = le gyroscope s'il y en a un).
@@ -351,7 +581,13 @@ static func texte_fiche(f: Dictionary, gyro := "gyro1") -> String:
 	if f.is_empty():
 		return ""
 	var t := "poids %d N" % int(f["poids"])
-	if not (f["parts"] as Dictionary).is_empty():
+	var mel: Dictionary = f.get("melange", {})
+	if not mel.is_empty():
+		var l := PackedStringArray()
+		for n in mel:
+			l.append("%s : %s" % [n, mel[n]])
+		t += " ; pour voler (poussee = poussée totale voulue, rx et rz = rotations voulues), puissance de chaque appareil : " + ", ".join(l)
+	elif not (f["parts"] as Dictionary).is_empty():
 		var l := PackedStringArray()
 		for n in f["parts"]:
 			l.append("%s %s" % [n, str(f["parts"][n])])
@@ -363,6 +599,8 @@ static func texte_fiche(f: Dictionary, gyro := "gyro1") -> String:
 			l2.append("%s_%s %s : %s" % [gyro, cle[0], "monte" if cle[1] == "+" else "descend", " + ".join(r[cle])])
 	if not l2.is_empty():
 		t += " ; rotations : " + ", ".join(l2)
+	if String(f.get("raison", "")) != "":
+		t += " ; impossible de monter tout droit : " + String(f["raison"])
 	return t
 
 

@@ -34,8 +34,25 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
   couple des moteurs, rotation possible avec les propulseurs, centre de gravité. Tout est calculé par la
   physique du jeu à partir du plan du vaisseau (pas de carburant : la masse ne change pas).
 - Cases à cocher : centre de gravité (boule à damier), flèches de poussée, fond neutre (vue technique).
-- **▶ LANCER** : le vol commence posé au sol, à l'arrêt, devant le hangar (de jour, sur un terrain presque
-  plat). Le bâtiment du hangar n'est pas encore dessiné dans le jeu.
+- **▶ LANCER** : le vol commence posé au sol, à l'arrêt, sur l'aire en béton devant le hangar, au début
+  d'une **piste de 2 km** (de jour, Soleil dans le dos). Le bâtiment du hangar n'est pas encore dessiné dans le jeu.
+
+### Le hangar et la piste (06/12/2026)
+- **Piste** (`scripts/piste.gd`, partie C++ `ArbreLumiere.definir_piste`) : avant, le départ se faisait sur
+  le sol naturel, plein de bosses et de cailloux de 1 à 2 m (« les petites collines ») : le vaisseau
+  cassait au bout de 7 m et ne pouvait pas décoller. Maintenant le vrai terrain de la planète est aplani :
+  aire en béton de 120 × 120 m, puis piste de 2 000 × 50 m (pente 0,5 %), avec un talus en pente douce de
+  150 m sur les côtés. Le dessin, les ombres, l'horizon et la physique des roues lisent le même sol. Peinture :
+  enrobé sombre, lignes de bord, ligne du milieu, seuils, marques de visée et de distance, ligne jaune depuis
+  le hangar. L'endroit a été choisi parmi ~4 000 essais pour avoir le moins de terre à déplacer (≤ 10 m).
+- **Hangar de l'atelier** (`scripts/atelier/hangar.gd`) : grand hall sombre de 30 m de haut, murs en tôle
+  nervurée (programme de la carte graphique), verrière haute d'où vient le Soleil (rayons dans la poussière),
+  tours d'échafaudage jaunes, passerelle, fermes du toit en treillis, pont roulant avec son crochet,
+  grand cercle jaune autour de la zone de montage ; par la porte, on voit l'aire et la piste. Léger : ~1 000
+  poutres réunies en 6 MultiMesh, une seule lumière avec ombres.
+- Tests (`scripts/tests_atelier.gd`) : « Piste : sol plat », « Piste : talus et reste du terrain »,
+  « Piste : rouler et freiner », « Atelier : hangar embelli et léger ». Captures :
+  `outils/captures_piste.gd` (jeu) et `outils/captures_hangar.gd` (atelier).
 
 ### Poser des pièces (étape 3)
 - Section **PIÈCES À POSER** du catalogue : moteurs ioniques (petit 100 kN, moyen 200 kN, gros 400 kN ;
@@ -675,7 +692,7 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   `vaisseaux/` : les plans (celui du chasseur de départ). `outils/plan/` : comment refaire le plan à
   partir du modèle Blender. `scripts/tests_atelier.gd` : ses tests (`res://scenes/tests_atelier.tscn`).
   L'écran de l'atelier : `atelier.gd` (scène `scenes/atelier.tscn`, avec la salle à part), `analyse.gd`
-  (tableau ingénieur, catégories, recherche, fiches, pages d'analyse : masses, poussées, symétrie), `camera_atelier.gd`, `hangar.gd` et `style.gd` (visuel provisoire).
+  (tableau ingénieur, catégories, recherche, fiches, pages d'analyse : masses, poussées, symétrie), `camera_atelier.gd`, `hangar.gd` (hangar embelli le 06/12) et `style.gd` (visuel provisoire).
   `pieces_toutes_faites.gd` : les pièces à poser (réglages, masse, dessin) ; `edition.gd` : les changements
   du plan (poser, symétrie, régler, enlever, annuler / refaire, enregistrer).
   `controle_vol.gd` : le contrôle avant le vol (vitesse du PC, lumière, au sol, en vol, cabine, symétrie).

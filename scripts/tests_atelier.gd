@@ -48,7 +48,8 @@ const SCENE_ATELIER := "res://scenes/atelier.tscn"
 const RAYON_PLANETE := 6371000.0
 const GRAVITE_SURFACE := 3.986004418e14 / (6371000.0 * 6371000.0)
 const DUREE_JOUR := 86164.0905
-const LIEU_HANGAR := Vector3(0.3297570, 0.5341664, 0.7784128)
+const Piste = preload("res://scripts/piste.gd")
+const LIEU_HANGAR := Piste.CENTRE
 const VERS_SOLEIL := Vector3(1.0, 0.25, 0.2)
 
 ## Rôles des 22 petits propulseurs dans l'ancien code (écrits à la main) : [axe, signe]
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_tests_erreurs()
 	_tests_vaisseau()
 	_tests_pose_au_sol()
+	_tests_piste()
 	_tests_analyse()
 	_tests_camera()
 	_tests_partie()
@@ -578,9 +580,10 @@ func _tests_pose_au_sol() -> void:
 		return
 	var arbre = ClassDB.instantiate("ArbreLumiere")
 	arbre.configurer(RAYON_PLANETE, 7, 1024)   # même planète que le jeu (lumiere_jeu.gd : GRAINE 7)
+	Piste.tracer(arbre)                        # avec sa piste, comme dans le jeu
 	var relief := func(x: float, y: float, z: float) -> float: return arbre.hauteur_sol(PackedFloat64Array([x, y, z]))
 	v = _vaisseau_planete(relief, true)
-	v.poser_au_sol(LIEU_HANGAR, -VERS_SOLEIL.normalized(), 2.0)
+	v.poser_au_sol(LIEU_HANGAR, Piste.AXE, 2.0)
 	var haut := Vector3(v.px, v.py, v.pz).normalized()
 	var n: Vector3 = v.normale_sol(v.px, v.py, v.pz)
 	var pente := rad_to_deg(haut.angle_to(n))
@@ -592,6 +595,83 @@ func _tests_pose_au_sol() -> void:
 		"Pente %.1f° sous le vaisseau, altitude %.0f m, Soleil à %.0f° au-dessus de l'horizon (de jour), nez à l'opposé du Soleil : %s." % [
 			pente, altitude, soleil, dos_au_soleil])
 	_verifier_pose(v, "Départ devant le hangar : posé", "Vrai relief de la planète")
+
+
+## Fil « hangar et piste » (06/12/2026) : la piste d'atterrissage devant le hangar. Avant, le départ se
+## faisait sur le sol naturel (bosses et cailloux de 1 à 2 m) : le vaisseau cassait en quelques mètres.
+func _tests_piste() -> void:
+	if not ClassDB.class_exists("ArbreLumiere"):
+		_resultat(false, "Piste", "partie C++ de la planète absente")
+		return
+	var arbre = ClassDB.instantiate("ArbreLumiere")
+	arbre.configurer(RAYON_PLANETE, 7, 1024)
+	var brut = ClassDB.instantiate("ArbreLumiere")
+	brut.configurer(RAYON_PLANETE, 7, 1024)
+	Piste.tracer(arbre)
+	var h := func(a, s: float, t: float) -> float:
+		var d: Vector3 = Piste.direction(s, t, RAYON_PLANETE)
+		return a.hauteur_sol(PackedFloat64Array([d.x, d.y, d.z]))
+	# a. plate : pas une bosse, tous les mètres, au milieu et près des bords, de l'aire au bout de la piste
+	var bosse := 0.0
+	var bosse_brut := 0.0
+	for t in [0.0, -20.0, 20.0]:
+		var p1 := 0.0
+		var p2 := 0.0
+		var b1 := 0.0
+		var b2 := 0.0
+		for i in range(-100, int(Piste.PISTE_FIN) + 1):
+			var v: float = h.call(arbre, float(i), t)
+			var w: float = h.call(brut, float(i), t)
+			if i >= -98:
+				bosse = maxf(bosse, absf(v - 2.0 * p1 + p2))
+				bosse_brut = maxf(bosse_brut, absf(w - 2.0 * b1 + b2))
+			p2 = p1
+			p1 = v
+			b2 = b1
+			b1 = w
+	var h0: float = h.call(arbre, Piste.PISTE_DEBUT, 0.0)
+	var h1: float = h.call(arbre, Piste.PISTE_FIN, 0.0)
+	var pente := absf(h1 - h0) / (Piste.PISTE_FIN - Piste.PISTE_DEBUT)
+	var travers := absf(float(h.call(arbre, 500.0, -24.0)) - float(h.call(arbre, 500.0, 24.0)))
+	_resultat(bosse < 0.01 and pente <= Piste.PENTE_MAX + 1e-4 and travers < 0.05 and bosse_brut > 0.2, "Piste : sol plat",
+		"Plus grande bosse (écart à la ligne droite d'un mètre à l'autre) %.1f mm sur la piste, contre %.0f cm au même endroit avant ; pente %.2f %% d'un bout à l'autre ; %.1f cm d'un bord à l'autre." % [
+			bosse * 1000.0, bosse_brut * 100.0, pente * 100.0, travers * 100.0])
+	# b. le reste de la planète n'a pas changé ; le talus est en pente douce
+	var ecart_loin := 0.0
+	for p in [[0.0, 400.0], [1000.0, -400.0], [2400.0, 0.0], [-450.0, 0.0]]:
+		ecart_loin = maxf(ecart_loin, absf(float(h.call(arbre, p[0], p[1])) - float(h.call(brut, p[0], p[1]))))
+	var talus := 0.0
+	for s in [0.0, 500.0, 1000.0, 1500.0, 2000.0]:
+		for cote in [-1.0, 1.0]:
+			var t0: float = cote * Piste.PISTE_DEMI_LARGEUR if s > Piste.AIRE_FIN else cote * Piste.AIRE_DEMI_LARGEUR
+			for k in 15:
+				var ta: float = t0 + cote * k * 10.0
+				talus = maxf(talus, absf(float(h.call(arbre, s, ta + cote * 10.0)) - float(h.call(arbre, s, ta))) / 10.0)
+	_resultat(ecart_loin == 0.0 and talus < 0.35, "Piste : talus et reste du terrain",
+		"Hors de la piste et de sa marge de %.0f m, le sol est exactement celui d'avant (écart %.3f m) ; talus le plus raide sur les côtés : %.0f %%." % [
+			Piste.MARGE, ecart_loin, talus * 100.0])
+	# c. rouler : 5 s de gaz à 10 % puis freins, dans l'axe, sans rien casser (avant, sur le sol naturel :
+	#    cassé après 7 à 8 m, à 15 ou 30 % de gaz)
+	var relief := func(x: float, y: float, z: float) -> float: return arbre.hauteur_sol(PackedFloat64Array([x, y, z]))
+	var v = _vaisseau_planete(relief, true)
+	v.poser_au_sol(LIEU_HANGAR, Piste.AXE, 2.0)
+	var p0 := _pos_planete(v)
+	var v_max := 0.0
+	for i in roundi(20.0 * 240.0):
+		var roule := i < 5 * 240
+		v.frein = 0.0 if roule else 1.0
+		v.commander(0.1 if roule else 0.0, 0.0, 0.0, 0.0)
+		v.pas(1.0 / 240.0)
+		v_max = maxf(v_max, _vitesse_par_sol(v))
+		if v.ecrase:
+			break
+	var p1 := _pos_planete(v)
+	var dist := sqrt(pow(p1[0] - p0[0], 2) + pow(p1[1] - p0[1], 2) + pow(p1[2] - p0[2], 2))
+	var lieu: PackedFloat64Array = arbre.lieu_piste(p1)
+	_resultat(not v.ecrase and v.au_sol and dist > 100.0 and absf(lieu[1]) < 5.0 and _vitesse_par_sol(v) < 1.0,
+		"Piste : rouler et freiner",
+		"Gaz à 10 %% pendant 5 s puis freins : %.0f m parcourus jusqu'à %.0f km/h, arrêté à %.0f m du début de la piste, %.1f m du milieu ; écrasé %s." % [
+			dist, v_max * 3.6, lieu[0] - Piste.PISTE_DEBUT, lieu[1], v.ecrase])
 
 
 # =====================================================================
@@ -812,6 +892,19 @@ func _tests_ecran_atelier() -> void:
 	at.case_neutre.button_pressed = false
 	at.case_poussees.button_pressed = false
 	_resultat(ok and at.hangar.decor.visible, "Atelier : fond neutre et flèches de poussée", "5 moteurs + la résultante : %d flèches" % at._fleches_poussee.get_child_count())
+	# le hangar embelli (06/12/2026) reste léger : les centaines de poutres des charpentes sont réunies en
+	# quelques MultiMesh (un ordre de dessin par matière), et une seule lumière fait des ombres
+	var dessins := 0
+	var ombres := 0
+	for n in at.hangar.find_children("*", "GeometryInstance3D", true, false):
+		if (n as GeometryInstance3D).is_visible_in_tree():
+			dessins += 1
+	for n in at.hangar.find_children("*", "Light3D", true, false):
+		if (n as Light3D).shadow_enabled:
+			ombres += 1
+	var poutres: int = at.hangar.nb_poutres()
+	_resultat(dessins <= 160 and poutres >= 500 and ombres == 1, "Atelier : hangar embelli et léger",
+		"%d poutres (tours, passerelles, fermes du toit, pont roulant) dans %d objets dessinés en tout ; %d lumière avec ombres." % [poutres, dessins, ombres])
 	at.queue_free()
 	await get_tree().process_frame
 
@@ -3015,7 +3108,7 @@ func _tests_capteurs() -> void:
 	var c = Capteurs.new(p.pieces)
 	var noms := c.noms()
 	_resultat(p.valide() and Array(noms) == ["accel1_x", "accel1_y", "accel1_z", "gyro1_x", "gyro1_y", "gyro1_z", "radar1",
-		"baro1", "nav1_alt", "nav1_vv", "nav1_v", "accel2_x", "accel2_y", "accel2_z"],
+		"baro1", "nav1_alt", "nav1_vv", "nav1_v", "nav1_tangage", "nav1_roulis", "accel2_x", "accel2_y", "accel2_z"],
 		"Capteurs : leurs noms pour les programmes HELIOS-9", ", ".join(noms))
 
 	# 3. au hangar (posé sur ses roues, comme dans l'atelier) : l'accéléromètre sent le sol qui porte (+9,81 vers

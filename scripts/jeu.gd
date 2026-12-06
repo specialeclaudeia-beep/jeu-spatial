@@ -43,12 +43,14 @@ const GRAVITE_SURFACE := GM_PLANETE / (RAYON_PLANETE * RAYON_PLANETE)   # m/s² 
 ## Atmosphère : à 100 km, il reste assez d'air pour faire retomber le vaisseau en une heure (comme sur
 ## Terre). L'orbite de départ est donc plus haut, à 250 km : l'air y freine si peu qu'elle tient des mois.
 const ALTITUDE_DEPART := 250000.0        # m
-## Atelier, étape 2 : le départ « devant le hangar » (bouton Lancer de l'atelier). Endroit choisi sur la
-## planète (repère de la planète, direction depuis son centre) : un des sols les moins en pente du côté
-## éclairé au départ. Planète de vraie taille (06/12/2026) : pente de 3° au plus (du mètre à 60 m),
-## 2 770 m d'altitude, 32° de latitude nord, le matin : le Soleil est à 36° au-dessus de l'horizon et monte.
-## Le nez du vaisseau pointe à l'opposé du Soleil. (test « Départ devant le hangar » dans scripts/tests_atelier.gd)
-const LIEU_HANGAR := Vector3(0.3297570, 0.5341664, 0.7784128)
+## Atelier, étape 2 : le départ « devant le hangar » (bouton Lancer de l'atelier). Depuis le 06/12/2026
+## (fil « hangar et piste ») : sur l'aire en béton devant le hangar, au début d'une piste de 2 km au sol
+## aplani (scripts/piste.gd) ; avant, les bosses du sol naturel faisaient casser le vaisseau au départ.
+## Repère de la planète, direction depuis son centre. Le matin : le Soleil est à 47° au-dessus de
+## l'horizon et monte, dans le dos du pilote. Le nez du vaisseau suit la piste.
+## (tests « Départ devant le hangar » et « Piste » dans scripts/tests_atelier.gd)
+const Piste = preload("res://scripts/piste.gd")
+const LIEU_HANGAR := Piste.CENTRE
 ## La planète tourne sur elle-même comme la Terre : un tour en 23 h 56 min 4 s (jour sidéral). Avant, le
 ## jour durait 2 h (planète d'essai) ; sur une planète de la vraie taille, un jour de 2 h ferait filer le sol
 ## à 5,6 km/s à l'équateur et lui enlèverait la moitié de son poids. Au sol, à l'équateur, on file à
@@ -397,9 +399,9 @@ func _fusionner_pieces_immobiles() -> void:
 		maillages_exterieurs.append(m)
 
 
-## Départ « devant le hangar » : posé sur ses roues, à l'arrêt, nez à l'opposé du Soleil du départ.
+## Départ « devant le hangar » : posé sur ses roues, à l'arrêt, sur l'aire en béton, nez dans l'axe de la piste.
 func _poser_devant_hangar() -> void:
-	vaisseau.poser_au_sol(LIEU_HANGAR, -LumiereJeu.VERS_SOLEIL.normalized())
+	vaisseau.poser_au_sol(LIEU_HANGAR, Piste.AXE)
 	gaz = 0.0
 
 
