@@ -93,6 +93,11 @@ var gm := 0.0              # constante gravitationnelle × masse de la planète 
 var rayon_planete := 0.0   # m (0 = pas de sol)
 ## Faux pour une géante (étape 3 des planètes) : son rayon est le niveau de 1 bar, il n'y a pas de sol dessous.
 var sol_solide := true
+## Étape 4 des planètes (continents et mers) : niveau de la mer liquide (m au-dessus de rayon_planete, comme le
+## relief ; -1e30 = pas de mer). Une mer gelée n'est pas ici : la banquise fait partie du sol (relief).
+var niveau_mer := -1.0e30
+var dans_eau := 0.0              # part de la coque sous l'eau (0 à 1), en lecture
+var _points_mouilles := {}       # points de la coque déjà dans l'eau au pas précédent
 ## Relief du sol (étape 8 du système de lumière) : fonction (x, y, z) → hauteur du sol en mètres au-dessus de
 ## rayon_planete dans cette direction. Vide = sol lisse (sphère). Le jeu y branche le relief de la planète
 ## dessinée (partie C++), pour que le vaisseau se pose sur le sol qu'on voit.
@@ -1307,6 +1312,14 @@ func _pas_corps(dt: float) -> void:
 		var sol := _forces_sol(base)
 		a_p += (sol[0] as Vector3) / masse
 		couple += sol[1]
+	# étape 4 des planètes : la mer (poussée d'Archimède, freinage de l'eau, choc d'un amerrissage trop rapide)
+	dans_eau = 0.0
+	if rayon_planete > 0.0 and niveau_mer > -1.0e29:
+		var eau := _forces_eau(base, dt)
+		a_p += (eau[0] as Vector3) / masse
+		couple += eau[1]
+	elif not _points_mouilles.is_empty():
+		_points_mouilles.clear()
 	# l'air : traînée, portance (forces sur les ailes, les dérives et la coque) et échauffement
 	if atmosphere != null and rayon_planete > 0.0:
 		var f_air := _forces_air(base, dt)
@@ -2090,7 +2103,99 @@ func distance_centre() -> float:
 
 
 func altitude() -> float:
-	return distance_centre() - rayon_planete - hauteur_sol(px, py, pz)
+	return distance_centre() - rayon_planete - hauteur_surface(px, py, pz)
+
+
+## Hauteur de ce qu'on voit sous soi : le sol, ou la surface de la mer quand elle est plus haute que lui.
+func hauteur_surface(x: float, y: float, z: float) -> float:
+	var h := hauteur_sol(x, y, z)
+	return maxf(h, niveau_mer) if niveau_mer > -1.0e29 else h
+
+
+## ÉTAPE 4 DES PLANÈTES : LA MER. Chaque point de la coque (pièces « contact_coque ») et chaque roue porte une
+## part égale du volume et de la surface du vaisseau. Un point sous la surface de l'eau reçoit :
+##  - la poussée d'Archimède : densité de l'eau × pesanteur × sa part du volume (adoucie sur 1 m autour de la
+##    surface : la coque entre dans l'eau peu à peu) ;
+##  - le freinage de l'eau : ½ × densité × Cx (1) × sa part de la surface face à l'eau × vitesse², contre la
+##    vitesse du point (la rotation du vaisseau est donc freinée aussi), plus les vagues que la coque fait en
+##    bougeant (elles emportent de l'énergie : c'est ce qui calme un bateau qui tangue). Le freinage ne peut
+##    pas renverser la vitesse en un pas de calcul (il s'arrête à l'arrêt).
+## Volume : section la plus grande × longueur × 0,55 (forme d'un fuselage) ; surface : les projections du
+## modèle (face, côté, dessus), pesées selon la direction du mouvement.
+## Choc : l'eau s'écarte, elle tape bien moins fort qu'un sol dur. Une coque qui entre dans l'eau plus vite que
+## 5 × sa limite sur le sol (chasseur : 15 m/s, comme les amerrissages d'avions qui tiennent) est écrasée.
+const DENSITE_EAU := 1025.0      # kg/m³ (eau de mer)
+const CX_EAU := 1.0
+const CHOC_EAU := 5.0
+
+
+func volume_coque() -> float:
+	var v: float = 0.55 * aero.section_max * aero.longueur
+	if v <= 0.0:
+		v = 0.55 * maxf(aero.face, 1.0) * aero.longueur
+	return maxf(v, 1.0)
+
+
+func _forces_eau(base: Basis, dt: float) -> Array:
+	var f_monde := Vector3.ZERO
+	var couple := Vector3.ZERO
+	var r_c := distance_centre()
+	var surface := rayon_planete + niveau_mer
+	if r_c - surface > 2.0 * aero.longueur + 20.0:
+		if not _points_mouilles.is_empty():
+			_points_mouilles.clear()
+		return [f_monde, couple]
+	var pts: Array = []
+	for r in roues:
+		pts.append(r)
+	for c in coque_points:
+		pts.append(c)
+	if pts.is_empty():
+		pts.append(centre_gravite)
+	var n := pts.size()
+	var vol := volume_coque() / n
+	var g := gm / (r_c * r_c)
+	var vit := Vector3(vx, vy, vz)
+	var deja := _points_mouilles
+	_points_mouilles = {}
+	var m_point := masse / n
+	var mouille := 0.0
+	for i in n:
+		var r_corps: Vector3 = (pts[i] as Vector3) - centre_gravite
+		var r_monde: Vector3 = base * r_corps
+		var q := Vector3(px + r_monde.x, py + r_monde.y, pz + r_monde.z)
+		var dq := sqrt(float(px + r_monde.x) ** 2 + float(py + r_monde.y) ** 2 + float(pz + r_monde.z) ** 2)
+		var prof := surface - dq
+		var part := clampf(prof + 0.5, 0.0, 1.0)
+		if part <= 0.0:
+			continue
+		mouille += part
+		var up := q / dq
+		var v_sol := Vector3(omega_planete * q.z, 0.0, -omega_planete * q.x)   # l'eau tourne avec la planète
+		var v_point: Vector3 = vit + base * omega.cross(r_corps) - v_sol
+		# choc d'entrée dans l'eau
+		if not deja.has(i):
+			var vn := -v_point.dot(up)
+			if vn > 0.0:
+				vitesse_impact = maxf(vitesse_impact, vn)
+				if vn > CHOC_EAU * choc_max_coque:
+					ecrase = true
+		_points_mouilles[i] = true
+		var f := up * (DENSITE_EAU * g * vol * part)
+		var vv := v_point.length()
+		if vv > 1e-6:
+			var dir_c := (base.inverse() * v_point) / vv
+			var aire: float = (absf(dir_c.x) * aero.cote + absf(dir_c.y) * aero.dessus + absf(dir_c.z) * aero.face) / n
+			var fd := 0.5 * DENSITE_EAU * CX_EAU * maxf(aire, 0.05) * vv * vv * part
+			# la coque qui bouge fait des vagues, qui emportent de l'énergie (amortissement des vagues) :
+			# ρ × surface × vitesse des vagues de sa taille (√(g × 1 m)) × vitesse
+			fd += DENSITE_EAU * maxf(aire, 0.05) * sqrt(g * 1.0) * vv * part
+			fd = minf(fd, m_point * vv / maxf(dt, 1e-4))   # le freinage s'arrête à l'arrêt
+			f -= v_point / vv * fd
+		f_monde += f
+		couple += r_corps.cross(base.inverse() * f)
+	dans_eau = mouille / n
+	return [f_monde, couple]
 
 
 ## Hauteur du sol (m au-dessus de rayon_planete) sous la direction (x, y, z) ; 0 sans relief.
@@ -2274,11 +2379,13 @@ func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage :=
 	_calculer_poussee_max()
 	var haut := _depuis_planete(haut_planete.normalized())
 	# positions en 64 bits (nombres séparés) : un Vector3 (32 bits) à 6 400 km ne voit que des pas de 50 cm
-	var r_sol := rayon_planete + hauteur_sol(haut.x * rayon_planete, haut.y * rayon_planete, haut.z * rayon_planete)
+	var r_sol := rayon_planete + hauteur_surface(haut.x * rayon_planete, haut.y * rayon_planete, haut.z * rayon_planete)
 	var sx := haut.x * r_sol
 	var sy := haut.y * r_sol
 	var sz := haut.z * r_sol
-	var n := normale_sol(sx, sy, sz)
+	# étape 4 : sur une mer liquide, le vaisseau est posé sur l'eau (il y flotte ensuite)
+	var sur_mer := niveau_mer > -1.0e29 and hauteur_sol(sx, sy, sz) < niveau_mer
+	var n := haut if sur_mer else normale_sol(sx, sy, sz)
 	var avant := _depuis_planete(avant_planete)
 	avant = avant - n * avant.dot(n)
 	if avant.length() < 1e-6:
@@ -2309,7 +2416,7 @@ func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage :=
 			var qy := cy + d.y
 			var qz := cz + d.z
 			var rq := sqrt(qx * qx + qy * qy + qz * qz)
-			var r_s := rayon_planete + hauteur_sol(qx, qy, qz)
+			var r_s := rayon_planete + hauteur_surface(qx, qy, qz)
 			ecart_min = minf(ecart_min, rq - r_s)
 			var k_s := r_s / rq
 			sous_roues.append(Vector3(qx * k_s - cx, qy * k_s - cy, qz * k_s - cz))

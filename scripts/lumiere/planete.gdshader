@@ -67,6 +67,10 @@ varying vec3 compagnon_lieu;
 varying vec3 doppler_v;          // Einstein A2 : facteur Doppler sur la lumière renvoyée (rouge, vert, bleu)
 varying vec3 reste_v;           // luminance sans le Soleil direct (cd/m²), de fragment() à light()
 varying vec3 soleil_direct_v;   // luminance due au Soleil direct, avant l'ombre du vaisseau
+// Étape 4 des planètes (continents et mers) : part d'eau du coin (alpha du texel de direction : 1 = terre,
+// 0 = mer liquide) et lumière du ciel vue dans le miroir de la mer (cd/m², calculée aux coins).
+varying float eau_v;
+varying vec3 ciel_reflet_v;
 
 // Part d'un disque de rayon a cachée par un disque de rayon b dont le centre est à e
 // (même formule que soleil.gd et la partie C++).
@@ -165,7 +169,9 @@ void vertex() {
 	vec3 c0 = texelFetch(rayons, ivec2(k * 5, place), 0).rgb;
 	vec3 c1 = texelFetch(rayons, ivec2(k * 5 + 1, place), 0).rgb;
 	albedo_v = mix(c0 * c0, c1 * c1, glisse);   // couleurs rangées par leur racine carrée
-	direction_v = rotation * (texelFetch(rayons, ivec2(k * 5 + 2, place), 0).xyz * 2.0 - 1.0);
+	vec4 tex_dir = texelFetch(rayons, ivec2(k * 5 + 2, place), 0);
+	direction_v = rotation * (tex_dir.xyz * 2.0 - 1.0);
+	eau_v = 1.0 - tex_dir.a;
 	// Étape 7 : horizon du coin et étoiles dans le repère du lieu (axe Y de l'astre = rotation[1]).
 	vec4 h0 = decode_horizon(texelFetch(rayons, ivec2(k * 5 + 3, place), 0));
 	vec4 h1 = decode_horizon(texelFetch(rayons, ivec2(k * 5 + 4, place), 0));
@@ -189,6 +195,16 @@ void vertex() {
 			atmo_ajout_v = atmo_chemin(CAMERA_POSITION_WORLD, dv / dist, dist, soleil_direction, 5, atmo_tr_v)
 				* soleil_couleur * (soleil_eclairement * atmo_soleil_part);
 		}
+	}
+	// Étape 4 : le ciel que la mer reflète (direction miroir du regard). Le ciel varie lentement : aux coins.
+	ciel_reflet_v = vec3(lux_fond / PI);
+	if (eau_v > 0.0 && atmo_rayon > 0.0) {
+		vec3 vers_oeil = normalize(CAMERA_POSITION_WORLD - p);
+		vec3 miroir = reflect(-vers_oeil, up);
+		if (dot(miroir, up) < 0.01) miroir = normalize(miroir + up * (0.01 - dot(miroir, up)));
+		vec3 tr_ciel;
+		ciel_reflet_v += atmo_chemin(p + up * 2.0, miroir, 1.0e9, soleil_direction, 4, tr_ciel)
+			* soleil_couleur * (soleil_eclairement * atmo_soleil_part);
 	}
 	compagnon_visible = compagnon_eclairement > 0.0 ? part_etoile(p, compagnon_direction, compagnon_rayon_angle) : 0.0;
 	// Einstein A2 : où l'œil qui va très vite voit ce coin, et le Doppler de sa lumière (reflet du Soleil,
@@ -276,8 +292,33 @@ void fragment() {
 	// Étape 8 : les lampes du vaisseau (projecteur) éclairent aussi le sol.
 	e += lampes_eclairement(pos_monde, n);
 	// Einstein A2 : toute la lumière renvoyée par le sol passe par l'effet Doppler (pas le halo de l'œil).
-	reste_v = albedo * (e + e_ciel + lux_fond) / PI * doppler_v * atmo_tr_v + atmo_ajout_v + voile_v;
-	soleil_direct_v = albedo * direct / PI * doppler_v * atmo_tr_v;
+	vec3 reste = albedo * (e + e_ciel + lux_fond) / PI;
+	vec3 soleil_sol = albedo * direct / PI;
+	// Étape 4 des planètes : la MER. Une surface d'eau est un miroir (Fresnel : 2 % de face, presque tout en
+	// rasant) qui reflète le ciel ; le reste entre dans l'eau et en ressort avec sa couleur (albedo, calculé
+	// par la partie C++ selon la profondeur). Le reflet du Soleil est étalé par les vaguelettes : loi de
+	// Cox et Munk (1954), pentes des vagues de variance 0,003 + 0,00512 × vent (m/s) ; ici un vent de 4 m/s.
+	if (eau_v > 0.001) {
+		vec3 vers_oeil = normalize(CAMERA_POSITION_WORLD - pos_monde);
+		float cv = max(dot(vers_oeil, up), 0.02);
+		float fr = 0.02 + 0.98 * pow(1.0 - cv, 5.0);
+		vec3 reste_eau = (1.0 - fr) * reste + fr * ciel_reflet_v;
+		vec3 soleil_eau = (1.0 - fr) * soleil_sol;
+		if (soleil_lieu.x > 0.0) {
+			vec3 hm = normalize(vers_oeil + soleil_direction);
+			float cb = max(dot(hm, up), 1e-3);
+			float t2 = (1.0 - cb * cb) / (cb * cb);
+			const float S2 = 0.0235;
+			float pente = exp(-t2 / S2) / (PI * S2);
+			float fh = 0.02 + 0.98 * pow(1.0 - clamp(dot(hm, vers_oeil), 0.0, 1.0), 5.0);
+			soleil_eau += e_soleil * part_horizon(horizon_v, soleil_lieu, soleil_rayon_angle)
+				* fh * pente / (4.0 * cv * cb * cb * cb * cb);
+		}
+		reste = mix(reste, reste_eau, eau_v);
+		soleil_sol = mix(soleil_sol, soleil_eau, eau_v);
+	}
+	reste_v = reste * doppler_v * atmo_tr_v + atmo_ajout_v + voile_v;
+	soleil_direct_v = soleil_sol * doppler_v * atmo_tr_v;
 	// Godot multiplie la lumière par ALBEDO : on lui donne 1, la vraie couleur est dans notre calcul.
 	ALBEDO = vec3(1.0);
 	ROUGHNESS = 1.0;

@@ -179,6 +179,10 @@ var _lune_maison: MultiMeshInstance3D
 var _rayon_maison := 0.0
 var _optique := {}
 var _rayon_cache := 600000.0            # m : la boule qui cache les étoiles (voir mettre_a_jour)
+## Étape 4 des planètes : niveau de la mer de la planète visitée (m, comme le relief ; -1e30 = pas de mer) et
+## mer liquide (false = banquise, que la physique voit comme un sol).
+var niveau_mer := -1.0e30
+var mer_liquide := false
 var _h_relief := 12000.0                # m : les plus hautes montagnes (pour la profondeur du dessin)
 
 
@@ -204,6 +208,19 @@ func visiter(p: Dictionary) -> void:
 	var asp := Planetes.aspect(p)
 	pv.arbre.regler_aspect(asp[0], asp[1])
 	_h_relief = 12000.0 * maxf(float(asp[0]), 0.1)
+	# étape 4 des planètes : plaques (continents, fonds, chaînes, îles) et mer (niveau selon l'eau)
+	niveau_mer = -1.0e30
+	mer_liquide = false
+	var mr := Planetes.mers(p)
+	if not mr.is_empty():
+		var res: PackedFloat64Array = pv.arbre.regler_mers(int(mr["plaques"]), float(mr["continents"]),
+			float(mr["volume"]), int(mr["genre"]))
+		niveau_mer = res[0]
+		mer_liquide = int(mr["genre"]) == 1
+		p["niveau_mer"] = res[0]
+		p["mer_liquide"] = mer_liquide
+		p["part_mer"] = res[1]
+		_h_relief += 12000.0 * float(asp[0])
 	add_child(pv)
 	pv.layers = COUCHE_PLANETE
 	_planete_maison.visible = false
@@ -233,6 +250,8 @@ func revenir_maison() -> void:
 		lune.visible = true
 	rayon = _rayon_maison
 	_h_relief = 12000.0
+	niveau_mer = -1.0e30
+	mer_liquide = false
 	_optique = {}
 	air_monde = true
 	atmo.regler({})

@@ -259,7 +259,7 @@ func _etat(v) -> Etat:
 			var qx: float = v.px + q.x
 			var qy: float = v.py + q.y
 			var qz: float = v.pz + q.z
-			var hq: float = sqrt(qx * qx + qy * qy + qz * qz) - float(v.rayon_planete) - float(v.hauteur_sol(qx, qy, qz))
+			var hq: float = sqrt(qx * qx + qy * qy + qz * qz) - float(v.rayon_planete) - float(v.hauteur_surface(qx, qy, qz))
 			e.hs = minf(e.hs, hq)
 	# vitesse par rapport au SOL (qui tourne avec la planète) : c'est elle qu'il faut annuler pour se poser
 	e.vit = v.vitesse_par_rapport_au_sol()
@@ -525,7 +525,7 @@ static func pente_empreinte(v, p: Vector3) -> float:
 	for t in [t1, t2, (t1 + t2).normalized(), (t1 - t2).normalized()]:
 		var a: Vector3 = p + t * 3.0
 		var b: Vector3 = p - t * 3.0
-		var dh: float = v.hauteur_sol(a.x, a.y, a.z) - v.hauteur_sol(b.x, b.y, b.z)
+		var dh: float = v.hauteur_surface(a.x, a.y, a.z) - v.hauteur_surface(b.x, b.y, b.z)
 		pente = maxf(pente, rad_to_deg(atan(absf(dh) / 6.0)))
 	return pente
 
@@ -538,7 +538,7 @@ func _choisir_endroit(v, e: Etat) -> void:
 	if _chrono - _chrono_sol < 1.0:
 		return
 	_chrono_sol = _chrono
-	var sol: Vector3 = e.haut * (float(v.rayon_planete) + float(v.hauteur_sol(v.px, v.py, v.pz)))
+	var sol: Vector3 = e.haut * (float(v.rayon_planete) + float(v.hauteur_surface(v.px, v.py, v.pz)))
 	pente_sol = pente_empreinte(v, sol)
 	if not _endroit.is_empty() or pas_de_sol_plat or pente_sol <= PENTE_MAX_POSE:
 		return
@@ -555,7 +555,7 @@ func _choisir_endroit(v, e: Etat) -> void:
 				meilleur = pente
 				choix = q
 		if meilleur < INF:
-			var c: Vector3 = choix.normalized() * (float(v.rayon_planete) + float(v.hauteur_sol(choix.x, choix.y, choix.z)))
+			var c: Vector3 = choix.normalized() * (float(v.rayon_planete) + float(v.hauteur_surface(choix.x, choix.y, choix.z)))
 			_endroit = v._vers_planete_64(c.x, c.y, c.z)
 			return
 	pas_de_sol_plat = true   # rien d'assez plat à moins de 400 m : il se pose quand même, doucement

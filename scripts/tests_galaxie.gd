@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _tests_saut_en_jeu()
 	await _tests_carte_systeme()
 	_tests_air_planetes()
+	_tests_banquise()
 	await _tests_aller_planete()
 	_tests_ciel()
 	await _tests_ciel_en_jeu()
@@ -771,6 +772,121 @@ func _tests_air_planetes() -> void:
 
 ## Étape 3 des planètes : y aller (saut d'essai), compter depuis elle, se poser sur son sol, respirer son air
 ## (dehors), en repartir, rentrer à la maison.
+## Étape 4 : une mer gelée (banquise) porte le vaisseau comme un sol ; une mer liquide non. Sans mer ni plaques,
+## le relief d'avant ne change pas (la Terre de la maison).
+func _tests_banquise() -> void:
+	var a := ArbreLumiere.new()
+	a.configurer(5.0e6, 4242, 256)
+	var d0 := PackedFloat64Array([0.3, 0.8, -0.52])
+	var h_avant: float = a.hauteur_sol(d0)
+	var vol := 1500.0 * 4.0 * PI * 5.0e6 * 5.0e6
+	var r_l: PackedFloat64Array = a.regler_mers(20, 0.3, vol, 1)
+	var sous := 0
+	for i in 400:
+		var d := Vector3(sin(i * 1.7), cos(i * 0.37), sin(i * 0.91)).normalized()
+		if a.hauteur_sol(PackedFloat64Array([d.x, d.y, d.z])) < r_l[0] - 1.0:
+			sous += 1
+	var r_g: PackedFloat64Array = a.regler_mers(20, 0.3, vol, 2)
+	var sous_g := 0
+	for i in 400:
+		var d := Vector3(sin(i * 1.7), cos(i * 0.37), sin(i * 0.91)).normalized()
+		if a.hauteur_sol(PackedFloat64Array([d.x, d.y, d.z])) < r_g[0] - 1e-6:
+			sous_g += 1
+	a.configurer(5.0e6, 4242, 256)
+	var h_apres: float = a.hauteur_sol(d0)
+	_resultat(sous > 100 and sous_g == 0 and absf(r_l[0] - r_g[0]) < 1e-6 and h_avant == h_apres and a.get_genre_mer() == 0,
+		"Banquise et mer liquide", "mer liquide : %d lieux sur 400 sous l'eau (le sol est le fond) ; gelée : %d sous la glace (0 attendu) ; sans mer : relief d'avant inchangé" % [sous, sous_g])
+
+
+## ÉTAPE 4 DES PLANÈTES : continents et mers (plaques, niveau de la mer selon l'eau, surface d'eau, physique).
+func _tests_mers(jeu, p: Dictionary, lieu_mer: Vector3) -> void:
+	var l = jeu.lumiere
+	var v = jeu.vaisseau
+	var arbre = l.planete.arbre
+	if l.niveau_mer < -1.0e29 or lieu_mer == Vector3.ZERO:
+		_resultat(false, "Mers de la planète", "%s (%s) : pas de mer trouvée" % [p["nom"], p["type"]])
+		return
+	# 1. Le niveau de la mer vient de l'eau : le volume sous la mer (mesuré ici, autrement) = l'eau de la planète
+	var r: float = l.rayon
+	var n := 3000
+	var vol := 0.0
+	var couvert := 0
+	var h_cont := 0.0
+	var n_cont := 0
+	var h_oc := 0.0
+	var n_oc := 0
+	for i in n:
+		var z := 1.0 - (2.0 * i + 1.0) / n
+		var rr := sqrt(maxf(0.0, 1.0 - z * z))
+		var d := Vector3(rr * cos(i * 2.39996323), z, rr * sin(i * 2.39996323))
+		var h: float = arbre.hauteur_sol(PackedFloat64Array([d.x, d.y, d.z]))
+		if h < l.niveau_mer:
+			vol += l.niveau_mer - h
+			couvert += 1
+		var lp: PackedFloat64Array = arbre.lieu_plaques(PackedFloat64Array([d.x, d.y, d.z]))
+		if lp[3] > 0.5:
+			h_cont += lp[0]
+			n_cont += 1
+		else:
+			h_oc += lp[0]
+			n_oc += 1
+	vol *= 4.0 * PI * r * r / n
+	var voulu: float = Planetes.mers(p)["volume"]
+	_resultat(absf(vol / voulu - 1.0) < 0.15 and absf(float(couvert) / n - float(p["part_mer"])) < 0.08,
+		"Le niveau de la mer vient de l'eau de la planète", "%s : eau en surface %s m étalée → niveau %.0f m, mer sur %d %% ; volume sous la mer %s m³ (eau : %s m³)" % [
+			p["nom"], Planetes._milliers(Planetes.profondeur_eau(p)), l.niveau_mer, roundi(100.0 * float(p["part_mer"])),
+			String.num_scientific(snappedf(vol, vol * 1e-3)), String.num_scientific(snappedf(voulu, voulu * 1e-3))])
+	# 2. Les plaques : continents hauts, fonds de mer bas (les deux étages de la Terre)
+	var hc := h_cont / maxf(n_cont, 1)
+	var ho := h_oc / maxf(n_oc, 1)
+	_resultat(n_cont > 0 and n_oc > 0 and hc - ho > 3000.0 * float(Planetes.aspect(p)[0]),
+		"Plaques : continents et fonds", "%d plaques ; continents %.0f m en moyenne, fonds %.0f m (part continentale %d %%)" % [
+			Planetes.mers(p)["plaques"], hc, ho, roundi(100.0 * n_cont / n)])
+	# 3. Le dessin : aucun coin sous la surface de l'eau ; des coins posés exactement sur la mer (plate), marqués « eau »
+	var sous := 0
+	var sur := 0
+	var vus := 0
+	for f in 20:
+		var a0: int = (1 << 5) | f
+		for c in 4:
+			for c2 in 4:
+				var adr: int = ArbreLumiere.adresse_enfant(ArbreLumiere.adresse_enfant(a0, c), c2)
+				var co: PackedFloat64Array = arbre.coins_morceau(adr)
+				for t in co.size() / 3:
+					var rad := Vector3(co[3 * t], co[3 * t + 1], co[3 * t + 2]).length() - r
+					vus += 1
+					if rad < l.niveau_mer - 1.0:
+						sous += 1
+					elif absf(rad - l.niveau_mer) < 1.0:
+						sur += 1
+	_resultat(sous == 0 and sur > vus / 10, "La mer est dessinée (surface plate)",
+		"%d coins vus : %d sur la surface de l'eau, %d sous l'eau (0 attendu)" % [vus, sur, sous])
+	# 4. Physique : posé sur l'eau, le vaisseau flotte (poussée d'Archimède), sans couler ni s'envoler
+	v.poser_au_sol(lieu_mer, Vector3(1.0, 0.0, 0.0))
+	jeu.gaz = 0.0
+	await _attendre(150)
+	var alt: float = v.altitude()
+	var vv: float = v.vitesse_verticale()
+	_resultat(not v.ecrase and v.dans_eau > 0.05 and v.dans_eau < 0.95 and absf(vv) < 0.5 and alt < 3.0 and alt > -5.0,
+		"Le vaisseau flotte sur la mer", "%.0f m d'eau sous lui ; coque mouillée %d %% ; hauteur au-dessus de l'eau %.2f m ; vitesse verticale %.2f m/s (volume de coque %.0f m³, masse %.1f t)" % [
+			float(l.niveau_mer) - float(l.hauteur_sol_planete(lieu_mer.x * r, lieu_mer.y * r, lieu_mer.z * r)), roundi(100.0 * v.dans_eau), alt, vv, v.volume_coque(), v.masse / 1000.0])
+	# 5. Tomber dans l'eau trop vite : écrasé ; doucement : non
+	var haut_v := Vector3(v.px, v.py, v.pz).normalized()
+	v.px += haut_v.x * 60.0
+	v.py += haut_v.y * 60.0
+	v.pz += haut_v.z * 60.0
+	v.vx -= haut_v.x * 40.0
+	v.vy -= haut_v.y * 40.0
+	v.vz -= haut_v.z * 40.0
+	v._lire_vitesse()
+	v._points_mouilles.clear()
+	await _attendre(240)
+	var ecrase_vite: bool = v.ecrase
+	_resultat(ecrase_vite, "Tomber dans la mer à 40 m/s : écrasé", "écrasé : %s (choc à %.0f m/s, limite %.0f m/s)" % [
+		str(ecrase_vite), v.vitesse_impact, v.CHOC_EAU * v.choc_max_coque])
+	v.ecrase = false
+
+
 func _tests_aller_planete() -> void:
 	var jeu = load("res://scenes/jeu.tscn").instantiate()
 	add_child(jeu)
@@ -778,15 +894,20 @@ func _tests_aller_planete() -> void:
 	var g = jeu.galaxie
 	var e := {}
 	var k := -1
-	for x in g.etoiles_autour(g.maison, 15.0, 0.7):
-		if x.has("compagnon"):
-			continue
-		var liste := Planetes.systeme(x, int(g.graine))
-		for i in liste.size():
-			var q: Dictionary = liste[i]
-			if bool(q["sol"]) and float(q["pression"]) > 0.05 and float(q["pression"]) < 20.0:
-				e = x
-				k = i
+	# étape 4 : de préférence une planète avec des mers et des continents (sinon : rocheuse avec de l'air)
+	for avec_mers in [true, false]:
+		for x in g.etoiles_autour(g.maison, 15.0, 0.7):
+			if x.has("compagnon"):
+				continue
+			var liste := Planetes.systeme(x, int(g.graine))
+			for i in liste.size():
+				var q: Dictionary = liste[i]
+				if bool(q["sol"]) and float(q["pression"]) > 0.05 and float(q["pression"]) < 20.0 \
+						and (not avec_mers or q["type"] == Planetes.TERRE):
+					e = x
+					k = i
+					break
+			if k >= 0:
 				break
 		if k >= 0:
 			break
@@ -829,7 +950,30 @@ func _tests_aller_planete() -> void:
 	var q: PackedFloat64Array = r.sys_axes_vers_planete(PackedFloat64Array([-cs[0], -cs[1], -cs[2]]))
 	var ang: float = v.angle_planete
 	var midi := Vector3(cos(ang) * q[0] - sin(ang) * q[2], q[1], sin(ang) * q[0] + cos(ang) * q[2]).normalized()
-	v.poser_au_sol((midi + Vector3(0.0, 0.3, 0.0)).normalized(), Vector3(1.0, 0.0, 0.0))
+	# étape 4 : sur la terre ferme (pas dans la mer), le plus près possible du midi
+	var lieu := (midi + Vector3(0.0, 0.3, 0.0)).normalized()
+	var lieu_mer := Vector3.ZERO
+	if l.niveau_mer > -1.0e29:
+		var terre := Vector3.ZERO
+		var meilleur := -2.0
+		var meilleur_mer := -2.0
+		for i in 6000:
+			var zf := 1.0 - (2.0 * i + 1.0) / 6000.0
+			var rf := sqrt(maxf(0.0, 1.0 - zf * zf))
+			var cand := Vector3(rf * cos(i * 2.39996323), zf, rf * sin(i * 2.39996323))
+			var proche := cand.dot(lieu)
+			if proche < meilleur and proche < meilleur_mer:
+				continue
+			var hs: float = l.hauteur_sol_planete(cand.x * l.rayon, cand.y * l.rayon, cand.z * l.rayon)
+			if hs > l.niveau_mer + 50.0 and proche > meilleur:
+				terre = cand
+				meilleur = proche
+			if hs < l.niveau_mer - 200.0 and proche > meilleur_mer:
+				lieu_mer = cand
+				meilleur_mer = proche
+		if terre != Vector3.ZERO:
+			lieu = terre
+	v.poser_au_sol(lieu, Vector3(1.0, 0.0, 0.0))
 	jeu.gaz = 0.0
 	await _attendre(90)
 	var g_sol: float = v.acceleration_ressentie.length()
@@ -839,6 +983,7 @@ func _tests_aller_planete() -> void:
 		and sol_vu > 0.5 and sol_vu < 10.0,
 		"Posé sur la planète", "au sol : %s ; pesanteur %.2f m/s² (planète : %.2f) ; air %.3f bar (sol : %.3f) ; œil à %.1f m du sol dessiné" % [
 			str(v.au_sol), g_sol, float(p["gravite"]), p_air / 1.0e5, float(p["pression"]), sol_vu])
+	await _tests_mers(jeu, p, lieu_mer)
 	# la sauvegarde du vol garde la planète : on s'en va, on recharge, on y est de nouveau, posé
 	var d_vol: Dictionary = load("res://scripts/sauvegarde_vol.gd").etat(jeu)
 	var alt_avant: float = v.altitude()

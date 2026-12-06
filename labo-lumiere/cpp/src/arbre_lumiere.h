@@ -74,6 +74,26 @@ struct Piste {
 	double k_pente = 1;       // pente gardée (1 = celle du terrain d'un bout à l'autre)
 };
 
+// Étape 4 des planètes (continents et mers, 06/12/2026) : une plaque de la croûte. Les plaques se partagent
+// la surface (cellules de Voronoï « pesées » autour de leur centre) ; chacune tourne sur la sphère autour
+// de son propre axe (omega : vitesse d'un point = omega × position). Continentale = légère et haute,
+// océanique = lourde et basse. « vieille » : entre deux plaques océaniques qui se heurtent, la plus vieille
+// (la plus lourde) plonge sous l'autre.
+struct Plaque {
+	Vec3d centre;
+	Vec3d omega;
+	double poids = 0;         // rad : une plaque de poids plus fort s'étend plus loin
+	bool continentale = false;
+	double vieille = 0;
+};
+// Un point chaud (Hawaï) : une chaîne d'îles volcaniques, la plus jeune au-dessus du point chaud, les autres
+// emportées par la plaque (et usées : plus basses).
+struct PointChaud {
+	Vec3d dir;
+	Vec3d pas;                // direction (unitaire, tangente) où la plaque emporte les vieux volcans
+	double hauteur = 0;       // m (avant facteur du relief)
+};
+
 // Un triangle de l'arbre, calculé et gardé en mémoire (cache).
 struct Morceau {
 	uint64_t adresse = 0;
@@ -100,6 +120,9 @@ struct Morceau {
 	// qui suivent le Soleil sans rien recalculer.
 	float horizon[NB_COINS][NB_AZIMUTS];
 	float horizon_depart[NB_COINS][NB_AZIMUTS];
+	// Étape 4 des planètes : part d'eau du coin (0 = terre ou glace, 1 = mer liquide). Le dessin y ajoute
+	// le reflet du ciel et du Soleil.
+	float eau[NB_COINS];
 	uint64_t derniere_image = 0;  // pour oublier les morceaux inutiles les plus anciens
 };
 
@@ -126,6 +149,21 @@ public:
 	// couleurs = 8 nombres : albédo (lumière linéaire) des hauts plateaux puis des plaines (r, v, b chacun),
 	// puis clarté des hauts et des plaines. Vide = la couleur grise d'origine. À appeler après configurer().
 	void regler_aspect(double p_facteur_relief, const PackedFloat64Array &couleurs);
+	// Étape 4 des planètes (continents et mers) : nb_plaques plaques de croûte (0 = relief d'avant, sans
+	// plaques), dont une part part_continents (de la surface) est continentale ; volume_eau (m³) d'eau en
+	// surface, qui remplit les creux jusqu'au niveau de la mer ; genre_mer : 0 = pas de mer, 1 = mer liquide,
+	// 2 = mer gelée (banquise). Rend [niveau de la mer (m, comme le relief), part de la surface couverte].
+	// À appeler après regler_aspect().
+	PackedFloat64Array regler_mers(int p_nb_plaques, double p_part_continents, double p_volume_eau, int p_genre);
+	double get_niveau_mer() const { return genre_mer > 0 ? niveau_mer : -1.0e30; }
+	int get_genre_mer() const { return genre_mer; }
+	// [hauteur des plaques (m), rugosité, numéro de la plaque, 1 si continentale, profondeur d'eau (m)]
+	PackedFloat64Array lieu_plaques(const PackedFloat64Array &p_direction) const;
+	// Hauteur des plaques (grande forme : continents, fonds, chaînes, fosses, arcs d'îles, points chauds) et
+	// rugosité (force des détails : forte dans les montagnes, faible au fond des mers).
+	double continent(const lumiere::Vec3d &dir, double *rugueux) const;
+	// Force du détail n selon la rugosité du lieu (1 sans plaques).
+	double facteur_octave(int n, double rugueux) const;
 
 	// 1. CHOISIR. camera = position de l'œil dans le repère de la planète (m, 64 bits) ;
 	// axes = devant, droite, haut (9 nombres, repère de la planète) ; tan_h / tan_v = demi-champ ;
@@ -250,6 +288,11 @@ private:
 	int cail_min = lumiere::OCTAVE_CAILLOUX_MIN;
 	int cail_max = lumiere::OCTAVE_CAILLOUX_MAX;
 	std::vector<lumiere::Piste> pistes;
+	std::vector<lumiere::Plaque> plaques;
+	std::vector<lumiere::PointChaud> points_chauds;
+	double niveau_mer = -1.0e30;
+	int genre_mer = 0;
+	double part_mer = 0;
 	void tout_oublier(); // vide le cache et recalcule les 20 racines
 	void calculer_relief_max();
 	double seuil_couper = 8.0;
@@ -309,7 +352,7 @@ public:
 	double amplitude(int octave) const;
 	// Renvoie la hauteur du coin (m) ; remplit couleur, direction moyenne et horizon (4 azimuts).
 	double lumiere_coin(const lumiere::Vec3d &dir, int naissance, float albedo[3], float direction[3],
-			float horizon[lumiere::NB_AZIMUTS]) const;
+			float horizon[lumiere::NB_AZIMUTS], float *eau = nullptr) const;
 	double longueur_onde(int octave) const;
 
 	// Pour la tâche des fils de calcul.

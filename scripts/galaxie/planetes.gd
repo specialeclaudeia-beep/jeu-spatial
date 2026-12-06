@@ -299,7 +299,9 @@ static func _planete(r: RandomNumberGenerator, e: Dictionary, b: Dictionary, a: 
 		elif String(p["air"]).begins_with("gaz carbonique"):
 			type = VENUS
 		elif liquide:
-			type = OCEAN if eau > 0.01 else TERRE
+			# étape 4 (continents et mers) : la mer couvre tout quand son eau, étalée, est plus profonde que
+			# les continents ne sont hauts (≈ 6 km × facteur du relief, voir aspect())
+			type = OCEAN if profondeur_eau(p) > PROFONDEUR_OCEAN * facteur_relief(p) else TERRE
 		elif t_eq < 120.0:
 			type = TITAN
 		elif eau > 1e-4 and t_sol <= 273.15:
@@ -613,12 +615,49 @@ static func optique(p: Dictionary) -> Dictionary:
 		"g_mie": g_mie, "ozone": Vector3.ZERO, "haut": h * log(maxf(pa / 0.1, 10.0)), "rayon": rayon_m(p)}
 
 
+## ÉTAPE 4 : CONTINENTS ET MERS (06/12/2026). L'eau d'une planète est surtout cachée dans sa roche (la Terre
+## garde dans son manteau à peu près deux fois l'eau de ses océans) : un tiers seulement est à la surface.
+## Étalée sur toute la planète, elle ferait une couche de profondeur_eau() mètres (Terre : environ 2,6 km).
+## Le niveau de la mer vient de là : l'eau remplit les creux du relief (ArbreLumiere.regler_mers).
+const PART_EAU_SURFACE := 1.0 / 3.0
+const PROFONDEUR_OCEAN := 6000.0   # m : au-delà, seules quelques îles volcaniques dépassent
+
+
+static func profondeur_eau(p: Dictionary) -> float:
+	var r := float(p["rayon"]) * R_TERRE
+	return float(p["eau"]) * float(p["masse"]) * M_TERRE * PART_EAU_SURFACE / 1000.0 / (4.0 * PI * r * r)
+
+
+static func facteur_relief(p: Dictionary) -> float:
+	return clampf(9.81 / maxf(float(p.get("gravite", 9.81)), 0.1), 0.4, 3.0)
+
+
+## Les plaques et la mer d'une planète, pour ArbreLumiere.regler_mers : {plaques, continents (part de la
+## surface), volume (m³), genre (0 pas de mer, 1 liquide, 2 gelée)}. Vide : pas de plaques (pas d'eau).
+## Les plaques ne bougent que là où il y a de l'eau : elle rend la roche assez souple pour qu'une plaque
+## plonge sous l'autre (Vénus et Mars, sèches, n'ont pas de plaques). Le nombre de plaques et la part de
+## continents viennent de la graine du relief (la Terre : une quinzaine de grandes plaques, ~35 % de continents).
+static func mers(p: Dictionary) -> Dictionary:
+	if not bool(p.get("sol", false)):
+		return {}
+	var type := String(p["type"])
+	if type != TERRE and type != OCEAN and type != GELEE:
+		return {}
+	var r1 := RandomNumberGenerator.new()
+	r1.seed = graine_relief(p) * 7919 + 0x4D455253
+	var nb := r1.randi_range(10, 40)
+	var cont := r1.randf_range(0.2, 0.45)
+	var r := float(p["rayon"]) * R_TERRE
+	var volume := profondeur_eau(p) * 4.0 * PI * r * r
+	return {"plaques": nb, "continents": cont, "volume": volume, "genre": 2 if type == GELEE else 1}
+
+
 ## L'aspect du sol pour le dessin : [facteur du relief, 8 couleurs] (voir ArbreLumiere.regler_aspect).
 ## Les montagnes : plus hautes là où la gravité est faible (la roche porte son propre poids jusqu'à une hauteur
 ## qui va comme 1/g : 9 km sur Terre, 22 km sur Mars). Une géante n'a pas de sol : boule lisse (son niveau de
 ## 1 bar). Couleurs (albédo, lumière linéaire) : hauts plateaux puis plaines, puis leur clarté.
 static func aspect(p: Dictionary) -> Array:
-	var f := clampf(9.81 / maxf(float(p["gravite"]), 0.1), 0.4, 3.0)
+	var f := facteur_relief(p)
 	var c: Array
 	match String(p["type"]):
 		LAVE:
@@ -627,10 +666,10 @@ static func aspect(p: Dictionary) -> Array:
 			c = [0.95, 0.97, 1.0, 0.85, 0.9, 1.0, 0.55, 0.35]
 		VENUS:
 			c = [1.0, 0.85, 0.7, 0.9, 0.8, 0.7, 0.12, 0.07]
-		TERRE:
-			c = [0.75, 1.0, 0.6, 0.35, 0.6, 1.0, 0.12, 0.04]
-		OCEAN:
-			c = [0.4, 0.65, 1.0, 0.35, 0.6, 1.0, 0.05, 0.04]
+		TERRE, OCEAN:
+			# étape 4 : la mer est maintenant dessinée pour de vrai ; la terre est de la roche et de la terre
+			# nue (la vie et ses couleurs viendront avec les climats)
+			c = [0.85, 0.8, 0.75, 1.0, 0.85, 0.65, 0.22, 0.13]
 		GELEE:
 			c = [0.95, 0.97, 1.0, 0.8, 0.85, 0.95, 0.5, 0.3]
 		TITAN:
@@ -694,14 +733,18 @@ static func fiche(p: Dictionary) -> String:
 		else:
 			l.append("pas d'air : son étoile l'a arraché (rivage cosmique)")
 		var eau: float = p["eau"]
+		var prof := profondeur_eau(p)
 		if bool(p["eau_liquide"]):
-			l.append("eau liquide : " + ("un océan sur toute la planète" if eau > 0.01 else "des mers et des continents"))
+			l.append("eau liquide : " + ("un océan sur toute la planète" if String(p["type"]) == OCEAN else "des mers et des continents"))
+			l.append("eau en surface : une couche de %s m si on l'étalait partout" % _milliers(prof))
 		elif eau > 1e-4 and float(p["temperature"]) <= 273.15:
-			l.append("eau : gelée")
+			l.append("eau : gelée (banquise sur les mers)")
 		elif eau > 1e-4 and float(p["pression"]) > 0.0:
 			l.append("eau : en vapeur dans l'air")
 		else:
 			l.append("eau : presque pas")
+		if p.has("part_mer"):
+			l.append("mers : %d %% de la surface (vu en y allant)" % int(round(100.0 * float(p["part_mer"]))))
 	else:
 		l.append("pas de sol : %s, de plus en plus dense en descendant" % p["air"])
 	if bool(p.get("enveloppe_perdue", false)):
