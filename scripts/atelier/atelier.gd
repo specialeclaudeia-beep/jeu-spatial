@@ -195,6 +195,8 @@ func _ready() -> void:
 	minuterie.timeout.connect(_sauvegarde_auto)
 	add_child(minuterie)
 	_verifier_dans = 2
+	if plan.valide() and vaisseau_a_construire():
+		ouvrir_guide()
 	if not plan.valide():
 		_afficher_fiche({"titre": "Plan du vaisseau invalide", "sous_titre": plan.chemin,
 			"lignes": [], "note": "\n".join(plan.erreurs)})
@@ -2071,7 +2073,7 @@ func _fiche_trace() -> void:
 	var titres := {"poutre": "Tracer des poutres", "remplir": "Remplir des zones", "deplacer": "Déplacer un connecteur"}
 	var notes := {
 		"poutre": "Clic : le départ (un connecteur, une poutre, la coque ou le vide), clic : l'arrivée. La poutre suivante part du bout de la dernière (Échap : lâcher le départ ; encore Échap : arrêter). Finir sur une poutre la coupe : connecteur en T. Les connecteurs se fabriquent tout seuls. Grille de 10 cm (Ctrl : sans), Maj : le long d'un axe du vaisseau, M : symétrie.",
-		"remplir": "Une zone fermée par 3 ou 4 poutres s'allume en vert sous la souris : clic pour la remplir d'un panneau (une zone déjà remplie prend ces réglages). Une diagonale coupe un carré en deux triangles. Échap : arrêter.",
+		"remplir": "Une zone fermée par 3 ou 4 poutres s'allume en vert sous la souris : clic pour la remplir d'un panneau (une zone déjà remplie prend ces réglages). Une diagonale coupe un carré en deux triangles. Forme « lisse » : le panneau devient un morceau de fuselage courbe, qui passe par les connecteurs et se raccorde à ses voisins. « Habiller le châssis » pose d'un coup le fuselage sur toutes les zones du dehors (pas les cloisons à l'intérieur). Échap : arrêter.",
 		"deplacer": "Le connecteur suit la souris (grille de 10 cm, Ctrl : sans, Maj : le long d'un axe) ; ses poutres et ses panneaux suivent, son jumeau aussi. Clic : le poser là. Échap : annuler."}
 	var sous: String = "armature · " + (("prochaines poutres : " if outil == "poutre" else "prochains panneaux : ")
 		+ Armature.texte_reglages(Armature.PANNEAU if outil == "remplir" else Armature.POUTRE, trace["reglages"])
@@ -2088,6 +2090,13 @@ func _fiche_trace() -> void:
 				Armature.texte_reglages(modele, trace["reglages"])]
 			_demande_survol = _souris)
 	if outil == "remplir":
+		_bouton_fiche("Habiller le châssis : fuselage dehors seulement", func():
+			var r: Dictionary = (trace["reglages"] as Dictionary).duplicate()
+			if String(r.get("forme", "plate")) != "lisse" and String(r.get("portant", "non")) != "oui":
+				r["forme"] = "lisse"
+			var n: int = edition.habiller(r, symetrie)
+			montrer_avis("%s." % ("Aucune zone libre dehors : trace d'abord le châssis (des poutres qui ferment des zones)" if n == 0
+				else "Fuselage posé : %d panneau%s (Ctrl + Z pour les enlever)" % [n, "x" if n > 1 else ""])))
 		_bouton_fiche("Remplir toutes les zones libres", func():
 			var n: int = edition.remplir_tout(trace["reglages"], symetrie)
 			montrer_avis("%s." % ("Aucune zone libre" if n == 0 else "%d zone%s remplie%s (Ctrl + Z pour les enlever)" % [n, "s" if n > 1 else "", "s" if n > 1 else ""])))
@@ -2596,6 +2605,10 @@ func _barre_haut() -> Control:
 	copie.tooltip_text = "Enregistrer une copie sous un autre nom (l'original reste)"
 	copie.pressed.connect(enregistrer_copie)
 	h.add_child(copie)
+	var guide := Style.bouton("A → Z", 14)
+	guide.tooltip_text = "Construire ton vaisseau de A à Z : 1 le châssis (poutres), 2 le fuselage posé dessus, 3 les pièces (moteurs, train…), 4 le contrôle avant le vol"
+	guide.pressed.connect(ouvrir_guide)
+	h.add_child(guide)
 	var mouvements := Style.bouton("Mouvements ▾", 14)
 	mouvements.tooltip_text = "Essayer les pièces mobiles dans le hangar : ailes, train, vol vertical"
 	mouvements.pressed.connect(_ouvrir_menu_mouvements.bind(mouvements))
@@ -2687,6 +2700,64 @@ func _remplir_tableau() -> void:
 
 
 ## La page d'analyse détaillée d'une tuile : masses, poussees, symetrie ("" : la fiche du morceau isolé).
+# =====================================================================
+# CONSTRUIRE DE A À Z (06/12/2026) : le chemin d'un vaisseau neuf
+# =====================================================================
+## Vrai pour un vaisseau à construire : ni le fuselage du chasseur, ni châssis, ni moteur.
+func vaisseau_a_construire() -> bool:
+	return not edition.modules().has("fuselage") and edition.armature().is_empty() and plan.pieces_de_type("moteur").is_empty()
+
+
+## Où en est le vaisseau sur le chemin : {"poutres", "panneaux", "lisses", "moteurs", "roues", "propulseurs",
+## "pret" (le contrôle avant le vol ne bloque pas)}.
+func etat_construction() -> Dictionary:
+	var g := Armature.graphe(edition.donnees)
+	var lisses := 0
+	for id in g["panneaux"]:
+		if String(Armature.reglages_complets(Armature.PANNEAU, g["panneaux"][id].get("reglages", {}))["forme"]) == "lisse":
+			lisses += 1
+	var c = controle_vol()
+	return {"poutres": g["poutres"].size(), "panneaux": g["panneaux"].size(), "lisses": lisses,
+		"moteurs": plan.pieces_de_type("moteur").size(), "roues": plan.pieces_de_type("roue").size(),
+		"propulseurs": plan.pieces_de_type("propulseur").size(), "pret": not c.bloque()}
+
+
+## La fiche du chemin, avec un bouton pour chaque étape.
+func ouvrir_guide() -> void:
+	finir_pose()
+	if not trace.is_empty():
+		finir_trace()
+	var e := etat_construction()
+	var coche := func(ok: bool) -> String: return "✓ " if ok else "○ "
+	_afficher_fiche({"titre": "Construire ton vaisseau de A à Z", "sous_titre": edition.nom(),
+		"lignes": [
+			[coche.call(int(e["poutres"]) > 0) + "1. Châssis", "%d poutre%s" % [e["poutres"], "s" if int(e["poutres"]) > 1 else ""]],
+			[coche.call(int(e["panneaux"]) > 0) + "2. Fuselage", "%d panneau%s (dont %d lisse%s)" % [e["panneaux"], "x" if int(e["panneaux"]) > 1 else "",
+				e["lisses"], "s" if int(e["lisses"]) > 1 else ""]],
+			[coche.call(int(e["moteurs"]) > 0) + "3. Pièces", "%d moteur%s, %d roue%s, %d petit%s propulseur%s" % [e["moteurs"], "s" if int(e["moteurs"]) > 1 else "",
+				e["roues"], "s" if int(e["roues"]) > 1 else "", e["propulseurs"], "s" if int(e["propulseurs"]) > 1 else "", "s" if int(e["propulseurs"]) > 1 else ""]],
+			[coche.call(bool(e["pret"])) + "4. Avant le vol", "prêt à lancer" if bool(e["pret"]) else "quelque chose bloque encore"]],
+		"note": "1. Le CHÂSSIS : des poutres (acier, titane, aluminium, carbone) tracées de point en point, en partant du cockpit ; les connecteurs se font tout seuls. Ferme des zones de 3 ou 4 poutres.\n2. Le FUSELAGE : « Habiller le châssis » pose une coque lisse sur toutes les zones du dehors (ou clic zone par zone). Sa masse, son poids, sa traînée dans l'air et ses appuis au sol viennent de sa vraie forme.\n3. Les PIÈCES : moteurs, jambes de train, petits propulseurs, ailes, réservoirs, ordinateurs, capteurs… posées sur le châssis ou le fuselage.\n4. AVANT LE VOL : le contrôle dit ce qui bloque ou avertit ; puis ▶ LANCER."})
+	_bouton_fiche("1. Châssis : tracer des poutres en acier", func():
+		commencer_trace("poutre", {"matiere": "acier", "section_m": 0.06, "paroi_m": 0.003}))
+	_bouton_fiche("2. Fuselage : habiller le châssis (coque lisse)", func():
+		var n: int = edition.habiller({"forme": "lisse"}, symetrie)
+		montrer_avis("Aucune zone libre dehors : trace d'abord le châssis (des poutres qui ferment des zones de 3 ou 4 poutres)." if n == 0
+			else "Fuselage posé : %d panneau%s lisse%s (Ctrl + Z pour les enlever ; un panneau : clic pour changer sa matière)." % [n, "x" if n > 1 else "", "s" if n > 1 else ""])
+		ouvrir_guide())
+	_bouton_fiche("2 bis. Fuselage zone par zone", func():
+		commencer_trace("remplir", {"forme": "lisse"}))
+	_bouton_fiche("3. Pièces : moteurs, train, propulseurs", func():
+		for k in ["Moteurs", "Pièces mobiles", "Petits propulseurs"]:
+			_replies["section_poser_" + k] = false
+		_replies["section_poser"] = false
+		if recherche != null:
+			recherche.text = ""
+		remplir_catalogue()
+		montrer_avis("Dans le catalogue à gauche : Moteurs, Petits propulseurs, et Jambe de train (Pièces mobiles). Clic sur une pièce, puis sur le vaisseau."))
+	_bouton_fiche("4. Contrôle avant le vol", func(): ouvrir_detail("controle"))
+
+
 func ouvrir_detail(detail: String) -> void:
 	if detail == "":
 		if not salle.is_empty():
@@ -3275,31 +3346,7 @@ func remplir_catalogue() -> void:
 	var poser := _section(racine, "PIÈCES À POSER", "poser")
 	var n_poser := 0
 	var cats := {}
-	for k in Pieces.PROPOSITIONS.size():
-		var pr: Array = Pieces.PROPOSITIONS[k]
-		var description := String(Pieces.MODELES[pr[2]]["description"])
-		if cherche and not Analyse.correspond_texte("%s %s %s %s" % [pr[0], pr[1], Pieces.nom(pr[2]), description], r):
-			continue
-		if not cats.has(pr[0]):
-			var c := arbre.create_item(poser)
-			c.set_text(0, String(pr[0]))
-			c.set_selectable(0, false)
-			c.set_selectable(1, false)
-			c.set_custom_color(0, Style.TEXTE_DOUX)
-			c.set_metadata(0, {"genre": "section", "id": "poser_" + String(pr[0])})
-			c.collapsed = false if cherche else bool(_replies.get("section_poser_" + String(pr[0]), false))
-			cats[pr[0]] = c
-		var it := arbre.create_item(cats[pr[0]])
-		it.set_text(0, String(pr[1]))
-		var m_prop: float = Pieces.masse(pr[2], pr[3])
-		it.set_text(1, "%s kg" % Analyse.nombre(m_prop, 0 if m_prop >= 10.0 else 1))   # capteurs : 0,5 kg, pas « 0 kg »
-		it.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
-		it.set_custom_color(1, Style.TEXTE_DOUX)
-		it.set_custom_color(0, Style.ACCENT)
-		it.set_metadata(0, {"genre": "modele", "id": str(k)})
-		it.set_tooltip_text(0, "%s\n%s\n\nClic : la poser sur le vaisseau." % [Pieces.resume(pr[2], pr[3]), description])
-		n_poser += 1
-	# l'armature : tracer des poutres, remplir des zones
+	# d'abord le chemin de A à Z : le châssis (poutres), puis le fuselage posé dessus ; ensuite les pièces
 	for k in Armature.PROPOSITIONS.size():
 		var pa: Array = Armature.PROPOSITIONS[k]
 		var desc := String(Armature.MODELES[pa[2]]["description"])
@@ -3324,6 +3371,30 @@ func remplir_catalogue() -> void:
 		ia.set_metadata(0, {"genre": "modele_armature", "id": str(k)})
 		ia.set_tooltip_text(0, "%s\n%s\n\nClic : %s." % [Armature.texte_reglages(String(pa[2]), pa[3]), desc,
 			"remplir les zones fermées du vaisseau" if pa[2] == Armature.PANNEAU else "tracer des poutres sur le vaisseau"])
+		n_poser += 1
+	for k in Pieces.PROPOSITIONS.size():
+		var pr: Array = Pieces.PROPOSITIONS[k]
+		var description := String(Pieces.MODELES[pr[2]]["description"])
+		if cherche and not Analyse.correspond_texte("%s %s %s %s" % [pr[0], pr[1], Pieces.nom(pr[2]), description], r):
+			continue
+		if not cats.has(pr[0]):
+			var c := arbre.create_item(poser)
+			c.set_text(0, String(pr[0]))
+			c.set_selectable(0, false)
+			c.set_selectable(1, false)
+			c.set_custom_color(0, Style.TEXTE_DOUX)
+			c.set_metadata(0, {"genre": "section", "id": "poser_" + String(pr[0])})
+			c.collapsed = false if cherche else bool(_replies.get("section_poser_" + String(pr[0]), false))
+			cats[pr[0]] = c
+		var it := arbre.create_item(cats[pr[0]])
+		it.set_text(0, String(pr[1]))
+		var m_prop: float = Pieces.masse(pr[2], pr[3])
+		it.set_text(1, "%s kg" % Analyse.nombre(m_prop, 0 if m_prop >= 10.0 else 1))   # capteurs : 0,5 kg, pas « 0 kg »
+		it.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
+		it.set_custom_color(1, Style.TEXTE_DOUX)
+		it.set_custom_color(0, Style.ACCENT)
+		it.set_metadata(0, {"genre": "modele", "id": str(k)})
+		it.set_tooltip_text(0, "%s\n%s\n\nClic : la poser sur le vaisseau." % [Pieces.resume(pr[2], pr[3]), description])
 		n_poser += 1
 	poser.set_text(1, str(n_poser))
 	if n_poser == 0:

@@ -231,6 +231,9 @@ static func _element_brut(p: Dictionary) -> Dictionary:
 			var fp := _f("panneau", Vector3.ONE, Transform3D.IDENTITY, couleur, metal, 0.5, vitre)
 			fp["sommets"] = (p["sommets"] as Array).duplicate()
 			fp["epaisseur"] = float(p["epaisseur_m"])
+			if p.has("triangles"):   # coque lisse (fuselage courbe)
+				fp["triangles"] = p["triangles"]
+				fp["normales"] = (p.get("normales", []) as Array).duplicate()
 			formes.append(fp)
 		"structure":
 			# boîte pleine qui a la même masse et la même inertie propre (axes du vaisseau)
@@ -616,8 +619,63 @@ static func cotes_cylindre(rayon: float) -> int:
 ## Le maillage d'une forme du dessin (boîte, cylindre, gélule, boule, panneau).
 static func maillage_forme(f: Dictionary) -> Mesh:
 	if String(f["forme"]) == "panneau":
+		if f.has("triangles"):
+			return coque_lisse(f["sommets"], f["triangles"], f.get("normales", []), float(f.get("epaisseur", 0.002)))
 		return panneau(f["sommets"], float(f.get("epaisseur", 0.002)))
 	return _forme(String(f["forme"]), f["taille"])
+
+
+## Un morceau de coque LISSE (fuselage courbe) : sa grille de points et ses triangles, dessinés des deux
+## côtés (dehors et dedans, à une demi-épaisseur de part et d'autre), normales douces (pas de facettes).
+static func coque_lisse(sommets: Array, tris: Array, normales: Array, epaisseur: float) -> ArrayMesh:
+	var pts := []
+	for q in sommets:
+		pts.append(Catalogue.vecteur(q))
+	var nrm := []
+	for k in pts.size():
+		nrm.append(Catalogue.vecteur(normales[k]).normalized() if k < normales.size() else Vector3.ZERO)
+	var demi := maxf(epaisseur, 0.0005) * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in range(0, tris.size() - 2, 3):
+		var ia := int(tris[k])
+		var ib := int(tris[k + 1])
+		var ic := int(tris[k + 2])
+		var a: Vector3 = pts[ia]
+		var b: Vector3 = pts[ib]
+		var c: Vector3 = pts[ic]
+		var nt := (b - a).cross(c - a)
+		var na: Vector3 = nrm[ia]
+		var nb: Vector3 = nrm[ib]
+		var nc: Vector3 = nrm[ic]
+		if na == Vector3.ZERO:
+			na = nt.normalized()
+			nb = na
+			nc = na
+		# dehors : l'ordre des coins doit tourner comme la normale (sinon on verrait l'intérieur)
+		if nt.dot(na + nb + nc) < 0.0:
+			var x := b
+			b = c
+			c = x
+			var y := nb
+			nb = nc
+			nc = y
+		for cote in [1.0, -1.0]:
+			var pa: Vector3 = a + na * demi * cote
+			var pb: Vector3 = (b if cote > 0.0 else c) + (nb if cote > 0.0 else nc) * demi * cote
+			var pc: Vector3 = (c if cote > 0.0 else b) + (nc if cote > 0.0 else nb) * demi * cote
+			var qa: Vector3 = na * cote
+			var qb: Vector3 = (nb if cote > 0.0 else nc) * cote
+			var qc: Vector3 = (nc if cote > 0.0 else nb) * cote
+			# Godot : faces avant dans le sens des aiguilles d'une montre vu de devant
+			st.set_normal(qa)
+			st.add_vertex(pa)
+			st.set_normal(qc)
+			st.add_vertex(pc)
+			st.set_normal(qb)
+			st.add_vertex(pb)
+	st.index()
+	return st.commit()
 
 
 ## Un panneau plat entre ses coins (3 ou 4, au milieu de l'épaisseur) : dessus, dessous et chants, chaque
@@ -801,6 +859,8 @@ static func compter(p_plan, fusion := true) -> Dictionary:
 ## Nombre de triangles d'une forme du dessin (un panneau : dessus, dessous et chants).
 static func triangles_de(f: Dictionary) -> int:
 	if String(f["forme"]) == "panneau":
+		if f.has("triangles"):
+			return 2 * int((f["triangles"] as Array).size() / 3)
 		var n := (f["sommets"] as Array).size()
 		return 2 * (n - 2) + 2 * n
 	return triangles_forme(String(f["forme"]), f["taille"])

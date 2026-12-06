@@ -19,7 +19,8 @@ extends RefCounted
 ## Étape 6, l'ARMATURE : un morceau d'armature posé à la fois sur deux pièces qui bougent l'une par rapport
 ## à l'autre (une aile et le fuselage) reste avec le fuselage, et avertit (il bloquerait l'aile dans la
 ## réalité) ; ses connecteurs (fabriqués tout seuls) ne comptent pas dans les pièces posées ; dans l'air,
-## seuls ses panneaux « portants » comptent pour l'instant (pour information).
+## ses panneaux « portants » y sont des ailes ; le reste de la coque construite freine comme un fuselage
+## (mesuré sur sa forme, scripts/physique/air_coque.gd) (pour information).
 ## Chaque point a un NIVEAU (réponse de Gwenaël, Q21) :
 ##   - "bloque" : ce qui casserait le jeu (plan illisible, pièce qui flotte, vaisseau trop lourd pour le PC) :
 ##     le vol ne part pas ;
@@ -42,6 +43,7 @@ const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
 const Style = preload("res://scripts/atelier/style.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
+const AirCoque = preload("res://scripts/physique/air_coque.gd")
 
 const BLOQUE := "bloque"
 const AVERTIT := "avertit"
@@ -313,9 +315,16 @@ func _armature() -> void:
 			_pluriel((m["poutres"] as Array).size(), "poutre"), _groupe(elts))
 	var portants: Array = analyse.armature.keys().filter(func(i): return String(analyse.armature[i].get("modele", "")) == Armature.PANNEAU \
 		and String((analyse.armature[i].get("reglages", {}) as Dictionary).get("portant", "non")) == "oui")
-	_ajouter(INFO, "En vol", "L'air ne voit que les surfaces d'aile de l'armature",
-		"%s porte dans l'air comme une aile. Le reste de l'armature (tôles, vitres) compte pour la masse et le dessin, pas encore pour la traînée : elle viendra avec l'analyse de la coque construite." % _pluriel(portants.size(), "panneau"),
-		"%d" % portants.size())
+	var air: Dictionary = AirCoque.calculer(plan)
+	if air.is_empty():
+		_ajouter(INFO, "En vol", "L'air voit les surfaces d'aile de l'armature",
+			"%s porte dans l'air comme une aile." % _pluriel(portants.size(), "panneau"), "%d" % portants.size())
+	else:
+		_ajouter(INFO, "En vol", "L'air voit le fuselage construit",
+			"%s porte dans l'air comme une aile. Le fuselage construit freine comme le vrai, mesuré sur sa forme : %s m² vus de face, %s m² de côté, %s m² de dessus%s." % [
+			_pluriel(portants.size(), "panneau"), Analyse.nombre(float(air["face"]), 2), Analyse.nombre(float(air["cote"]), 2),
+			Analyse.nombre(float(air["dessus"]), 2), "" if bool(air["remplace"]) else " (ajoutés au fuselage du chasseur)"],
+			"%s m²" % Analyse.nombre(float(air["face"]), 2))
 
 
 # =====================================================================

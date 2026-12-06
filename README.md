@@ -163,8 +163,34 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
 - L'armature **tient par ses liens** : un morceau posé sur la coque est tenu, un morceau seul dans le vide
   flotte (refusé au lancement). Posée sur une aile, elle suit l'aile ; posée à la fois sur deux pièces qui
   bougent l'une par rapport à l'autre, elle reste avec le fuselage, et le contrôle avant le vol prévient.
-  Seules les **surfaces d'aile** portent dans l'air pour l'instant (la traînée d'une coque construite
-  viendra avec l'analyse de l'air).
+  Les **surfaces d'aile** portent dans l'air comme des ailes ; le reste de la coque construite freine comme
+  un fuselage (voir plus bas).
+
+### Construire son vaisseau de A à Z : châssis, puis fuselage, puis pièces (06/12/2026)
+- Bouton **A → Z** de l'atelier (il s'ouvre tout seul sur un vaisseau neuf) : le chemin en 4 étapes, avec
+  où en est le vaisseau et un bouton par étape. **1. Châssis** : tracer des poutres (acier par défaut).
+  **2. Fuselage** : **Habiller le châssis** pose d'un coup une **coque lisse** sur toutes les zones du
+  DEHORS (pas les cloisons à l'intérieur : une zone est dehors si, d'un côté, rien de l'armature ne la
+  cache) ; ou zone par zone. **3. Pièces** : moteurs, jambes de train, petits propulseurs… **4. Avant le
+  vol** : le contrôle.
+- Catalogue **Fuselage : habiller le châssis** : coques lisses d'aluminium-lithium, titane, carbone, acier,
+  verrière lisse. Un panneau a maintenant une **forme** : plate, ou **lisse**. Lisse : un morceau de coque
+  COURBE qui passe par ses connecteurs et se raccorde sans fente à ses voisins (chaque bord est la même
+  courbe vue des deux côtés : triangles « PN » de Vlachos, 2001 ; un quadrilatère est une surface de Coons
+  tendue entre ses 4 bords). La normale de chaque connecteur est la moyenne de ses panneaux lisses,
+  tournés vers l'extérieur ; une cloison intérieure reste plate. Un quadrilatère pas à plat devient une
+  belle surface gauche.
+- **Masse vraie** de la surface courbe (grille de 16 ou 32 petits triangles × épaisseur × densité) ; le
+  milieu bombé de chaque morceau peut **toucher le sol**.
+- **L'air voit le fuselage construit** (`scripts/physique/air_coque.gd`) : on mesure sur la vraie forme
+  les mêmes grandeurs que pour le chasseur (ombre vue de face, de côté, de dessus ; centre ; nez = où la
+  section grandit ; roues posées), et la même loi de l'air s'en sert. Un vaisseau neuf sans le fuselage
+  du chasseur n'a plus la traînée du chasseur : la sienne (cockpit, pièces posées, coque). Le chasseur
+  ne change pas.
+- **Vol vertical d'un vaisseau construit** : sans tuyère orientable, la touche du vol vertical (F) fait
+  demander la poussée des gaz vers le haut ; ce sont les moteurs posés vers le bas qui la donnent (la
+  répartition des poussées choisit lesquels, comme toujours).
+- Captures : `outils/captures_a_z.gd`.
 
 ### Les pièces mobiles (étape 7)
 - Catalogue **Pièces mobiles** : **charnière motorisée** (un battant qui tourne de 0° à 90°, réglable),

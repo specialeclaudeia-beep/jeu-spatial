@@ -237,6 +237,11 @@ func _placer_piece(p: Dictionary, xf: Transform3D, id: String, art: String) -> D
 	for k in ["direction", "normale"]:
 		if q.has(k) and (q[k] as Vector3).length() > 0.0:
 			q[k] = (q[k] as Vector3).normalized()
+	if q.has("normales") and q["normales"] is Array:   # coque lisse : normales de sa grille (dessin)
+		var tournees := []
+		for x in q["normales"]:
+			tournees.append((b * Catalogue.vecteur(x)).normalized())
+		q["normales"] = tournees
 	# masse : centre placé, inertie tournée (B·I·Bᵀ, vrai aussi pour un miroir)
 	# orientation complète de la pièce dans le vaisseau (ensembles compris) : sert à la DESSINER
 	# (scripts/dessin_vaisseau.gd, étape 5) ; « position » est déjà placée, « rotation_deg » reste locale
@@ -292,7 +297,15 @@ func _champs_presents(p: Dictionary, t: String, id: String) -> bool:
 	if ok and p.has("matiere") and p["matiere"] != null and not Catalogue.MATIERES.has(String(p["matiere"])):
 		erreurs.append("pièce « %s » : matière « %s » inconnue" % [id, p["matiere"]])
 		ok = false
-	if ok and t == "panneau" and (not p["sommets"] is Array or not ((p["sommets"] as Array).size() in [3, 4])):
+	if ok and t == "panneau" and p.has("triangles"):
+		# coque lisse : une grille de points et ses triangles (indices dans la grille)
+		var tr = p["triangles"]
+		var ns: int = (p["sommets"] as Array).size() if p["sommets"] is Array else 0
+		if not tr is Array or (tr as Array).size() < 3 or (tr as Array).size() % 3 != 0 or ns < 3 \
+				or (tr as Array).any(func(i): return int(i) < 0 or int(i) >= ns):
+			erreurs.append("panneau « %s » : triangles de la coque lisse illisibles" % id)
+			ok = false
+	elif ok and t == "panneau" and (not p["sommets"] is Array or not ((p["sommets"] as Array).size() in [3, 4])):
 		erreurs.append("panneau « %s » : il faut 3 ou 4 coins" % id)
 		ok = false
 	return ok
