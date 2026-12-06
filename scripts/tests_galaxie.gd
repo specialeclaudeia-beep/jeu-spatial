@@ -8,6 +8,8 @@ const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
 const Partie = preload("res://scripts/partie.gd")
 const Reperes = preload("res://scripts/physique/reperes.gd")
 const CielGalaxie = preload("res://scripts/galaxie/ciel_galaxie.gd")
+const Planetes = preload("res://scripts/galaxie/planetes.gd")
+const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
 
 var reussis := 0
 var rates := 0
@@ -20,6 +22,7 @@ func _ready() -> void:
 	_tests_inventees()
 	await _tests_choix_et_carte()
 	_tests_systemes()
+	_tests_planetes()
 	await _tests_saut_en_jeu()
 	_tests_ciel()
 	await _tests_ciel_en_jeu()
@@ -321,12 +324,16 @@ func _tests_saut_en_jeu() -> void:
 	var etoiles: Array = g.etoiles_autour(g.maison, 15.0, 0.7)
 	var e: Dictionary = etoiles[0]
 	for x in etoiles:
-		if not x.has("compagnon") and String(x["type"]).begins_with("naine"):
+		if not x.has("compagnon") and String(x["type"]).begins_with("naine") and Planetes.systeme(x, int(g.graine)).size() >= 2:
 			e = x
 			break
 	jeu.ouvrir_carte_galaxie()
 	await _attendre(2)
 	jeu.carte_galaxie.choisir(e)
+	var texte_pl: String = jeu.carte_galaxie.fiche_planetes.text
+	var n_pl: int = Planetes.systeme(e, int(g.graine)).size()
+	_resultat(texte_pl.contains("%d planètes" % n_pl) and texte_pl.split("\n").size() == n_pl + 1, "Planètes dans la fiche (F9)",
+		texte_pl.replace("\n", " | "))
 	jeu.carte_galaxie.bouton_saut.pressed.emit()
 	await _attendre(30)
 	var i: int = jeu.systeme_destination
@@ -340,8 +347,140 @@ func _tests_saut_en_jeu() -> void:
 	var c = jeu.lumiere.compagne
 	_resultat(absf(float(c.temperature) - float(e["temperature"])) < 1.0 and String(c.nom) == String(e["nom"]),
 		"Lumière de l'étoile", "emplacement « compagne » : %s, %.0f K (étoile : %.0f K), rayon %.3f Soleil" % [c.nom, float(c.temperature), float(e["temperature"]), float(c.rayon) / 6.957e8])
+	# ses planètes : des points brillants dans le ciel, à leur place sur leur orbite
+	var lux: PackedFloat64Array = jeu.reperes.lux_planetes
+	var allumes := 0
+	var plus_brillant := -40.0
+	var bonne_direction := true
+	var pl: Array = jeu.reperes.systemes[i]["planetes"]
+	for k in pl.size():
+		var lg: float = log(lux[k]) / log(10.0) if lux[k] > 0.0 else -40.0   # (sans écran, le nœud du ciel ne se relit pas)
+		if lg > -40.0:
+			allumes += 1
+			plus_brillant = maxf(plus_brillant, lg)
+			var c_p := Planetes.position(pl[k], v.temps_univers)
+			var attendu_dir := Vector3(c_p[0] - v.px, c_p[1] - v.py, c_p[2] - v.pz).normalized()
+			var ecart: float = jeu.reperes.directions_planetes[k].angle_to(attendu_dir)
+			if ecart > 0.01:
+				bonne_direction = false
+				print("   planète %d : écart de direction %.4f rad" % [k, ecart])
+	_resultat(pl.size() == n_pl and lux.size() == n_pl and allumes >= 1 and bonne_direction, "Planètes vues dans le ciel",
+		"%d planètes, %d points allumés, la plus brillante : magnitude %.1f" % [pl.size(), allumes, -2.5 * plus_brillant - 13.99])
 	jeu.queue_free()
 	await _attendre(3)
+
+
+## Étape 2 des planètes (fil « Donner aux planètes leur vraie taille ») : systèmes par graine, déduits par les lois.
+func _tests_planetes() -> void:
+	# 1. Le rivage cosmique sépare bien les corps du Système solaire (vitesse de libération km/s, rayons durs reçus)
+	var avec := {"Terre": [11.19, 1.0], "Vénus": [10.36, 1.9], "Mars": [5.03, 0.43], "Titan": [2.64, 0.011]}
+	var sans := {"Lune": [2.38, 1.0], "Mercure": [4.25, 6.7], "Callisto": [2.44, 0.037]}
+	var ok := true
+	var detail := ""
+	for n in avec:
+		var m: float = Planetes.marge_rivage(avec[n][0], avec[n][1])
+		ok = ok and m >= 0.0
+		detail += "%s %+.2f, " % [n, m]
+	for n in sans:
+		var m: float = Planetes.marge_rivage(sans[n][0], sans[n][1])
+		ok = ok and m < 0.0
+		detail += "%s %+.2f, " % [n, m]
+	_resultat(ok, "Air gardé ou perdu (rivage cosmique)", detail + "(> 0 : l'air reste)")
+	# 2. Effet de serre réglé sur la Terre et Vénus
+	var t_terre := Planetes.temperature_sol(Planetes.temperature_equilibre(5772.0, 1.0, 1.0, 0.3), 1.0) - 273.15
+	var t_venus := Planetes.temperature_sol(Planetes.temperature_equilibre(5772.0, 1.0, 0.723, 0.75), 92.0) - 273.15
+	_resultat(absf(t_terre - 15.0) < 5.0 and absf(t_venus - 464.0) < 60.0, "Température au sol",
+		"Terre %.0f °C (15), Vénus %.0f °C (464)" % [t_terre, t_venus])
+	# 3. Taille à partir de la masse (Chen et Kipping)
+	var r_t := Planetes.rayon_chen_kipping(1.0)
+	var r_n := Planetes.rayon_chen_kipping(17.15)
+	var r_j := Planetes.rayon_chen_kipping(317.8)
+	_resultat(absf(r_t - 1.0) < 0.05 and absf(r_n / 3.88 - 1.0) < 0.15 and absf(r_j / 11.2 - 1.0) < 0.15, "Taille selon la masse",
+		"Terre %.2f, Neptune %.2f (3,88), Jupiter %.1f (11,2) rayons terrestres" % [r_t, r_n, r_j])
+	_resultat(absf(Planetes.ebullition(1.01325) - 373.15) < 0.1 and Planetes.ebullition(92.0) > 550.0, "Eau qui bout selon la pression",
+		"1 atm : %.1f K, 92 bars : %.0f K" % [Planetes.ebullition(1.01325), Planetes.ebullition(92.0)])
+	# 4. Beaucoup de systèmes : toujours les mêmes, et cohérents avec les lois
+	var g = Galaxie.creer(Galaxie.VOIE_LACTEE)
+	var ets: Array = g.etoiles_autour(PackedFloat64Array([g.maison[0] + 300.0, g.maison[1], g.maison[2]]), 12.0)
+	var n_sys := 0
+	var n_pl := 0
+	var types := {}
+	var pareil := true
+	var autre_graine_diff := false
+	var stables := true
+	var air_ok := true
+	var eau_ok := true
+	var geantes_loin := 0
+	var geantes := 0
+	var orbites_ok := true
+	var t0 := Time.get_ticks_msec()
+	for e in ets:
+		var s := Planetes.systeme(e, 0)
+		n_pl += s.size()
+		if s.is_empty():
+			continue
+		n_sys += 1
+		if n_sys <= 50:
+			var s2 := Planetes.systeme(e, 0)
+			pareil = pareil and s2.size() == s.size() and Planetes.resume(s2[-1]) == Planetes.resume(s[-1])
+			var s3 := Planetes.systeme(e, 12345)
+			if s3.size() != s.size() or (not s3.is_empty() and Planetes.resume(s3[0]) != Planetes.resume(s[0])):
+				autre_graine_diff = true
+		for k in s.size():
+			var p: Dictionary = s[k]
+			types[p["type"]] = int(types.get(p["type"], 0)) + 1
+			if k > 0:
+				var q: Dictionary = s[k - 1]
+				var rh := pow((float(p["masse"]) + float(q["masse"])) / (3.0 * float(e.get("masse_initiale", e["masse"])) * Planetes.M_SOLEIL_EN_TERRES), 1.0 / 3.0)
+				if (float(p["a"]) - float(q["a"])) / (0.5 * (float(p["a"]) + float(q["a"])) * rh) < 8.5:
+					stables = false
+			if bool(p["sol"]):
+				if (float(p["pression"]) > 0.0) != (float(p["marge_air"]) > 0.0):
+					air_ok = false
+				if p["type"] == Planetes.TERRE or p["type"] == Planetes.OCEAN:
+					var t: float = p["temperature"]
+					if t < 273.15 or t > Planetes.ebullition(float(p["pression"])):
+						eau_ok = false
+			if p["type"] == Planetes.GEANTE_GAZ or p["type"] == Planetes.JUPITER_CHAUD:
+				geantes += 1
+				if float(p["temperature_equilibre"]) < 300.0:
+					geantes_loin += 1
+			if k == 0 and n_sys <= 50:
+				var a_m: float = float(p["a"]) * Planetes.UA
+				var ex: float = p["excentricite"]
+				for t in [0.0, 1.0e6, 3.0e7]:
+					var d := Vector3(Planetes.position(p, t)[0], Planetes.position(p, t)[1], Planetes.position(p, t)[2]).length()
+					if d < a_m * (1.0 - ex) * 0.999 or d > a_m * (1.0 + ex) * 1.001:
+						orbites_ok = false
+				var tour := Planetes.position(p, float(p["periode"]))
+				var depart := Planetes.position(p, 0.0)
+				if Vector3(tour[0] - depart[0], tour[1] - depart[1], tour[2] - depart[2]).length() > 1e-6 * a_m:
+					orbites_ok = false
+	var ms := Time.get_ticks_msec() - t0
+	_resultat(n_sys > 0.5 * ets.size() and float(n_pl) / ets.size() > 1.5 and float(n_pl) / ets.size() < 6.0, "Systèmes de planètes",
+		"%d étoiles, %d avec planètes, %d planètes (%d ms)" % [ets.size(), n_sys, n_pl, ms])
+	_resultat(pareil and autre_graine_diff, "Toujours les mêmes planètes", "même graine → mêmes planètes ; autre graine → autres planètes")
+	_resultat(stables, "Orbites qui ne se croisent pas", "au moins 8,5 rayons de Hill entre voisines")
+	_resultat(orbites_ok, "Orbites de Kepler", "distance entre périhélie et aphélie, retour au même point après une période")
+	_resultat(air_ok and eau_ok, "Air et eau déduits", "air seulement au-dessus du rivage, mers seulement entre gel et ébullition")
+	_resultat(geantes > 0 and geantes_loin > 0.8 * geantes, "Géantes surtout loin de l'étoile", "%d géantes de gaz, %d froides (< 300 K)" % [geantes, geantes_loin])
+	var variete := 0
+	for t in [Planetes.SANS_AIR, Planetes.VENUS, Planetes.TERRE, Planetes.GELEE, Planetes.MINI_NEPTUNE, Planetes.GEANTE_GAZ, Planetes.GEANTE_GLACE]:
+		if int(types.get(t, 0)) > 0:
+			variete += 1
+	_resultat(variete == 7, "Toutes sortes de planètes", str(types))
+	# 5. La vie de l'étoile : pas de planète autour d'un trou noir ; une naine blanche n'a plus de planète proche
+	var nb := {"id": "essai/nb", "nom": "Essai", "type": "naine blanche", "masse": 0.6, "masse_initiale": 2.0, "age": 5.0,
+		"population": 0, "temperature": 9000.0, "rayon": 0.012, "luminosite": 0.003}
+	var proche := 99.0
+	for graine in 40:
+		for p in Planetes.systeme(nb, graine):
+			proche = minf(proche, float(p["a"]))
+	var tn := Planetes.systeme({"id": "essai/tn", "type": "trou noir", "masse": 10.0, "trou_noir": true}, 0)
+	_resultat(tn.is_empty() and proche > 4.0 * sqrt(2.0), "Planètes et mort de l'étoile",
+		"trou noir : aucune ; naine blanche : la plus proche à %.1f UA (les proches ont été avalées)" % proche)
+	# 6. Assez de places dans le ciel
+	_resultat(Etoiles.PLACES_EN_PLUS - 2 >= Planetes.MAX_PLANETES, "Places dans le ciel", "%d places pour %d planètes au plus" % [Etoiles.PLACES_EN_PLUS - 2, Planetes.MAX_PLANETES])
 
 
 func _tests_reelles(g) -> void:

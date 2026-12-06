@@ -1,0 +1,395 @@
+extends RefCounted
+## LES PLANÈTES DES AUTRES ÉTOILES (fil « Donner aux planètes leur vraie taille », étape 2 du plan).
+##
+## Chaque étoile de la galaxie reçoit son système de planètes, toujours le même pour une même graine et une
+## même étoile. La graine ne choisit que les ingrédients de départ (combien de planètes, leurs distances,
+## leurs masses, leur eau, leur rotation) ; tout le reste se DÉDUIT par les lois :
+##  - la taille vient de la masse (relation mesurée sur des centaines d'exoplanètes, Chen et Kipping 2017) ;
+##  - la température vient de la lumière reçue de l'étoile, de ce que la planète renvoie et de son effet de serre ;
+##  - l'air est gardé ou perdu selon le « rivage cosmique » (Zahnle et Catling 2017) : une planète garde son air
+##    quand sa vitesse de libération puissance 4 l'emporte sur les rayons durs (UV, X) reçus de son étoile ;
+##  - l'enveloppe d'hydrogène des « mini-Neptune » est arrachée près de l'étoile (même règle, plus sévère :
+##    l'hydrogène est léger), ce qui laisse un cœur de roche (la « vallée des rayons » mesurée par Kepler) ;
+##  - l'eau liquide n'existe qu'entre son gel et son ébullition à la pression du sol ;
+##  - les géantes se forment surtout au-delà de la ligne des glaces, et plus souvent autour des étoiles riches en
+##    métaux (Fischer et Valenti 2005) ; les planètes proches de leur étoile lui montrent toujours la même face.
+## Une étoile devenue géante a avalé ses planètes proches ; une naine blanche garde celles du dehors, plus loin
+## (l'étoile a perdu de la masse). Les étoiles à neutrons et les trous noirs n'ont pas de planète ici.
+##
+## Unités : masses en masses de la Terre, rayons en rayons de la Terre, distances en UA, températures en K,
+## pressions en bars. Les positions (pour le ciel et la gravité) sont en mètres, en 64 bits.
+
+const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
+
+const UA := 1.495978707e11                # m
+const G_SI := 6.6743e-11
+const M_TERRE := 5.9722e24                # kg
+const R_TERRE := 6.371e6                  # m
+const M_SOLEIL_EN_TERRES := 332946.0
+const R_SOLEIL_UA := 6.957e8 / 1.495978707e11
+const GM_SOLEIL := 1.32712440018e20     # m³/s²
+const T_SOLEIL := 5772.0
+const MAX_PLANETES := 10
+## Rivage cosmique : un corps garde son air si (v_lib / V_RIVAGE)⁴ > rayons durs reçus (Terre = 1). Réglé sur
+## le Système solaire : Mars (5,0 km/s, 0,43) est juste dessus, la Terre largement au-dessus, Mercure et la Lune
+## au-dessous, Titan (2,6 km/s, 0,011) au-dessus.
+const V_RIVAGE := 6.2                     # km/s
+## Même règle pour une enveloppe d'hydrogène (bien plus facile à perdre) : Neptune (23,5 km/s) la garde partout
+## sauf tout près d'une étoile.
+const V_RIVAGE_H := 15.0                  # km/s
+const LETTRES := "bcdefghijk"
+## Serre qui s'emballe : au-delà d'environ 280 W/m² absorbés (température d'équilibre ≈ 270 K avec un albédo de
+## 0,3), l'eau ne peut plus rester liquide (Kasting 1988, Kopparapu 2013 : bord intérieur vers 0,95 UA du Soleil).
+const SEUIL_SERRE := 270.0
+
+const SANS_AIR := "rocheuse sans air"
+const LAVE := "monde de lave"
+const GLACE := "boule de glace sans air"
+const VENUS := "brûlante comme Vénus"
+const TERRE := "mers et continents"
+const OCEAN := "monde-océan"
+const GELEE := "planète gelée"
+const TITAN := "froide et brumeuse (comme Titan)"
+const DESERT := "désert"
+const MINI_NEPTUNE := "mini-Neptune"
+const GEANTE_GLACE := "géante de glace"
+const GEANTE_GAZ := "géante de gaz"
+const JUPITER_CHAUD := "Jupiter chaud"
+
+
+## Le système de planètes de l'étoile e (fiche de galaxie.gd) pour la graine de la galaxie. Liste de fiches,
+## de la plus proche à la plus lointaine.
+static func systeme(e: Dictionary, graine: int) -> Array:
+	var type := String(e.get("type", ""))
+	if e.get("trou_noir", false) or type == "étoile à neutrons" or type == "trou noir":
+		return []
+	var r := RandomNumberGenerator.new()
+	r.seed = Galaxie._melange([graine, String(e["id"]).hash(), 0x504C414E])
+	var m_init := float(e.get("masse_initiale", e["masse"]))
+	var m_now := float(e["masse"])
+	var naine_blanche := type == "naine blanche"
+	var geante := type.begins_with("géante") or type.begins_with("supergéante")
+	if naine_blanche:
+		m_init = maxf(m_init, (m_now - 0.394) / 0.109) if m_now > 0.45 else maxf(m_init, 1.0)
+	# l'étoile quand ses planètes sont nées (séquence principale)
+	var l_jeune := _luminosite_sequence(m_init)
+	var t_jeune := _temperature_sequence(m_init)
+	# métaux (fer / hydrogène, échelle log, Soleil = 0) selon la population
+	var feh := r.randfn(0.0, 0.2)
+	match int(e.get("population", Galaxie.DISQUE_MINCE)):
+		Galaxie.DISQUE_EPAIS:
+			feh += -0.5
+		Galaxie.HALO:
+			feh += -1.5
+	# combien de planètes
+	var p_aucune := 0.15 if m_init < 1.6 else (0.4 if m_init < 3.0 else 0.8)
+	if feh < -1.0:
+		p_aucune = maxf(p_aucune, 0.6)
+	if r.randf() < p_aucune:
+		return []
+	var n := clampi(int(round(r.randfn(4.0 if m_init < 0.6 else 3.5, 1.7))), 1, MAX_PLANETES)
+	var ligne_glaces := 2.7 * sqrt(l_jeune)
+	var a := pow(10.0, r.randf_range(log(0.03) / log(10.0), log(0.18) / log(10.0))) * pow(m_init, 0.5)
+	a = maxf(a, 4.0 * float(e.get("rayon", 1.0)) * R_SOLEIL_UA if not geante else 0.0)
+	a = maxf(a, 0.01)
+	var a_max := 60.0 * sqrt(maxf(m_init, 0.1))
+	if e.has("compagnon"):
+		var sep := float(e["compagnon"]["separation_ua"])
+		if sep * 0.3 > a:
+			a_max = minf(a_max, sep * 0.3)        # planètes autour de la principale seule
+		else:
+			a = maxf(a, 3.5 * sep)                # planètes autour des deux étoiles
+	var bruts := []
+	var m_prec := 0.0
+	var a_prec := 0.0
+	for k in n:
+		var m := _tirer_masse(r, a, ligne_glaces, feh, m_init)
+		# orbites stables : au moins 9 rayons de Hill mutuels d'écart (Chambers 1996)
+		if a_prec > 0.0:
+			var rh := pow((m + m_prec) / (3.0 * m_init * M_SOLEIL_EN_TERRES), 1.0 / 3.0)
+			var a_min := a_prec * (1.0 + 9.0 * rh * 0.5) / (1.0 - 9.0 * rh * 0.5)
+			a = maxf(a, a_min)
+		if a > a_max:
+			break
+		var eau := 0.0
+		if a > ligne_glaces:
+			eau = r.randf_range(0.15, 0.5)
+		elif a > 0.5 * ligne_glaces:
+			eau = pow(10.0, r.randf_range(-4.0, -1.3))
+		else:
+			eau = pow(10.0, r.randf_range(-5.5, -2.5))
+		bruts.append({"a_naissance": a, "masse": m, "eau": eau})
+		m_prec = m
+		a_prec = a
+		a *= pow(10.0, r.randf_range(0.12, 0.34))   # 1,3 à 2,2 fois plus loin
+	# la vie de l'étoile : une géante avale les planètes proches, une naine blanche éloigne les autres
+	var age := float(e.get("age", -1.0))
+	if age < 0.0:
+		age = 4.6
+	var plan := Vector3(r.randfn(), r.randfn(), r.randfn()).normalized()
+	var liste := []
+	for b in bruts:
+		var a_n: float = b["a_naissance"]
+		var a_now := a_n
+		if naine_blanche:
+			if a_n < 3.0 * pow(m_init, 0.5):
+				continue
+			a_now = a_n * m_init / maxf(m_now, 0.1)
+		elif geante:
+			if a_n < 3.0 * float(e["rayon"]) * R_SOLEIL_UA:
+				continue
+		var p := _planete(r, e, b, a_now, l_jeune, t_jeune, age, m_now)
+		p["nom"] = "%s %s" % [String(e.get("nom", "?")), LETTRES[liste.size()]]
+		_orbite(r, p, plan, m_now)
+		liste.append(p)
+	return liste
+
+
+static func _luminosite_sequence(m: float) -> float:
+	if m < 0.43:
+		return 0.23 * pow(m, 2.3)
+	if m < 2.0:
+		return pow(m, 4.0)
+	return 1.4 * pow(m, 3.5)
+
+
+static func _temperature_sequence(m: float) -> float:
+	var rad := pow(m, 0.8) if m < 1.0 else pow(m, 0.57)
+	return T_SOLEIL * pow(_luminosite_sequence(m) / (rad * rad), 0.25)
+
+
+## Masse (Terres) d'une planète née à a (UA). Près de l'étoile : surtout des « super-Terres » de 1 à 10 Terres
+## (Kepler) ; au-delà de la ligne des glaces : des géantes, plus souvent autour des étoiles riches en métaux et
+## des étoiles lourdes ; sinon des géantes de glace et des petits corps glacés.
+static func _tirer_masse(r: RandomNumberGenerator, a: float, glaces: float, feh: float, m_etoile: float) -> float:
+	if a < 0.1 and r.randf() < 0.012 * pow(10.0, 2.0 * feh):
+		return pow(10.0, r.randf_range(log(60.0) / log(10.0), log(1500.0) / log(10.0)))   # Jupiter chaud
+	if a < glaces:
+		return pow(10.0, clampf(r.randfn(0.45, 0.5), -1.5, 1.35))
+	var p_geante := 0.3 * pow(10.0, 2.0 * feh) * clampf(m_etoile, 0.15, 2.0)
+	if r.randf() < p_geante:
+		return pow(10.0, clampf(r.randfn(2.4, 0.45), 1.5, 3.6))
+	return pow(10.0, clampf(r.randfn(0.8, 0.7), -1.5, 1.7))
+
+
+## Rayon (Terres) à partir de la masse (Chen et Kipping 2017) : rocheuses (puissance 0,279) jusqu'à 2 Terres,
+## « Neptune » gonflées de gaz (0,589), puis les géantes gardent presque la taille de Jupiter (−0,044). Leur
+## mesure vient surtout de géantes très chaudes, gonflées par leur étoile : une géante froide garde la taille de
+## Jupiter (11,2 Terres) ; au-delà de 1 000 K d'équilibre, elle gonfle jusqu'à 1,4 fois (Jupiter chauds).
+static func rayon_chen_kipping(m: float, t_eq := 150.0) -> float:
+	if m < 2.04:
+		return 1.008 * pow(m, 0.279)
+	var gonfle := 1.0 + 0.4 * clampf((t_eq - 1000.0) / 1000.0, 0.0, 1.0)
+	return minf(0.806 * pow(m, 0.589), 11.2 * pow(m / 317.83, -0.044) * gonfle)
+
+
+## Marge (log10) du rivage cosmique : > 0, l'air reste. v en km/s, rayons durs reçus (Terre = 1).
+static func marge_rivage(v_lib: float, rayons: float, v_rivage := V_RIVAGE) -> float:
+	return 4.0 * log(v_lib / v_rivage) / log(10.0) - log(maxf(rayons, 1e-12)) / log(10.0)
+
+
+## Part des rayons durs dans la lumière d'une étoile, comparée au Soleil : les naines rouges et orange restent
+## agitées (éruptions) bien plus longtemps.
+static func facteur_rayons_durs(t_etoile: float) -> float:
+	if t_etoile < 3500.0:
+		return 25.0
+	if t_etoile < 4000.0:
+		return 8.0
+	if t_etoile < 5200.0:
+		return 2.5
+	return 1.0
+
+
+## Température d'ébullition de l'eau (K) sous la pression p (bars) : Clausius-Clapeyron.
+static func ebullition(p_bar: float) -> float:
+	return 1.0 / (1.0 / 373.15 - log(maxf(p_bar, 1e-6) / 1.01325) / 4890.0)
+
+
+## Température au sol (K) : température d'équilibre réchauffée par l'effet de serre (modèle « gris » à une couche,
+## épaisseur optique réglée sur la Terre (1 bar : 15 °C au lieu de −18 °C) et sur Vénus (92 bars : 464 °C)).
+static func temperature_sol(t_eq: float, p_bar: float) -> float:
+	var tau := 0.83 * pow(maxf(p_bar, 0.0), 1.15)
+	return t_eq * pow(1.0 + 0.75 * tau, 0.25)
+
+
+## Température d'équilibre (K) d'une planète à a UA d'une étoile (température t, rayon en Soleils), albédo A.
+static func temperature_equilibre(t_etoile: float, rayon_etoile: float, a: float, albedo: float) -> float:
+	return t_etoile * sqrt(rayon_etoile * R_SOLEIL_UA / (2.0 * a)) * pow(1.0 - albedo, 0.25)
+
+
+static func _planete(r: RandomNumberGenerator, e: Dictionary, b: Dictionary, a: float, l_jeune: float,
+		t_jeune: float, age: float, m_etoile: float) -> Dictionary:
+	var m: float = b["masse"]
+	var eau: float = b["eau"]
+	var t_etoile := float(e["temperature"])
+	var r_etoile := float(e["rayon"])
+	# rayons durs reçus pendant la vie (surtout jeune) : lumière de l'étoile jeune × part de rayons durs
+	var rayons := l_jeune / (a * a) * facteur_rayons_durs(t_jeune) * pow(maxf(age, 0.05) / 4.6, 0.3)
+	var p := {"a": a, "masse": m, "eau": eau, "rayons_durs": rayons}
+	var hydrogene := m >= 2.04
+	var t_eq_brut := temperature_equilibre(t_etoile, r_etoile, a, 0.3)
+	var rayon := rayon_chen_kipping(m, t_eq_brut)
+	var v_lib := sqrt(2.0 * G_SI * m * M_TERRE / (rayon * R_TERRE)) / 1000.0
+	if hydrogene and m < 131.6:
+		# l'enveloppe d'hydrogène tient-elle ? (la graine fait varier les cas limites)
+		if marge_rivage(v_lib, rayons, V_RIVAGE_H) + r.randfn(0.0, 0.3) < 0.0:
+			hydrogene = false
+			m *= 0.97
+			p["masse"] = m
+			p["enveloppe_perdue"] = true
+	if not hydrogene:
+		rayon = 1.008 * pow(m, 0.279) * (1.0 + 0.5 * minf(eau, 0.5))   # l'eau (glace) gonfle un peu
+	v_lib = sqrt(2.0 * G_SI * m * M_TERRE / (rayon * R_TERRE)) / 1000.0
+	p["rayon"] = rayon
+	p["v_liberation"] = v_lib
+	p["gravite"] = G_SI * m * M_TERRE / pow(rayon * R_TERRE, 2.0)
+	if hydrogene:
+		var geante := m >= 50.0
+		var type := GEANTE_GAZ if m >= 50.0 else (GEANTE_GLACE if m >= 10.0 and t_eq_brut < 200.0 else MINI_NEPTUNE)
+		if geante and t_eq_brut > 700.0:
+			type = JUPITER_CHAUD
+		p["type"] = type
+		p["air"] = "hydrogène et hélium"
+		p["sol"] = false
+		p["albedo"] = 0.35 if geante else 0.3
+		p["pression"] = -1.0     # pas de sol : la pression monte sans fin en descendant
+		p["masse_molaire"] = 2.3
+	else:
+		p["sol"] = true
+		var marge := marge_rivage(v_lib, rayons) + r.randfn(0.0, 0.35)
+		p["marge_air"] = marge
+		if marge > 0.0:
+			var pression := minf(pow(10.0, r.randfn(0.0, 0.6)) * pow(m, 0.5) * (1.0 + 4.0 * minf(eau, 0.3)), 50.0)
+			if t_eq_brut > SEUIL_SERRE:
+				# serre qui s'emballe : l'eau s'évapore, son hydrogène s'enfuit, le gaz carbonique reste (Vénus)
+				pression = minf(r.randf_range(30.0, 100.0) * pow(10.0, r.randfn(0.0, 0.3)) * pow(m, 0.5), 300.0)
+				p["air"] = "gaz carbonique (épais)"
+				p["albedo"] = 0.75
+				p["masse_molaire"] = 44.0
+			elif t_eq_brut < 120.0:
+				p["air"] = "azote et méthane"
+				p["albedo"] = 0.25
+				p["masse_molaire"] = 28.0
+			else:
+				p["air"] = "azote, gaz carbonique, vapeur d'eau"
+				p["albedo"] = 0.3
+				p["masse_molaire"] = 29.0
+			p["pression"] = pression
+		else:
+			p["air"] = ""
+			p["pression"] = 0.0
+			p["albedo"] = 0.5 if eau > 0.1 else 0.12
+			p["masse_molaire"] = 0.0
+	var t_eq := temperature_equilibre(t_etoile, r_etoile, a, float(p["albedo"]))
+	var pres: float = p["pression"]
+	var t_sol := temperature_sol(t_eq, pres) if pres > 0.0 else t_eq
+	p["temperature_equilibre"] = t_eq
+	p["temperature"] = t_sol
+	# l'eau au sol
+	p["eau_liquide"] = false
+	if bool(p["sol"]):
+		var liquide := pres > 0.0061 and t_sol > 273.15 and t_sol < ebullition(pres) and eau > 1e-5
+		p["eau_liquide"] = liquide
+		var type := DESERT
+		if pres <= 0.0:
+			type = LAVE if t_sol > 900.0 else (GLACE if eau > 0.05 and t_sol < 200.0 else SANS_AIR)
+		elif String(p["air"]).begins_with("gaz carbonique"):
+			type = VENUS
+		elif liquide:
+			type = OCEAN if eau > 0.01 else TERRE
+		elif t_eq < 120.0:
+			type = TITAN
+		elif eau > 1e-4 and t_sol <= 273.15:
+			type = GELEE
+		p["type"] = type
+		if type == GELEE:
+			p["albedo"] = 0.6
+		if pres > 0.0:
+			p["hauteur_echelle"] = 8.314 * t_sol / (float(p["masse_molaire"]) * 1e-3 * float(p["gravite"]))   # m
+	elif pres < 0.0:
+		p["hauteur_echelle"] = 8.314 * t_sol / (2.3e-3 * float(p["gravite"]))
+	# rotation : marée de l'étoile (même face) ou jour tiré par la graine
+	var periode := TAU * sqrt(pow(a * UA, 3.0) / (GM_SOLEIL * maxf(m_etoile, 0.05)))
+	p["periode"] = periode
+	var a_maree := 0.4 * pow(m_etoile, 1.0 / 3.0) * pow(maxf(age, 0.05) / 4.5, 1.0 / 6.0)
+	if bool(p["sol"]) and a < a_maree:
+		p["meme_face"] = true
+		p["jour"] = periode
+		p["inclinaison_axe"] = 0.0
+	else:
+		p["meme_face"] = false
+		if bool(p["sol"]):
+			p["jour"] = pow(10.0, r.randf_range(1.0, 1.8)) * 3600.0
+		else:
+			p["jour"] = r.randf_range(9.0, 18.0) * 3600.0
+		p["inclinaison_axe"] = minf(absf(r.randfn(0.0, 25.0)), 179.0)
+	# lunes (nombre seulement, pour l'instant)
+	if m >= 50.0:
+		p["lunes"] = r.randi_range(4, 80)
+	elif m >= 10.0:
+		p["lunes"] = r.randi_range(2, 30)
+	else:
+		p["lunes"] = 1 if (not p["meme_face"] and r.randf() < 0.25) else 0
+	return p
+
+
+## L'orbite : un peu elliptique (moins pour les systèmes serrés), presque dans le plan du système.
+static func _orbite(r: RandomNumberGenerator, p: Dictionary, plan: Vector3, m_etoile: float) -> void:
+	p["excentricite"] = clampf(absf(r.randfn(0.0, 0.05 if float(p["masse"]) < 50.0 else 0.15)), 0.0, 0.6)
+	var aide := Vector3.UP if absf(plan.y) < 0.9 else Vector3.RIGHT
+	var x := aide.cross(plan).normalized()
+	var y := plan.cross(x)
+	var noeud := r.randf() * TAU
+	var incl := deg_to_rad(r.randfn(0.0, 1.5))
+	var n := (plan * cos(incl) + (x * cos(noeud) + y * sin(noeud)).cross(plan) * sin(incl)).normalized()
+	var px := (x * cos(noeud) + y * sin(noeud))
+	px = (px - n * px.dot(n)).normalized()
+	var peri := r.randf() * TAU
+	var ux := px * cos(peri) + n.cross(px) * sin(peri)
+	var uy := n.cross(ux)
+	p["axe_x"] = ux          # vers le point le plus proche de l'étoile
+	p["axe_y"] = uy
+	p["normale"] = n
+	p["anomalie_0"] = r.randf() * TAU
+	p["gm_etoile"] = GM_SOLEIL * maxf(m_etoile, 0.05)
+
+
+## Position (m, 64 bits, centrée sur l'étoile) de la planète p au temps t (s) : vraie ellipse de Kepler.
+static func position(p: Dictionary, t: float) -> PackedFloat64Array:
+	var a: float = float(p["a"]) * UA
+	var e: float = p["excentricite"]
+	var n := sqrt(float(p["gm_etoile"]) / (a * a * a))
+	var m_moy := fposmod(float(p["anomalie_0"]) + n * t, TAU)
+	var ea := m_moy
+	for _i in 8:
+		ea -= (ea - e * sin(ea) - m_moy) / (1.0 - e * cos(ea))
+	var xo := a * (cos(ea) - e)
+	var yo := a * sqrt(1.0 - e * e) * sin(ea)
+	var ux: Vector3 = p["axe_x"]
+	var uy: Vector3 = p["axe_y"]
+	return PackedFloat64Array([ux.x * xo + uy.x * yo, ux.y * xo + uy.y * yo, ux.z * xo + uy.z * yo])
+
+
+## Une ligne courte pour la fiche de la carte : « b · 0,05 UA · rocheuse sans air · 1,3 Terre · 820 °C ».
+static func resume(p: Dictionary) -> String:
+	var lettre := String(p["nom"]).get_slice(" ", String(p["nom"]).get_slice_count(" ") - 1)
+	var m: float = p["masse"]
+	var masse := ("%s Jupiter" % _court(m / 317.83)) if m >= 50.0 else ("%s Terre" % _court(m))
+	var t := "%d °C" % int(round(float(p["temperature"]) - 273.15))
+	var air := ""
+	if bool(p["sol"]):
+		var pr: float = p["pression"]
+		air = "" if pr <= 0.0 else " · air %s bar" % _court(pr)
+	return "%s · %s UA · %s · %s · %s%s" % [lettre, _court(float(p["a"])), p["type"], masse, t, air]
+
+
+static func _court(x: float) -> String:
+	if x >= 100.0:
+		return str(int(round(x)))
+	if x >= 10.0:
+		return "%.0f" % x
+	if x >= 1.0:
+		return ("%.1f" % x).replace(".", ",")
+	if x >= 0.01:
+		return ("%.2f" % x).replace(".", ",")
+	return ("%.3f" % x).replace(".", ",")

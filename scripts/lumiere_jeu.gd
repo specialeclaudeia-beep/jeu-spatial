@@ -524,7 +524,7 @@ func _placer_points_lointains(oeil64: PackedFloat64Array) -> void:
 	var astres := [[PackedFloat64Array([0.0, 0.0, 0.0]), rayon, ALBEDO_PLANETE]]
 	if lune:
 		astres.append([pos_lune, RAYON_LUNE, ALBEDO_PLANETE])
-	for k in Etoiles.PLACES_EN_PLUS:
+	for k in 2:   # les places suivantes : planètes d'une autre étoile (reperes.gd)
 		var lg := -40.0
 		var dir := Vector3.BACK
 		lux_points[k] = 0.0

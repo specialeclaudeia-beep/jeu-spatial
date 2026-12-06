@@ -1605,6 +1605,7 @@ func _placer_lumiere(delta: float) -> void:
 	# Einstein B : lumière courbée près d'un trou noir, et la toile de l'espace
 	reperes.regler_lentille(lumiere, oeil_sys)
 	trou_de_ver.regler_lumiere(lumiere, oeil_sys, vaisseau)
+	reperes.regler_planetes(lumiere, oeil_sys, vaisseau.temps_univers)
 	if toile != null and toile.visible:
 		var l := Vector3(vaisseau.py * vaisseau.vz - vaisseau.pz * vaisseau.vy, vaisseau.pz * vaisseau.vx - vaisseau.px * vaisseau.vz,
 			vaisseau.px * vaisseau.vy - vaisseau.py * vaisseau.vx)

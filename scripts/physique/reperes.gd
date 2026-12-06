@@ -26,6 +26,8 @@ extends RefCounted
 const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
 const LumiereJeu = preload("res://scripts/lumiere_jeu.gd")
 const SystemeSolaire = preload("res://scripts/physique/systeme_solaire.gd")
+const Planetes = preload("res://scripts/galaxie/planetes.gd")
+const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 
 const C := 299792458.0                   # m/s
 const UA := 1.495978707e11               # m
@@ -626,6 +628,7 @@ func ajouter_etoile_galaxie(galaxie, e: Dictionary) -> int:
 	var v := PackedFloat64Array([vs_b[0] + dv[0] * 1000.0, vs_b[1] + dv[1] * 1000.0, vs_b[2] + dv[2] * 1000.0])
 	var sys := _systeme(String(e["nom"]), false, o, v)
 	sys["galaxie"] = id
+	sys["planetes"] = Planetes.systeme(e, int(galaxie.graine))
 	var principale := _etoile_galaxie(String(e["nom"]) + " A" if e.has("compagnon") else String(e["nom"]), e,
 		PackedFloat64Array([0.0, 0.0, 0.0]))
 	sys["etoiles"] = [principale]
@@ -670,6 +673,53 @@ static func _etoile_galaxie(nom: String, e: Dictionary, p: PackedFloat64Array) -
 		et["rayon"] = float(et["gm"]) / (2.0 * C * C)   # l'horizon en coordonnées isotropes
 		et["temperature"] = 0.0
 	return et
+
+
+## Les planètes de l'étoile où l'on est (étape 2 des planètes) : de loin, des points brillants dans le ciel,
+## comme les vraies planètes vues de la Terre. Chacune renvoie la lumière de son étoile (boule mate, albédo,
+## phase selon l'angle étoile-planète-œil), en 1/distance². oeil = l'œil dans le repère du système (m),
+## t = son heure. Les places du ciel après la planète et la lune de la maison sont les leurs.
+var lux_planetes := PackedFloat64Array()   # éclairement reçu de chaque planète (tests, affichage)
+var directions_planetes := PackedVector3Array()
+
+
+func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
+	if lumiere == null or lumiere.noeud_etoiles == null:
+		return
+	var mm: MultiMesh = lumiere.noeud_etoiles.multimesh
+	var i0: int = lumiere.etoiles.nombre + 2
+	var places: int = Etoiles.PLACES_EN_PLUS - 2
+	var s: Dictionary = systemes[courant]
+	var liste: Array = s.get("planetes", [])
+	lux_planetes.resize(liste.size())
+	directions_planetes.resize(liste.size())
+	var etoile: Dictionary = s["etoiles"][0]
+	var t_et := float(etoile["temperature"])
+	# lux reçus à 1 UA de l'étoile (le Soleil : 126 600 lux), selon sa luminosité et sa couleur vue par l'œil
+	var e_1ua := 1361.0 * 93.0 * float(etoile.get("luminosite", 1.0)) * Galaxie.efficacite(t_et) / Galaxie.efficacite(5772.0)
+	for k in places:
+		var lg := -40.0
+		var dir := Vector3.BACK
+		if k < liste.size():
+			var p: Dictionary = liste[k]
+			var c := Planetes.position(p, t)
+			var dv := Vector3(c[0] - oeil[0], c[1] - oeil[1], c[2] - oeil[2])
+			var d := dv.length()
+			var rp: float = float(p["rayon"]) * Planetes.R_TERRE
+			var dc := sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+			var e := 0.0
+			if d > rp and dc > 0.0:
+				var vers_etoile := Vector3(-c[0], -c[1], -c[2]) / dc
+				var alpha := vers_etoile.angle_to(-dv / d)
+				var phase := (sin(alpha) + (PI - alpha) * cos(alpha)) / PI
+				e = e_1ua * pow(UA / dc, 2.0) * (2.0 / 3.0) * float(p["albedo"]) * phase * pow(rp / d, 2.0)
+			lux_planetes[k] = e
+			directions_planetes[k] = dv / d
+			if e > 0.0:
+				lg = log(e) / log(10.0)
+				dir = dv / d
+		mm.set_instance_transform(i0 + k, Transform3D(Basis.IDENTITY, dir))
+		mm.set_instance_custom_data(i0 + k, Color(lg, t_et / 10000.0, 0.0, 0.0))
 
 
 ## Distance (m) d'un saut d'essai vers l'étoile principale du système i : là où elle chauffe autant que le Soleil

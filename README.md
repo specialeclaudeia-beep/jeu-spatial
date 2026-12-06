@@ -686,6 +686,13 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   Voie lactée vue d'où on est), en arrière-plan, sans arrêter le jeu.
 - Idée de Gwenaël : la zone est préparée d'avance là où va le vaisseau (sa vitesse × 20 s). Lentement, on prépare
   une boule de 15 pc autour ; très vite (proche de la lumière), seulement une petite zone (2 pc) sur la route.
+- Les planètes des autres étoiles (`scripts/galaxie/planetes.gd`) : chaque étoile reçoit son système par la graine
+  (nombre, distances, masses, eau, rotation) ; le reste est déduit par les lois : taille selon la masse (Chen et
+  Kipping), température (lumière reçue, albédo, effet de serre réglé sur la Terre et Vénus), air gardé ou perdu
+  (rivage cosmique), enveloppe d'hydrogène arrachée près de l'étoile, eau liquide entre gel et ébullition, géantes
+  surtout au-delà de la ligne des glaces, même face tournée vers l'étoile quand elle est proche. Visibles dans la
+  fiche F9 et, après un saut, en points brillants dans le ciel (`reperes.regler_planetes`). Pas encore de sol
+  ni de gravité propre (étape suivante). Captures : `outils/captures_planetes.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 
