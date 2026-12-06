@@ -247,9 +247,37 @@ static func extraire_code(reponse: String, reparer := true) -> String:
 ## 05/12 : un capteur lu dans la boucle « always repeat » sans son « ask » dans la boucle garderait sa vieille
 ## valeur (0) : le pilote ne verrait jamais la rotation et le vaisseau se retournerait. On ajoute l'« ask » oublié
 ## en haut de la boucle (seulement pour les capteurs du vaisseau, rien d'autre n'est inventé).
+## 06/12 : R-7 recopie parfois mal une ligne de la table de mélange de la fiche (« pz * 6.32 » ou
+## « poussee * 6.32 » au lieu de « rz * 6.32 ») : il se relit contre la fiche et remet la ligne de la fiche,
+## seulement si ses variables (poussee, rx, rz) existent bien dans son programme.
 static func corriger(code: String) -> String:
 	var re := RegEx.create_from_string("(?m)^(\\s*)always repeat\\s*\\((\\d+)\\)\\s*$")
-	return completer_ask(re.sub(code, "$1repeat ($2)", true))
+	return aligner_melange(completer_ask(re.sub(code, "$1repeat ($2)", true)))
+
+
+static func aligner_melange(code: String) -> String:
+	if melange_connu.is_empty():
+		return code
+	var definies := {}
+	for m in RegEx.create_from_string("(?m)^\\s*(?:then\\s+)?([A-Za-z_]\\w*)\\s*=").search_all(code):
+		definies[m.get_string(1)] = true
+	var re_put := RegEx.create_from_string("^(\\s*)put power\\((.+?)\\) to \\((.*)\\)\\s*$")
+	var re_var := RegEx.create_from_string("[A-Za-z_]\\w*")
+	var lignes := code.split("\n")
+	for i in lignes.size():
+		var m := re_put.search(lignes[i])
+		if m == null or not melange_connu.has(m.get_string(2)):
+			continue
+		var voulu := String(melange_connu[m.get_string(2)])
+		if voulu == "" or m.get_string(3).strip_edges() == voulu:
+			continue
+		var ok := true
+		for v in re_var.search_all(voulu):
+			if not definies.has(v.get_string()):
+				ok = false
+		if ok:
+			lignes[i] = "%sput power(%s) to (%s)" % [m.get_string(1), m.get_string(2), voulu]
+	return "\n".join(lignes)
 
 
 static func completer_ask(code: String) -> String:
@@ -289,6 +317,7 @@ static func completer_ask(code: String) -> String:
 ## Les capteurs du vaisseau posés dans l'atelier : nom HEL → ce qu'il mesure (« altitude, m »). Donnés par le jeu
 ## (droide.gd) ; R-7 les cite dans sa consigne et le moteur les accepte dans `ask`.
 static var capteurs_connus := {}
+static var melange_connu := {}    # fiche_vol()["melange"] : appareil → expression de sa puissance
 static var fiche_vaisseau := ""    # OrdinateursBord.texte_fiche : poids, parts de poussée, rotations
 
 

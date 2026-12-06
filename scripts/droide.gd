@@ -619,6 +619,7 @@ func raison_vol_impossible(demande: String) -> String:
 
 ## La fiche de vol (poids, parts de poussée, propulseurs qui font tourner), avec le nom du gyroscope s'il y en a un.
 func fiche_du_vaisseau() -> String:
+	DroideHel.melange_connu = {}
 	if jeu.get("vaisseau") == null or not jeu.helios.has_method("fiche_vol"):
 		return ""
 	var gyro := "rotation"
@@ -626,7 +627,9 @@ func fiche_du_vaisseau() -> String:
 		if String(n).begins_with("gyro") and String(n).ends_with("_x"):
 			gyro = String(n).trim_suffix("_x")
 			break
-	return jeu.helios.texte_fiche(jeu.helios.fiche_vol(jeu.vaisseau), gyro)
+	var f: Dictionary = jeu.helios.fiche_vol(jeu.vaisseau)
+	DroideHel.melange_connu = f.get("melange", {})
+	return jeu.helios.texte_fiche(f, gyro)
 
 
 ## Le petit modèle écrit le programme, puis le VRAI moteur le vérifie. S'il est refusé, R-7 a droit à

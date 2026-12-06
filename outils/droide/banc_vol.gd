@@ -22,6 +22,7 @@ const PAS := 1.0 / 120.0
 const DOSSIER := "user://banc_vol_programmes"
 const DroideHel = preload("res://scripts/droide_hel.gd")
 const VaisseauxVaries = preload("res://outils/droide/vaisseaux_varies.gd")
+static var relire_fiche := true    # R-7 se relit contre la table de mélange de la fiche (comme dans le jeu)
 
 
 func _init() -> void:
@@ -245,6 +246,7 @@ static func voler(e: Dictionary) -> Dictionary:
 	for n in h.noms_capteurs():
 		caps[n] = ""
 	DroideHel.capteurs_connus = caps
+	DroideHel.melange_connu = h.fiche_vol(w).get("melange", {}) if relire_fiche else {}
 	var code := String(e["programme"]) if e.has("programme") else DroideHel.extraire_code(String(e.get("sortie", "")))
 	e["programme"] = code
 	var v: Dictionary = h.moteur.check(code + "\n", h.noms_appareils(), true, OrdinateursBord.NOM_MACHINE, h.valeurs_capteurs)

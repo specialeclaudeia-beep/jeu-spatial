@@ -132,3 +132,25 @@ Ce qui a changé :
   les noms), `verifier_exemples.gd` (1 400 / 1 400), 60 essayées en vol : 59 réussies ;
 - banc : `banc_vol.gd -- preparer_varies res://outils/droide/banc_pilote.json 16 demandes.jsonl` (vaisseaux 1000 à 1015,
   jamais vus à l'entraînement, stabilisateur du jeu éteint).
+
+## Version 6 (05-06/12/2026) : table de mélange, relecture, fichier moins compressé
+
+Mesure v5 sur des vaisseaux jamais vus : 11 vols sur 21. Ratés : signes des propulseurs inversés, parts inventées,
+« ask » oubliés, mauvais capteur. Ce qui a changé :
+- la fiche donne une TABLE DE MÉLANGE prête à recopier : pour chaque appareil, sa puissance en HEL-Lang
+  (`poussee * part ± rx * coef ± rz * coef`, `OrdinateursBord.melange`) ; R-7 n'a plus de calcul à faire ;
+- `DroideHel.completer_ask` : un capteur du vaisseau lu dans la boucle sans son `ask` reçoit son `ask` ;
+- `DroideHel.aligner_melange` (06/12) : R-7 se relit contre la fiche. Une ligne `put power` d'un appareil de la table
+  qui ne ressemble pas à la fiche (« pz * 6.32 » ou « poussee * 6.32 » au lieu de « rz * 6.32 ») est remise comme
+  dans la fiche, seulement si ses variables (poussee, rx, rz) existent dans le programme ;
+- leçons `lecons_vaisseaux.py` refaites avec la table (1 500, toutes acceptées par le moteur, 20 / 20 en vol) ;
+  entraînement depuis v4, 150 pas, micro-paquets un par un au-delà de 700 mots (sinon la mémoire déborde).
+
+Résultats (banc de 97 tâches : 87 sur 11 vaisseaux jamais vus + 10 sur le chasseur, stabilisateur du jeu éteint) :
+- v6 seul : 72 / 87 vaisseaux variés, chasseur 10 / 10 ; v6 + relecture : 79 / 87, chasseur 10 / 10 ;
+- ratés restants : « stabilise-nous » dans l'espace (4, ancien style tout-ou-rien), « descends à 100 m » où R-7
+  force la descente jusqu'au sol (3), une montée à 1 000 m qui se retourne (1).
+
+Fichier du jeu : en Q4_0 (371 Mo, comme v4), v6 oublie la table et revient aux vieux pilotes tout-ou-rien.
+En Q8_0 (`gguf_depuis_base.py … --q8`, 640 Mo) : 24 / 24 réponses identiques au modèle non compressé, 24 / 24 vols
+réussis. `evaluer_banc.py` accepte maintenant un fichier .gguf pour vérifier exactement ce que le jeu chargera.
