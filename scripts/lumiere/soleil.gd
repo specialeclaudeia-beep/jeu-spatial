@@ -13,6 +13,10 @@ const COULEUR := Color(1.06, 0.99, 0.93)
 
 ## Position du centre du Soleil, m (64 bits).
 var position := PackedFloat64Array([UA, 0.0, 0.0])
+## Étape 3 des planètes (jeu) : sur une planète d'une autre étoile, cette place prend SON étoile, quelle que soit
+## sa couleur : éclat de surface (T / T☉)⁴ × efficacité, et couleur de son corps noir. 1 et COULEUR : le Soleil.
+var facteur_eclat := 1.0
+var couleur_vue := COULEUR
 
 
 ## Distance (m) entre le point p et le centre du Soleil.
@@ -47,7 +51,7 @@ func rayon_angle(p: PackedFloat64Array) -> float:
 ## Éclairement (lux) reçu face au Soleil depuis p : il baisse comme 1/distance².
 func eclairement(p: PackedFloat64Array) -> float:
 	var r := UA / distance(p)
-	return ECLAIREMENT_1UA * r * r
+	return ECLAIREMENT_1UA * r * r * facteur_eclat
 
 
 ## Luminance moyenne du disque (cd/m²) : la même à toute distance (≈ 1,9 milliard).

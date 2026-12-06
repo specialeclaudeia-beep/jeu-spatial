@@ -11,6 +11,9 @@ extends Control
 ## rapport au parent (une fonction du temps) et fiche. Les orbites sont calculées une fois à l'ouverture.
 
 signal ferme
+## Étape 3 des planètes : « Y aller » sur la fiche d'une planète (saut d'essai, en orbite autour d'elle).
+## k = son rang dans la liste des planètes de l'étoile.
+signal aller_demande(k: int)
 
 const Style = preload("res://scripts/atelier/style.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
@@ -41,6 +44,8 @@ var titre: Label
 var info: Label
 var fiche: Label
 var liste: VBoxContainer
+var aller_possible := false        # vrai pour une étoile de la galaxie (ses planètes sont inventées par graine)
+var bouton_aller: Button
 
 
 func _ready() -> void:
@@ -161,6 +166,12 @@ func _creer_panneau() -> void:
 	fiche.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	fiche.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	defile.add_child(fiche)
+	bouton_aller = Style.bouton("Y aller (saut d'essai, en orbite)", 14)
+	bouton_aller.visible = false
+	bouton_aller.pressed.connect(func():
+		if choisi >= 0 and corps[choisi].has("indice_planete"):
+			aller_demande.emit(int(corps[choisi]["indice_planete"])))
+	v.add_child(bouton_aller)
 	var aide := Style.label("Molette ou + / − : zoom · glisser : déplacer · clic : fiche · Échap ou F10 : fermer", 12, Style.TEXTE_DOUX)
 	aide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(aide)
@@ -200,6 +211,8 @@ func _maj_fiche() -> void:
 			n_lu += 1
 	info.text = "%d planète%s, %d grosse%s lune%s · vue : %s de large" % [n_pl, "s" if n_pl > 1 else "", n_lu,
 		"s" if n_lu > 1 else "", "s" if n_lu > 1 else "", distance_texte(2.0 * demi)]
+	if bouton_aller != null:
+		bouton_aller.visible = aller_possible and choisi >= 0 and corps[choisi].has("indice_planete")
 	if choisi < 0:
 		return
 	var c: Dictionary = corps[choisi]
@@ -407,10 +420,12 @@ static func corps_galaxie(e: Dictionary, planetes: Array) -> Array:
 		"pos_rel": func(_t): return PackedFloat64Array([0.0, 0.0, 0.0]),
 		"fiche": "%s, %s Soleil, %.0f K\néclat : %s fois le Soleil" % [e.get("type", "?"), Planetes._court(float(e.get("masse", 1.0))),
 			t_et, Planetes._court(float(e.get("luminosite", 1.0)))]})
-	for p in planetes:
+	for kp in planetes.size():
+		var p: Dictionary = planetes[kp]
 		var ip := liste.size()
 		var pp: Dictionary = p
 		liste.append({"nom": String(p["nom"]), "genre": "planete", "parent": 0, "couleur": couleur_planete(p),
+			"indice_planete": kp,
 			"rayon": float(p["rayon"]) * Planetes.R_TERRE, "periode": float(p["periode"]),
 			"pos_rel": func(t): return Planetes.position(pp, t), "fiche": Planetes.fiche(p)})
 		for l in p.get("lunes", []):

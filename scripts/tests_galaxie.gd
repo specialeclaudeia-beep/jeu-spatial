@@ -11,6 +11,8 @@ const CielGalaxie = preload("res://scripts/galaxie/ciel_galaxie.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const CarteSysteme = preload("res://scripts/galaxie/carte_systeme.gd")
 const Etoiles = preload("res://scripts/lumiere/etoiles.gd")
+const AirPlanete = preload("res://scripts/physique/air_planete.gd")
+const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
 
 var reussis := 0
 var rates := 0
@@ -27,6 +29,8 @@ func _ready() -> void:
 	_tests_lunes()
 	await _tests_saut_en_jeu()
 	await _tests_carte_systeme()
+	_tests_air_planetes()
+	await _tests_aller_planete()
 	_tests_ciel()
 	await _tests_ciel_en_jeu()
 	print("=== Galaxie : %d / %d réussis ===" % [reussis, reussis + rates])
@@ -699,5 +703,155 @@ func _tests_ciel_en_jeu() -> void:
 	await _attendre(10)
 	_resultat(ok_maison and actif and not c.actif and not jeu.reperes.ciel_galaxie, "Jeu : le ciel loin de la maison",
 		detail + " ; revenu : Yale (%s)" % (not c.actif))
+	jeu.queue_free()
+	await _attendre(3)
+
+
+## Étape 3 des planètes : l'air, le ciel et le mouvement d'une planète inventée, comparés au vrai.
+func _tests_air_planetes() -> void:
+	# une « Terre » : même pression, température, air et gravité que la vraie → même air que l'atmosphère type
+	var terre := {"pression": 1.01325, "temperature": 288.15, "masse_molaire": 28.96, "gravite": 9.80665,
+		"temperature_equilibre": 255.0, "type": Planetes.TERRE, "air": "azote, gaz carbonique, vapeur d'eau", "rayon": 1.0}
+	var a = AirPlanete.depuis_planete(terre, 6.371e6)
+	var ref = Atmosphere.new(6.371e6)
+	var ok := true
+	var txt := []
+	for z in [0.0, 5000.0, 10000.0, 20000.0]:
+		var r1: float = a.densite(z)
+		var r2: float = ref.densite(z)
+		txt.append("%d km : %.3f / %.3f" % [int(z / 1000.0), r1, r2])
+		ok = ok and absf(r1 / r2 - 1.0) < (0.03 if z < 11000.0 else 0.25)
+	_resultat(ok, "Air d'une planète comme la Terre", "densité (kg/m³), calcul / atmosphère type 1976 : " + " ; ".join(txt))
+	# Mars : 6 hPa de gaz carbonique, 210 K, 3,71 m/s² → 0,015-0,020 kg/m³ au sol, 11 km de hauteur d'échelle
+	var mars := {"pression": 0.0061, "temperature": 210.0, "masse_molaire": 43.3, "gravite": 3.71, "temperature_equilibre": 210.0,
+		"type": Planetes.DESERT, "air": "azote, gaz carbonique, vapeur d'eau", "rayon": 0.532}
+	var am = AirPlanete.depuis_planete(mars, 3.3895e6)
+	var rho_m: float = am.densite(0.0)
+	var h_m: float = am.hauteur_echelle()
+	_resultat(rho_m > 0.012 and rho_m < 0.022 and absf(h_m / 11100.0 - 1.0) < 0.1, "Air d'une planète comme Mars",
+		"%.4f kg/m³ au sol (mesuré : ~0,015-0,020), hauteur d'échelle %.1f km (mesurée : 11,1)" % [rho_m, h_m / 1000.0])
+	# le ciel : l'air de la « Terre » redonne la diffusion de Rayleigh de la Terre ; le gaz carbonique en
+	# diffuse plus, l'hydrogène moins ; une planète sans air n'a pas de ciel
+	var o_t := Planetes.optique(terre)
+	var venus := terre.duplicate()
+	venus["air"] = "gaz carbonique (épais)"
+	venus["type"] = Planetes.VENUS
+	var o_v := Planetes.optique(venus)
+	var nue := {"pression": 0.0, "type": Planetes.SANS_AIR}
+	var ray_t: Vector3 = o_t["rayleigh"]
+	_resultat(absf(ray_t.z / 33.1e-6 - 1.0) < 0.03 and float((o_v["rayleigh"] as Vector3).z) > 2.0 * ray_t.z and Planetes.optique(nue).is_empty()
+		and absf(float(o_t["h_rayleigh"]) / 8434.0 - 1.0) < 0.03,
+		"Couleur du ciel selon l'air", "Terre : bleu %s /m (vrai 3.31e-05), hauteur %.0f m ; même pression en gaz carbonique : bleu %s /m ; sans air : pas de ciel" % [
+			String.num_scientific(ray_t.z), float(o_t["h_rayleigh"]), String.num_scientific(float((o_v["rayleigh"] as Vector3).z))])
+	# la vitesse d'une planète sur son ellipse = la dérivée de sa position
+	var g = Galaxie.new()
+	var p := {}
+	for x in g.etoiles_autour(g.maison, 15.0, 0.4):
+		for q in Planetes.systeme(x, 0):
+			if float(q["excentricite"]) > 0.05:
+				p = q
+				break
+		if not p.is_empty():
+			break
+	var t := 1.234e7
+	var dt := 10.0
+	var p1 := Planetes.position(p, t - dt)
+	var p2 := Planetes.position(p, t + dt)
+	var vd := Vector3((p2[0] - p1[0]) / (2.0 * dt), (p2[1] - p1[1]) / (2.0 * dt), (p2[2] - p1[2]) / (2.0 * dt))
+	var va := Planetes.vitesse(p, t)
+	var vv := Vector3(va[0], va[1], va[2])
+	_resultat((vd - vv).length() < 1e-4 * vv.length(), "Vitesse d'une planète sur son orbite",
+		"%s (excentricité %.2f) : %.3f km/s, écart avec la dérivée %s" % [p["nom"], float(p["excentricite"]), vv.length() / 1000.0, String.num_scientific((vd - vv).length() / vv.length())])
+	# l'aspect : montagnes plus hautes si la gravité est faible, boule lisse pour une géante
+	var f_mars: float = Planetes.aspect(mars)[0]
+	var geante := {"gravite": 24.8, "type": Planetes.GEANTE_GAZ}
+	_resultat(absf(f_mars - 9.81 / 3.71) < 0.01 and float(Planetes.aspect(geante)[0]) == 0.0 and (Planetes.aspect(mars)[1] as PackedFloat64Array).size() == 8,
+		"Relief et couleurs selon la planète", "Mars : montagnes ×%.2f ; géante : lisse" % f_mars)
+
+
+## Étape 3 des planètes : y aller (saut d'essai), compter depuis elle, se poser sur son sol, respirer son air
+## (dehors), en repartir, rentrer à la maison.
+func _tests_aller_planete() -> void:
+	var jeu = load("res://scenes/jeu.tscn").instantiate()
+	add_child(jeu)
+	await _attendre(10)
+	var g = jeu.galaxie
+	var e := {}
+	var k := -1
+	for x in g.etoiles_autour(g.maison, 15.0, 0.7):
+		if x.has("compagnon"):
+			continue
+		var liste := Planetes.systeme(x, int(g.graine))
+		for i in liste.size():
+			var q: Dictionary = liste[i]
+			if bool(q["sol"]) and float(q["pression"]) > 0.05 and float(q["pression"]) < 20.0:
+				e = x
+				k = i
+				break
+		if k >= 0:
+			break
+	if k < 0:
+		_resultat(false, "Planète rocheuse avec de l'air", "aucune trouvée")
+		jeu.queue_free()
+		return
+	jeu.sauter_vers_planete(String(e["id"]), k)
+	await _attendre(5)
+	var v = jeu.vaisseau
+	var r = jeu.reperes
+	var p: Dictionary = r.planete_visitee()
+	var alt: float = v.altitude()
+	var ok_g: bool = absf(v.gm / Planetes.gm(p) - 1.0) < 1e-9 and absf(v.rayon_planete - Planetes.rayon_m(p)) < 1.0
+	_resultat(r.planete_ici == k and ok_g and v.atmosphere != null and alt > float(v.atmosphere.HAUT) * 0.5 and not v.ecrase,
+		"Saut d'essai vers une planète", "%s (%s, %.2f Terre, %.2f bar, %.0f °C) : en orbite à %.0f km ; repère : %s" % [p["nom"], p["type"],
+			float(p["masse"]), float(p["pression"]), float(p["temperature"]) - 273.15, alt / 1000.0, r.nom_courant()])
+	# aller-retour entre le repère de la planète et celui de l'étoile : rien ne bouge
+	var x0 := PackedFloat64Array([v.px, v.py, v.pz])
+	var xs: PackedFloat64Array = r.planete_vers_sys(v.temps_univers, x0)
+	var x1: PackedFloat64Array = r.sys_vers_planete(v.temps_univers, xs)
+	var c := Planetes.position(p, v.temps_univers)
+	_resultat(_dist(x0, x1) < 1e-3 and absf(_dist(xs, c) - sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz)) < 1e-2,
+		"Repère de la planète", "écart aller-retour %s m ; la planète est à %.4f UA de son étoile" % [String.num_scientific(_dist(x0, x1)), Vector3(c[0], c[1], c[2]).length() / Planetes.UA])
+	# le dessin : la planète remplace la Terre, avec son air à elle
+	var l = jeu.lumiere
+	var o := Planetes.optique(p)
+	_resultat(l.visite.get("nom", "") == p["nom"] and l.lune == null and absf(l.rayon - Planetes.rayon_m(p)) < 1.0 and l.atmo.rayleigh == o["rayleigh"]
+		and not l._planete_maison.visible,
+		"La planète est dessinée à la place de la Terre", "rayon %.0f km, air : Rayleigh bleu %s /m (Terre 3.31e-05)" % [l.rayon / 1000.0, String.num_scientific((o["rayleigh"] as Vector3).z)])
+	# l'orbite tient (gravité de la planète, marée de l'étoile)
+	var a0: float = v.altitude()
+	jeu.acc_temps = 1
+	await _attendre(60)
+	var a1: float = v.altitude()
+	_resultat(absf(a1 - a0) < 0.01 * a0 + 2000.0 and r.planete_ici == k, "Orbite autour de la planète", "altitude %.1f km → %.1f km en 60 images" % [a0 / 1000.0, a1 / 1000.0])
+	# se poser : sur son sol, sous sa gravité, dans son air
+	# en plein jour : sous l'étoile (direction de l'étoile dans le repère tournant de la planète)
+	var cs := Planetes.position(p, v.temps_univers)
+	var q: PackedFloat64Array = r.sys_axes_vers_planete(PackedFloat64Array([-cs[0], -cs[1], -cs[2]]))
+	var ang: float = v.angle_planete
+	var midi := Vector3(cos(ang) * q[0] - sin(ang) * q[2], q[1], sin(ang) * q[0] + cos(ang) * q[2]).normalized()
+	v.poser_au_sol((midi + Vector3(0.0, 0.3, 0.0)).normalized(), Vector3(1.0, 0.0, 0.0))
+	jeu.gaz = 0.0
+	await _attendre(90)
+	var g_sol: float = v.acceleration_ressentie.length()
+	var p_air: float = v.pression_air
+	var sol_vu: float = l.altitude_oeil
+	_resultat(v.au_sol and not v.ecrase and absf(g_sol / float(p["gravite"]) - 1.0) < 0.05 and absf(p_air / (float(p["pression"]) * 1.0e5) - 1.0) < 0.3
+		and sol_vu > 0.5 and sol_vu < 10.0,
+		"Posé sur la planète", "au sol : %s ; pesanteur %.2f m/s² (planète : %.2f) ; air %.3f bar (sol : %.3f) ; œil à %.1f m du sol dessiné" % [
+			str(v.au_sol), g_sol, float(p["gravite"]), p_air / 1.0e5, float(p["pression"]), sol_vu])
+	var ciel: Vector3 = l.lux_ciel
+	_resultat(ciel.length() > 100.0 and l.atmo.rayon > 0.0 and l.eclairement_vaisseau > 100.0, "Le ciel de la planète", "en plein jour : étoile %.0f lux sur le vaisseau, ciel %.0f / %.0f / %.0f lux (rouge, vert, bleu) ; type %s" % [l.eclairement_vaisseau, ciel.x, ciel.y, ciel.z, p["type"]])
+	# repartir loin : on revient au repère de l'étoile, le dessin aussi
+	var rin: float = r.rayon_entree_planete
+	v.placer_en_orbite(rin * 1.5)
+	await _attendre(5)
+	_resultat(r.planete_ici == -1 and l.visite.is_empty() and v.atmosphere == null and v.rayon_planete == 0.0,
+		"Quitter la planète", "à %.0f km : repère %s" % [rin * 1.5 / 1000.0, r.nom_courant()])
+	# et rentrer à la maison : la Terre et la Lune reviennent
+	r.revenir_maison(v)
+	v.placer_en_orbite(400000.0)
+	await _attendre(5)
+	_resultat(r.a_la_maison() and l.lune != null and l.planete == l._planete_maison and l._planete_maison.visible and absf(l.rayon - 6.371e6) < 1.0,
+		"Retour à la maison", "Terre et Lune dessinées de nouveau")
 	jeu.queue_free()
 	await _attendre(3)

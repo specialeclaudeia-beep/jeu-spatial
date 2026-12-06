@@ -128,10 +128,10 @@ double ArbreLumiere::longueur_onde(int n) const { return 400000.0 * (rayon / 600
 // longs que 400 km (continents, grands bassins) sont plus bas, comme sur Terre (≈ 400 m pour 4 000 km).
 double ArbreLumiere::amplitude(int n) const {
 	if (rayon <= RAYON_ESSAI) {
-		return 4000.0 * (rayon / RAYON_ESSAI) * std::pow(2.0, -0.8 * n);
+		return facteur_relief * 4000.0 * (rayon / RAYON_ESSAI) * std::pow(2.0, -0.8 * n);
 	}
 	double k = longueur_onde(n) / 400000.0;
-	return k > 1.0 ? 4000.0 / k : 4000.0 * std::pow(k, 0.8);
+	return facteur_relief * (k > 1.0 ? 4000.0 / k : 4000.0 * std::pow(k, 0.8));
 }
 
 // Hauteur (m) au-dessus du rayon de la planète. « octaves » = nombre de détails superposés,
@@ -347,11 +347,9 @@ void ArbreLumiere::couleur_sol(const Vec3d &dir, int octaves, float out[3]) cons
 		caillou(Vec3d(p.x * l + n * 17.31, p.y * l - n * 9.77, p.z * l + n * 5.13), n, &t);
 		pierres += 0.35 * t;
 	}
-	double base = (0.17 + (0.075 - 0.17) * m) * std::exp(0.8 * detail + pierres);
-	const double haut_[3] = { 1.0, 0.96, 0.90 };
-	const double mer_[3] = { 0.92, 0.94, 1.0 };
+	double base = (clarte_haut + (clarte_bas - clarte_haut) * m) * std::exp(0.8 * detail + pierres);
 	for (int i = 0; i < 3; i++) {
-		out[i] = (float)std::clamp(base * (haut_[i] + (mer_[i] - haut_[i]) * m), 0.0, 0.6);
+		out[i] = (float)std::clamp(base * (couleur_haut[i] + (couleur_bas[i] - couleur_haut[i]) * m), 0.0, 0.9);
 	}
 	peindre_piste(p, octaves, out);
 }
@@ -1395,11 +1393,38 @@ void ArbreLumiere::configurer(double p_rayon, int64_t p_graine, int p_places) {
 	cail_max = OCTAVE_CAILLOUX_MAX + decalage;
 	graine = melanger((uint64_t)p_graine);
 	places = std::max(64, (p_places / 4) * 4);
+	facteur_relief = 1.0;
+	const double h0[3] = { 1.0, 0.96, 0.90 };
+	const double b0[3] = { 0.92, 0.94, 1.0 };
+	for (int i = 0; i < 3; i++) {
+		couleur_haut[i] = h0[i];
+		couleur_bas[i] = b0[i];
+	}
+	clarte_haut = 0.17;
+	clarte_bas = 0.075;
+	calculer_relief_max();
+	pistes.clear();
+	tout_oublier();
+}
+
+void ArbreLumiere::calculer_relief_max() {
 	relief_max = 0;
 	for (int n = 0; n < 40; n++) {
 		relief_max += amplitude(n) * ((n >= cail_min && n <= cail_max) ? 1.5 : 1.0);
 	}
-	pistes.clear();
+}
+
+void ArbreLumiere::regler_aspect(double p_facteur_relief, const PackedFloat64Array &couleurs) {
+	facteur_relief = std::max(p_facteur_relief, 0.0);
+	if (couleurs.size() >= 8) {
+		for (int i = 0; i < 3; i++) {
+			couleur_haut[i] = couleurs[i];
+			couleur_bas[i] = couleurs[3 + i];
+		}
+		clarte_haut = couleurs[6];
+		clarte_bas = couleurs[7];
+	}
+	calculer_relief_max();
 	tout_oublier();
 }
 
@@ -1572,6 +1597,7 @@ PackedFloat64Array ArbreLumiere::centre_morceau(int64_t a) {
 void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("configurer", "rayon", "graine", "places"), &ArbreLumiere::configurer);
 	ClassDB::bind_method(D_METHOD("regler_seuils", "couper_px", "fusionner_px"), &ArbreLumiere::regler_seuils);
+	ClassDB::bind_method(D_METHOD("regler_aspect", "facteur_relief", "couleurs"), &ArbreLumiere::regler_aspect);
 	ClassDB::bind_method(D_METHOD("get_rayon"), &ArbreLumiere::get_rayon);
 	ClassDB::bind_method(D_METHOD("get_relief_max"), &ArbreLumiere::get_relief_max);
 	ClassDB::bind_method(D_METHOD("choisir", "camera", "axes", "tan_h", "tan_v", "hauteur_px", "temps"), &ArbreLumiere::choisir);

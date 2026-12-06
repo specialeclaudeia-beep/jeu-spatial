@@ -702,6 +702,15 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   lunes, vaisseau, zoom du système entier jusqu'aux lunes, fiche de chaque astre. Aussi « Voir son système » sur la
   carte F9 (n'importe quelle étoile), et F11 : l'écran du milieu du cockpit passe du radar à la carte.
   Captures : `outils/captures_carte_systeme.gd`.
+- Y aller (étape 3 des planètes) : bouton « Y aller » sur la fiche d'une planète (F10) = saut d'essai en orbite.
+  Dans sa sphère d'influence, le vaisseau compte depuis la planète (`reperes.gd`, `entrer_planete`, comme pour la Lune) :
+  sa gravité, sa rotation, son sol (le même dessin en rayons que la Terre, `ArbreLumiere.regler_aspect` : montagnes
+  ×9,81/g, couleurs selon le type), son air (`scripts/physique/air_planete.gd` : troposphère qui refroidit de 0,6·g/cp,
+  stratosphère à T_éq/2^¼) et son ciel (`Planetes.optique` : Rayleigh selon P/kT et le gaz, poussières, brumes, nuages).
+  L'étoile principale prend la place « Soleil » de la lumière, avec sa couleur et son éclat. La Terre et la Lune sont
+  cachées pendant ce temps. Géantes : pas de sol (niveau de 1 bar), écrasé sous 200 bars. Limites : pas encore de mers,
+  de nuages ni de lumière diffusée plusieurs fois (Vénus et Titan trop sombres au sol).
+  Captures : `outils/captures_aller_planete.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

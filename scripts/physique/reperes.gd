@@ -203,9 +203,12 @@ func depuis_b(i: int, t_m: float, x_m: PackedFloat64Array) -> Array:
 
 
 ## Un événement du système i → [heure, position] dans le repère de la maison (centré sur la planète).
-func vers_maison(i: int, t: float, x: PackedFloat64Array) -> Array:
+## systeme = vrai : x est déjà dans le repère du système (étoile au centre), même si l'on compte depuis une planète.
+func vers_maison(i: int, t: float, x: PackedFloat64Array, systeme := false) -> Array:
 	if systemes[i]["maison"]:
 		return [t, lune_vers_planete(t, x) if sur_lune else x.duplicate()]
+	if i == courant and planete_ici >= 0 and not systeme:
+		x = planete_vers_sys(t, x)
 	var e := vers_b(i, t, x)
 	return [e[0], solaire.depuis_b(float(e[0]), e[1])]
 
@@ -214,7 +217,10 @@ func vers_maison(i: int, t: float, x: PackedFloat64Array) -> Array:
 func depuis_maison(i: int, t_m: float, x_m: PackedFloat64Array) -> Array:
 	if systemes[i]["maison"]:
 		return [t_m, planete_vers_lune(t_m, x_m) if sur_lune else x_m.duplicate()]
-	return depuis_b(i, t_m, solaire.vers_b(t_m, x_m))
+	var r := depuis_b(i, t_m, solaire.vers_b(t_m, x_m))
+	if i == courant and planete_ici >= 0:
+		r[1] = sys_vers_planete(float(r[0]), r[1])
+	return r
 
 
 ## Vitesse propre u (m/s du pilote, u = γv) du système i → vue de la maison à l'heure t_m de la maison.
@@ -223,13 +229,18 @@ func depuis_maison(i: int, t_m: float, x_m: PackedFloat64Array) -> Array:
 func vitesse_vers_maison(i: int, u: PackedFloat64Array, t_m := 0.0) -> PackedFloat64Array:
 	if systemes[i]["maison"]:
 		return _propre_lune(u, t_m, 1.0) if sur_lune else u.duplicate()
+	if i == courant and planete_ici >= 0:
+		u = _propre_planete(u, t_m / float(systemes[i]["gamma"]), 1.0)
 	return _propre_vers_planete(_booster(i, u, 1.0), t_m, -1.0)
 
 
 func vitesse_depuis_maison(i: int, u: PackedFloat64Array, t_m := 0.0) -> PackedFloat64Array:
 	if systemes[i]["maison"]:
 		return _propre_lune(u, t_m, -1.0) if sur_lune else u.duplicate()
-	return _booster(i, _propre_vers_planete(u, t_m, 1.0), -1.0)
+	var w := _booster(i, _propre_vers_planete(u, t_m, 1.0), -1.0)
+	if i == courant and planete_ici >= 0:
+		w = _propre_planete(w, t_m / float(systemes[i]["gamma"]), -1.0)
+	return w
 
 
 ## Vitesse propre : ajoute (sens +1, planète → B) ou retire (−1, B → planète) la vitesse de la planète.
@@ -265,7 +276,7 @@ func position_etoile_maison(i: int, e: int, t_m: float) -> PackedFloat64Array:
 	var xn := p[0] * n[0] + p[1] * n[1] + p[2] * n[2]
 	# heure de l'étoile (dans son repère) qui correspond à l'heure t_m de la maison, là où elle est
 	var t: float = t_m / float(s["gamma"]) - float(s["vitesse"]) * xn / (C * C)
-	return vers_maison(i, t, p)[1]
+	return vers_maison(i, t, p, true)[1]
 
 
 ## Position de l'étoile e du système i dans le repère de ce système, à l'heure t de ce système.
@@ -274,6 +285,8 @@ func position_etoile(i: int, e: int, t: float) -> PackedFloat64Array:
 	if systemes[i]["maison"]:
 		var p := position_etoile_maison(i, e, t)
 		return planete_vers_lune(t, p) if sur_lune else p
+	if i == courant and planete_ici >= 0:
+		return sys_vers_planete(t, systemes[i]["etoiles"][e]["p"])
 	return systemes[i]["etoiles"][e]["p"]
 
 
@@ -309,6 +322,9 @@ func preparer(v) -> void:
 
 
 func nom_courant() -> String:
+	var pv := planete_visitee()
+	if not pv.is_empty():
+		return String(pv["nom"])
 	return String(systemes[courant]["nom"]) + (" (repère de la lune)" if sur_lune else "")
 
 
@@ -359,6 +375,10 @@ func etoile_proche(v) -> Array:
 ## À chaque image : le vaisseau entre-t-il dans une étoile ? Est-il plus près d'un autre système ?
 ## Renvoie vrai si le repère a changé.
 func verifier(v) -> bool:
+	var ici := planete_ici
+	verifier_planetes(v)
+	if planete_ici != ici:
+		return true
 	if a_la_maison() and lune_orbite != null and not v.ecrase:
 		if sur_lune:
 			if v.distance_centre() > SORTIE_LUNE * rayon_soi:
@@ -402,6 +422,8 @@ func passer(v, j: int) -> void:
 		return
 	if sur_lune:
 		sortir_lune(v)
+	if planete_ici >= 0:
+		sortir_planete(v)
 	var ev := evenement_maison(v)
 	var t_m: float = ev[0]
 	var u_m := vitesse_vers_maison(courant, PackedFloat64Array([v.ux, v.uy, v.uz]), t_m)
@@ -461,6 +483,8 @@ func _regler_gravite(v, t_m: float) -> void:
 func sauter(v, j: int, p: PackedFloat64Array, u: PackedFloat64Array) -> void:
 	if sur_lune:
 		sortir_lune(v)
+	if planete_ici >= 0:
+		sortir_planete(v)
 	if a_la_maison() and j != 0:
 		_maison = {"gm": v.gm, "rayon_planete": v.rayon_planete, "relief": v.relief, "omega_planete": v.omega_planete, "atmosphere": v.atmosphere,
 			"autres_astres": v.autres_astres}
@@ -485,6 +509,8 @@ func sauter(v, j: int, p: PackedFloat64Array, u: PackedFloat64Array) -> void:
 func revenir_maison(v) -> void:
 	if sur_lune:
 		sortir_lune(v)
+	if planete_ici >= 0:
+		sortir_planete(v)
 	if a_la_maison():
 		return
 	courant = 0
@@ -498,7 +524,7 @@ func revenir_maison(v) -> void:
 ## selon le système où l'on est, et redessine dans le ciel les étoiles de nos systèmes qui n'y sont pas,
 ## à leur vraie direction et à leur vrai éclat vus d'où l'on est. oeil_m = l'œil dans le repère de la
 ## maison (64 bits), t_m = heure de la maison.
-func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float) -> void:
+func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float, oeil_dessin := PackedFloat64Array()) -> void:
 	if _compagne_maison.is_empty():
 		_compagne_maison = {"position": lumiere.compagne.position, "rayon": lumiere.compagne.rayon,
 			"temperature": lumiere.compagne.temperature, "nom": lumiere.compagne.nom}
@@ -508,6 +534,24 @@ func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float) -> void:
 	# emplacement « Soleil » : la lumière y est celle du Soleil (même éclat par m² de surface). Une
 	# étoile plus grande y est mise plus loin (même taille et même éclairement vus de l'œil).
 	var i_s: int = s["lumiere_soleil"]
+	var i_c: int = s["lumiere_compagne"]
+	lumiere.soleil.facteur_eclat = 1.0
+	lumiere.soleil.couleur_vue = lumiere.soleil.COULEUR
+	if oeil_dessin.size() == 3 and not s["maison"]:
+		# Étape 3 des planètes : sur une de ses planètes, l'étoile principale prend l'emplacement « Soleil »
+		# (c'est lui qui éclaire l'air et fait le ciel), avec son éclat de surface et sa couleur à elle.
+		var ets: Array = s["etoiles"]
+		i_s = 0 if not ets[0].get("trou_noir", false) else -1
+		i_c = 1 if ets.size() > 1 and not ets[1].get("trou_noir", false) else -1
+		if i_s == 0:
+			var t0 := maxf(float(ets[0]["temperature"]), 1000.0)
+			lumiere.soleil.facteur_eclat = pow(t0 / 5772.0, 4.0) * Etoiles.efficacite(t0) / Etoiles.efficacite(5772.0)
+			var cn := Etoiles.corps_noir(t0)
+			var cs := Etoiles.corps_noir(5772.0)
+			var k: Color = lumiere.soleil.COULEUR
+			var w := Vector3(cn.r / cs.r * k.r, cn.g / cs.g * k.g, cn.b / cs.b * k.b)
+			w /= w.dot(Vector3(0.2126, 0.7152, 0.0722))
+			lumiere.soleil.couleur_vue = Color(w.x, w.y, w.z)
 	if i_s < 0:
 		lumiere.soleil.position = position_etoile_maison(0, 0, t_m)
 	else:
@@ -517,7 +561,6 @@ func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float) -> void:
 		lumiere.soleil.position = PackedFloat64Array([oeil_m[0] + (p[0] - oeil_m[0]) * k,
 			oeil_m[1] + (p[1] - oeil_m[1]) * k, oeil_m[2] + (p[2] - oeil_m[2]) * k])
 		dans_emplacement[str(courant) + ":" + str(i_s)] = true
-	var i_c: int = s["lumiere_compagne"]
 	if i_c < 0:
 		# pas de seconde étoile ici : notre Soleil, à sa vraie place (de très loin, un point très faible)
 		lumiere.compagne.position = position_etoile_maison(0, 0, t_m)
@@ -536,6 +579,13 @@ func regler_lumiere(lumiere, oeil_m: PackedFloat64Array, t_m: float) -> void:
 		lumiere.compagne.temperature = e2["temperature"]
 		lumiere.compagne.nom = e2["nom"]
 		dans_emplacement[str(courant) + ":" + str(i_c)] = true
+	# Étape 3 des planètes : sur une planète d'une autre étoile, le dessin est centré sur ELLE (oeil_dessin =
+	# l'œil vu de son centre, axes de la maison) : les étoiles éclairantes sont placées pareil autour de l'œil.
+	if oeil_dessin.size() == 3:
+		for astre in [lumiere.soleil, lumiere.compagne]:
+			var q: PackedFloat64Array = astre.position
+			astre.position = PackedFloat64Array([oeil_dessin[0] + (q[0] - oeil_m[0]), oeil_dessin[1] + (q[1] - oeil_m[1]),
+				oeil_dessin[2] + (q[2] - oeil_m[2])])
 	# étoiles du catalogue (ciel) qui appartiennent à nos systèmes
 	if lumiere.noeud_etoiles == null or ciel_galaxie:
 		return
@@ -730,6 +780,8 @@ func regler_planetes(lumiere, oeil: PackedFloat64Array, t: float) -> void:
 				var alpha := vers_etoile.angle_to(-dv / d)
 				var phase := (sin(alpha) + (PI - alpha) * cos(alpha)) / PI
 				e = e_1ua * pow(UA / dc, 2.0) * (2.0 / 3.0) * float(astres[k][2]) * phase * pow(rp / d, 2.0)
+			if k == planete_ici:
+				e = 0.0   # on y est : elle est dessinée en vrai
 			if k < n_pl:
 				lux_planetes[k] = e
 				directions_planetes[k] = dv / d
@@ -751,6 +803,8 @@ func distance_saut(i: int) -> float:
 
 ## Saut d'essai vers le système i (comme la touche M) : en orbite ronde autour de son étoile principale.
 func aller_systeme(v, i: int) -> void:
+	if planete_ici >= 0:
+		sortir_planete(v)
 	if courant != i:
 		passer(v, i)
 	v.placer_en_orbite(distance_saut(i))
@@ -884,6 +938,8 @@ func base_lune() -> Basis:
 
 ## Axes du repère actuel → axes du repère de la maison (pour dessiner le vaisseau tourné comme il faut).
 func base_affichage() -> Basis:
+	if planete_ici >= 0 and not a_la_maison():
+		return base_planete()
 	return base_lune() if sur_lune else Basis.IDENTITY
 
 
@@ -1023,3 +1079,235 @@ func sortir_lune(v) -> void:
 	v.autres_astres = _avant_lune["autres_astres"]
 	v.acceleration_repere = Callable()
 	v.angle_planete = fposmod(float(_avant_lune["angle_planete"]) + v.omega_planete * (t - float(_avant_lune["t"])), TAU)
+
+
+# =====================================================================
+# ÉTAPE 3 DES PLANÈTES : LE REPÈRE D'UNE PLANÈTE D'UNE AUTRE ÉTOILE
+# =====================================================================
+## Comme près de la lune : dans la sphère d'influence d'une planète (Planetes.rayon_influence), le vaisseau
+## compte depuis le centre de cette planète, avec des axes qui la suivent (Y = son axe de rotation). Sa gravité
+## devient la gravité principale, son sol le sol de la physique (train, ressorts, pilote auto), son air l'air
+## du vaisseau (AirPlanete). L'étoile (ou les deux étoiles) et les lunes de la planète deviennent des astres
+## qui bougent autour. La planète suit son ellipse de Kepler autour de l'étoile : son accélération exacte
+## (−GM★·r/r³) est retirée à part (acceleration_repere), comme pour la lune. Passage de Galilée (même heure :
+## la planète avance à quelques dizaines de km/s).
+const AirPlanete = preload("res://scripts/physique/air_planete.gd")
+const SORTIE_PLANETE := 1.1
+var planete_ici := -1                 # indice dans systemes[courant]["planetes"] ; -1 = pas dans une planète
+var changements_planete := 0
+## Hauteur du sol de la planète visitée, (x, y, z) dans son repère tournant (branché par le jeu sur le relief
+## dessiné). Vide : sol lisse.
+var relief_planete := Callable()
+var rayon_entree_planete := 0.0
+var _avant_planete := {}
+var _qx := PackedFloat64Array([1.0, 0.0, 0.0])   # axes de la planète (colonnes, dans les axes du système)
+var _qy := PackedFloat64Array([0.0, 1.0, 0.0])
+var _qz := PackedFloat64Array([0.0, 0.0, 1.0])
+
+
+func planete_visitee() -> Dictionary:
+	if planete_ici < 0 or a_la_maison():
+		return {}
+	return systemes[courant]["planetes"][planete_ici]
+
+
+func _regler_axes_planete(p: Dictionary) -> void:
+	var a := Planetes.axe_rotation(p)
+	var y := PackedFloat64Array([a.x, a.y, a.z])
+	_normer(y)
+	var ax: Vector3 = p["axe_x"]
+	var x := PackedFloat64Array([ax.x, ax.y, ax.z])
+	var d := x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+	for k in 3:
+		x[k] -= d * y[k]
+	_normer(x)
+	_qx = x
+	_qy = y
+	_qz = _vectoriel(x, y)
+
+
+## Axes de la planète → axes du système (vecteur, 64 bits).
+func planete_axes_vers_sys(q: PackedFloat64Array) -> PackedFloat64Array:
+	return PackedFloat64Array([_qx[0] * q[0] + _qy[0] * q[1] + _qz[0] * q[2], _qx[1] * q[0] + _qy[1] * q[1] + _qz[1] * q[2],
+		_qx[2] * q[0] + _qy[2] * q[1] + _qz[2] * q[2]])
+
+
+func sys_axes_vers_planete(q: PackedFloat64Array) -> PackedFloat64Array:
+	return PackedFloat64Array([_qx[0] * q[0] + _qx[1] * q[1] + _qx[2] * q[2], _qy[0] * q[0] + _qy[1] * q[1] + _qy[2] * q[2],
+		_qz[0] * q[0] + _qz[1] * q[1] + _qz[2] * q[2]])
+
+
+func base_planete() -> Basis:
+	return Basis(Vector3(_qx[0], _qx[1], _qx[2]), Vector3(_qy[0], _qy[1], _qy[2]), Vector3(_qz[0], _qz[1], _qz[2]))
+
+
+func planete_vers_sys(t: float, x: PackedFloat64Array) -> PackedFloat64Array:
+	var c := Planetes.position(planete_visitee(), t)
+	var q := planete_axes_vers_sys(x)
+	return PackedFloat64Array([q[0] + c[0], q[1] + c[1], q[2] + c[2]])
+
+
+func sys_vers_planete(t: float, x: PackedFloat64Array) -> PackedFloat64Array:
+	var c := Planetes.position(planete_visitee(), t)
+	return sys_axes_vers_planete(PackedFloat64Array([x[0] - c[0], x[1] - c[1], x[2] - c[2]]))
+
+
+## Position x du repère actuel → repère du système (étoile au centre, axes du système) à l'heure t.
+func vers_systeme(t: float, x: PackedFloat64Array) -> PackedFloat64Array:
+	return planete_vers_sys(t, x) if not planete_visitee().is_empty() else x.duplicate()
+
+
+## Vitesse propre : planète → système (sens +1) ou système → planète (−1), à l'heure t.
+func _propre_planete(u: PackedFloat64Array, t: float, sens: float) -> PackedFloat64Array:
+	var u0 := sqrt(1.0 + (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) / (C * C))
+	var w := PackedFloat64Array([u[0] / u0, u[1] / u0, u[2] / u0])
+	var vp := Planetes.vitesse(planete_visitee(), t)
+	if sens > 0.0:
+		w = planete_axes_vers_sys(w)
+		for k in 3:
+			w[k] += vp[k]
+	else:
+		for k in 3:
+			w[k] -= vp[k]
+		w = sys_axes_vers_planete(w)
+	var g := 1.0 / sqrt(maxf(1.0 - (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) / (C * C), 1e-30))
+	return PackedFloat64Array([w[0] * g, w[1] * g, w[2] * g])
+
+
+func _changer_etat_planete(v, vers_planete: bool) -> void:
+	var t: float = v.temps_univers
+	v.gamma()
+	var x := PackedFloat64Array([v.px, v.py, v.pz])
+	var u := PackedFloat64Array([v.ux, v.uy, v.uz])
+	var x2 := sys_vers_planete(t, x) if vers_planete else planete_vers_sys(t, x)
+	var u2 := _propre_planete(u, t, -1.0 if vers_planete else 1.0)
+	v.px = x2[0]
+	v.py = x2[1]
+	v.pz = x2[2]
+	v.ux = u2[0]
+	v.uy = u2[1]
+	v.uz = u2[2]
+	v._ecrire_vitesse()
+	var b := base_planete()
+	v.orientation = (Quaternion(b.transposed()) * v.orientation if vers_planete else Quaternion(b) * v.orientation).normalized()
+	v._touchait.clear()
+	v._accroches.clear()
+
+
+## Entre dans le repère de la planète k du système où l'on est.
+func entrer_planete(v, k: int) -> void:
+	if a_la_maison() or planete_ici == k:
+		return
+	if planete_ici >= 0:
+		sortir_planete(v)
+	var liste: Array = systemes[courant].get("planetes", [])
+	if k < 0 or k >= liste.size():
+		return
+	var p: Dictionary = liste[k]
+	var t: float = v.temps_univers
+	_avant_planete = {"gm": v.gm, "rayon_planete": v.rayon_planete, "relief": v.relief, "omega_planete": v.omega_planete,
+		"atmosphere": v.atmosphere, "angle_planete": v.angle_planete, "autres_astres": v.autres_astres}
+	_regler_axes_planete(p)
+	planete_ici = k
+	_changer_etat_planete(v, true)
+	changements_planete += 1
+	rayon_entree_planete = Planetes.rayon_influence(p)
+	var r := Planetes.rayon_m(p)
+	var om := Planetes.omega(p)
+	v.gm = Planetes.gm(p)
+	v.rayon_planete = r
+	v.omega_planete = om
+	# angle de la planète : tiré de son nom (toujours le même à la même heure)
+	v.angle_planete = fposmod(float(Planetes.graine_relief(p) % 6283) * 0.001 + om * t, TAU)
+	v.sol_solide = bool(p["sol"])
+	v.atmosphere = AirPlanete.depuis_planete(p, r, om) if float(p.get("pression", 0.0)) != 0.0 else null
+	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
+	# les étoiles et les lunes, vues de la planète (elles bougent)
+	var autres := []
+	var ets: Array = systemes[courant]["etoiles"]
+	for e in ets:
+		var pe: PackedFloat64Array = e["p"]
+		var f := func(tt: float) -> PackedFloat64Array: return sys_vers_planete(tt, pe)
+		var q: PackedFloat64Array = f.call(t)
+		autres.append({"nom": e["nom"], "gm": e["gm"], "x": q[0], "y": q[1], "z": q[2], "position": f, "rayon": e["rayon"]})
+	for l in p.get("lunes", []):
+		var lune_d: Dictionary = l
+		var fl := func(tt: float) -> PackedFloat64Array: return sys_axes_vers_planete(Planetes.position_autour(lune_d, tt))
+		var ql: PackedFloat64Array = fl.call(t)
+		autres.append({"nom": l["nom"], "gm": Planetes.G_SI * float(l["masse"]) * Planetes.M_TERRE, "x": ql[0], "y": ql[1], "z": ql[2],
+			"position": fl, "rayon": float(l["rayon"]) * Planetes.R_TERRE})
+	v.autres_astres = autres
+	# le repère suit l'ellipse de Kepler de la planète : son accélération est celle-là, exactement
+	var gm_et: float = p["gm_etoile"]
+	v.acceleration_repere = func(tt: float) -> Array:
+		var c := Planetes.position(p, tt)
+		var r2: float = c[0] * c[0] + c[1] * c[1] + c[2] * c[2]
+		var kk := -gm_et / (r2 * sqrt(r2))
+		var a := sys_axes_vers_planete(PackedFloat64Array([kk * c[0], kk * c[1], kk * c[2]]))
+		return [a[0], a[1], a[2]]
+	v._placer_astres()
+
+
+func sortir_planete(v) -> void:
+	if planete_ici < 0:
+		return
+	if not a_la_maison():
+		_changer_etat_planete(v, false)
+	planete_ici = -1
+	changements_planete += 1
+	v.gm = _avant_planete["gm"]
+	v.rayon_planete = _avant_planete["rayon_planete"]
+	v.relief = _avant_planete["relief"]
+	v.omega_planete = _avant_planete["omega_planete"]
+	v.atmosphere = _avant_planete.get("atmosphere")
+	v.autres_astres = _avant_planete["autres_astres"]
+	v.angle_planete = _avant_planete["angle_planete"]
+	v.acceleration_repere = Callable()
+	v.sol_solide = true
+
+
+## À chaque pas : entrer dans la sphère d'influence d'une planète du système, ou en sortir.
+func verifier_planetes(v) -> void:
+	if a_la_maison() or v.ecrase:
+		return
+	if planete_ici >= 0:
+		if v.distance_centre() > SORTIE_PLANETE * rayon_entree_planete:
+			sortir_planete(v)
+		elif not v.sol_solide and v.pression_air > PRESSION_ECRASE:
+			v.ecrase = true   # au fond d'une géante : l'air écrase le vaisseau
+			v.vitesse_impact = v.vitesse()
+		return
+	var liste: Array = systemes[courant].get("planetes", [])
+	var t: float = v.temps_univers
+	for k in liste.size():
+		var c := Planetes.position(liste[k], t)
+		var d := sqrt((v.px - c[0]) ** 2 + (v.py - c[1]) ** 2 + (v.pz - c[2]) ** 2)
+		if d < Planetes.rayon_influence(liste[k]):
+			entrer_planete(v, k)
+			return
+
+
+const PRESSION_ECRASE := 2.0e7   # Pa (200 bars : ~ la limite des sous-marins les plus solides)
+
+
+## Saut d'essai vers la planète k du système i : en orbite ronde, assez haut pour être au-dessus de son air.
+func aller_planete(v, i: int, k: int) -> void:
+	aller_systeme(v, i)
+	var p: Dictionary = systemes[i]["planetes"][k]
+	var t: float = v.temps_univers
+	var c := Planetes.position(p, t)
+	var vp := Planetes.vitesse(p, t)
+	v.px = c[0]
+	v.py = c[1]
+	v.pz = c[2]
+	v.vx = vp[0]
+	v.vy = vp[1]
+	v.vz = vp[2]
+	v._lire_vitesse()
+	entrer_planete(v, k)
+	var r := Planetes.rayon_m(p)
+	var haut := r * 0.05
+	if v.atmosphere != null:
+		haut = maxf(haut, minf(float(v.atmosphere.HAUT), r * 0.5) + 50000.0)
+	v.placer_en_orbite(haut)
+	v._placer_astres()

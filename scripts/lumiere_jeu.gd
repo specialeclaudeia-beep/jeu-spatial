@@ -31,6 +31,7 @@ const Reflets = preload("res://scripts/lumiere/reflets.gd")
 const Orbite = preload("res://scripts/lumiere/orbite.gd")
 const Lentille = preload("res://scripts/physique/lentille.gd")
 const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
+const Planetes = preload("res://scripts/galaxie/planetes.gd")
 
 const GRAINE := 7                         # la même planète que dans le labo
 const VERS_SOLEIL := Vector3(1.0, 0.25, 0.2)
@@ -161,6 +162,88 @@ var oeil_planete := PackedFloat64Array([0.0, 0.0, 0.0])       # l'œil dans le r
 
 ## Prépare tout. Faux si la partie C++ manque (le jeu garde alors son ancien affichage).
 ## gm_planete : G × masse de la planète (m³/s²), pour l'orbite de la lune.
+# =====================================================================
+# ÉTAPE 3 DES PLANÈTES : LE MONDE OÙ L'ON EST
+# =====================================================================
+## Sur une planète d'une autre étoile, elle remplace la Terre dans tout le système de lumière : même dessin
+## en rayons (partie C++, avec sa taille, son relief et ses couleurs), mêmes ombres, même posemètre, son air
+## à elle pour le ciel. La Terre et la Lune, restées chez nous à des années-lumière, sont cachées.
+## Le dessin reste centré sur la planète où l'on est ; base_monde = ses axes (Y = son axe de rotation) vus
+## dans les axes du dessin ; oeil_monde = l'œil dans ses axes (64 bits, donné par la physique).
+var visite := {}                        # la planète visitée (planetes.gd), vide = chez nous
+var base_monde := Basis.IDENTITY
+var oeil_monde := PackedFloat64Array()
+var air_monde := true                   # faux : la planète où l'on est n'a pas d'air
+var _planete_maison: MultiMeshInstance3D
+var _lune_maison: MultiMeshInstance3D
+var _rayon_maison := 0.0
+var _optique := {}
+var _rayon_cache := 600000.0            # m : la boule qui cache les étoiles (voir mettre_a_jour)
+var _h_relief := 12000.0                # m : les plus hautes montagnes (pour la profondeur du dessin)
+
+
+func visiter(p: Dictionary) -> void:
+	if p.is_empty():
+		revenir_maison()
+		return
+	if not visite.is_empty() and String(visite.get("nom", "")) == String(p.get("nom", "")):
+		return
+	if not avec_planete:
+		return
+	if visite.is_empty():
+		_planete_maison = planete
+		_lune_maison = lune
+		_rayon_maison = rayon
+	elif planete != _planete_maison:
+		planete.queue_free()
+	var pv = Planete.new()
+	pv.name = "PlaneteVisitee"
+	if not pv.preparer(Planetes.rayon_m(p), Planetes.graine_relief(p)):
+		pv.free()
+		return
+	var asp := Planetes.aspect(p)
+	pv.arbre.regler_aspect(asp[0], asp[1])
+	_h_relief = 12000.0 * maxf(float(asp[0]), 0.1)
+	add_child(pv)
+	pv.layers = COUCHE_PLANETE
+	_planete_maison.visible = false
+	if _lune_maison:
+		_lune_maison.visible = false
+	lune = null
+	planete = pv
+	rayon = Planetes.rayon_m(p)
+	_optique = Planetes.optique(p)
+	air_monde = not _optique.is_empty()
+	atmo.regler(_optique)
+	visite = p
+	planete.materiau.set_shader_parameter("sans_lumiere_godot", not _ombre_sol)
+	_pose_echantillons.clear()
+	_premier = true
+
+
+func revenir_maison() -> void:
+	if visite.is_empty():
+		return
+	if planete != _planete_maison:
+		planete.queue_free()
+	planete = _planete_maison
+	lune = _lune_maison
+	planete.visible = true
+	if lune:
+		lune.visible = true
+	rayon = _rayon_maison
+	_h_relief = 12000.0
+	_optique = {}
+	air_monde = true
+	atmo.regler({})
+	visite = {}
+	base_monde = Basis.IDENTITY
+	oeil_monde = PackedFloat64Array()
+	planete.materiau.set_shader_parameter("sans_lumiere_godot", not _ombre_sol)
+	_pose_echantillons.clear()
+	_premier = true
+
+
 func preparer(p_camera: Camera3D, p_rayon: float, gm_planete := 0.0) -> bool:
 	camera = p_camera
 	rayon = p_rayon
@@ -306,6 +389,8 @@ func regler_chaleur(t_nez: float, vent: Vector3) -> void:
 func hauteur_sol(x: float, y: float, z: float) -> float:
 	if not avec_planete:
 		return 0.0
+	if not visite.is_empty():
+		return planete.hauteur_sol(_dans_repere(base_monde * Basis(Vector3.UP, angle_planete), x, y, z))
 	var c := cos(angle_planete)
 	var s := sin(angle_planete)
 	return planete.hauteur_sol(PackedFloat64Array([c * x - s * z, y, s * x + c * z]))
@@ -358,15 +443,26 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	_t_us = Time.get_ticks_usec()
 	var rel64 := PackedFloat64Array([-oeil64[0], -oeil64[1], -oeil64[2]])
 	var d := sqrt(oeil64[0] * oeil64[0] + oeil64[1] * oeil64[1] + oeil64[2] * oeil64[2])
-	altitude_oeil = d - rayon - hauteur_sol(oeil64[0], oeil64[1], oeil64[2])
 	var rel := Vector3(rel64[0], rel64[1], rel64[2])
 
 	# Profondeur logarithmique jusqu'aux montagnes derrière l'horizon (comme le labo).
-	var h := 12000.0
+	var h := _h_relief
 	var bas := rayon - h
 	var loin := sqrt(maxf(d * d - bas * bas, 0.0)) + sqrt((rayon + h) ** 2 - bas * bas) + 1000.0
 	var rot_planete := Basis(Vector3.UP, angle_planete)
-	oeil_planete = _dans_repere(rot_planete, oeil64[0], oeil64[1], oeil64[2])
+	if visite.is_empty():
+		oeil_planete = _dans_repere(rot_planete, oeil64[0], oeil64[1], oeil64[2])
+		altitude_oeil = d - rayon - hauteur_sol(oeil64[0], oeil64[1], oeil64[2])
+	else:
+		rot_planete = base_monde * rot_planete
+		if oeil_monde.size() == 3:
+			# l'œil dans le repère tournant de la planète, en 64 bits (comme la physique)
+			var c := cos(angle_planete)
+			var sn := sin(angle_planete)
+			oeil_planete = PackedFloat64Array([c * oeil_monde[0] - sn * oeil_monde[2], oeil_monde[1], sn * oeil_monde[0] + c * oeil_monde[2]])
+		else:
+			oeil_planete = _dans_repere(rot_planete, oeil64[0], oeil64[1], oeil64[2])
+		altitude_oeil = d - rayon - planete.hauteur_sol(oeil_planete)
 	if lune:
 		_placer_lune()
 		loin = maxf(loin, sqrt((pos_lune[0] - oeil64[0]) ** 2 + (pos_lune[1] - oeil64[1]) ** 2
@@ -415,7 +511,10 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	var s: Vector3 = soleil.direction(oeil64)
 	var e: float = soleil.eclairement(oeil64)
 	var alpha: float = soleil.rayon_angle(oeil64)
-	part_visible = soleil.part_visible(oeil64, PackedFloat64Array([0.0, 0.0, 0.0]), rayon)
+	# la boule qui cache le Soleil : la planète, mais jamais plus haute que le sol sous l'œil (dans une vallée
+	# sous le « niveau de la mer », l'œil serait sinon « dans » la planète ; le relief proche est compté à part)
+	_rayon_cache = minf(rayon, d - altitude_oeil - 1.0)
+	part_visible = soleil.part_visible(oeil64, PackedFloat64Array([0.0, 0.0, 0.0]), _rayon_cache)
 	_part_eclipse = 1.0
 	if lune:
 		# Deux astres peuvent cacher le Soleil : on retire la part cachée par chacun (éclipse par la lune).
@@ -435,9 +534,9 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	var vis_c := _part_sphere(oeil64, sc, compagne.rayon_angle(oeil64))
 	_g("soleil_direction", s)
 	_g("soleil_eclairement", e)
-	_g("soleil_luminance", Soleil.luminance_centre())
+	_g("soleil_luminance", Soleil.luminance_centre() * soleil.facteur_eclat)
 	_g("soleil_rayon_angle", alpha)
-	var c := Soleil.COULEUR
+	var c: Color = soleil.couleur_vue
 	_g("soleil_couleur", Vector3(c.r, c.g, c.b))
 	_g("objets_soleil_visible", vis)
 	_g("objets_compagnon_visible", vis_c)
@@ -521,7 +620,7 @@ func _placer_points_lointains(oeil64: PackedFloat64Array) -> void:
 	var mm: MultiMesh = noeud_etoiles.multimesh
 	var i0: int = etoiles.nombre
 	var pixel := deg_to_rad(camera.fov) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
-	var astres := [[PackedFloat64Array([0.0, 0.0, 0.0]), rayon, ALBEDO_PLANETE]]
+	var astres := [[PackedFloat64Array([0.0, 0.0, 0.0]), rayon, ALBEDO_PLANETE]] if visite.is_empty() else []
 	if lune:
 		astres.append([pos_lune, RAYON_LUNE, ALBEDO_PLANETE])
 	for k in 2:   # les places suivantes : planètes d'une autre étoile (reperes.gd)
@@ -623,7 +722,7 @@ func _partie(nom: String) -> void:
 func _part_sphere(p: PackedFloat64Array, s: Vector3, a: float) -> float:
 	var d := sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2])
 	var vers_centre := Vector3(-p[0] / d, -p[1] / d, -p[2] / d)
-	var b := asin(minf(rayon / d, 1.0))
+	var b := asin(minf(_rayon_cache / d, 1.0))
 	var ecart := atan2(vers_centre.cross(s).length(), vers_centre.dot(s))
 	if ecart >= a + b:
 		return 1.0
@@ -742,7 +841,7 @@ func _poser(rel: Vector3, s: Vector3, e: float, alpha: float, vis: float, ec_vis
 			var demi_v := deg_to_rad(camera.fov) * 0.5
 			var demi_h := atan(tan(demi_v) * taille.x / taille.y)
 			var champ := 4.0 * asin(sin(demi_h) * sin(demi_v))
-			en_plus_disque = Soleil.luminance_moyenne() * PI * alpha * alpha / champ * vis * PART_DISQUE_ADAPTATION \
+			en_plus_disque = Soleil.luminance_moyenne() * soleil.facteur_eclat * PI * alpha * alpha / champ * vis * PART_DISQUE_ADAPTATION \
 				* AtmoLumiere.lum(soleil_filtre)
 	# La visière filtre toute la lumière qui arrive à l'œil : il s'y habitue.
 	var f: Vector3 = VISIERES[visiere_portee()]
@@ -778,13 +877,21 @@ var _atmo_e := 0.0
 
 
 func _regler_atmosphere(rel: Vector3, s: Vector3, e: float) -> void:
-	atmo.rayon = rayon if atmosphere else 0.0
+	atmo.rayon = rayon if atmosphere and air_monde else 0.0
+	_g("atmo_rayleigh", atmo.rayleigh)
+	_g("atmo_h_rayleigh", atmo.h_rayleigh)
+	_g("atmo_mie", atmo.mie)
+	_g("atmo_mie_ext", atmo.mie_ext)
+	_g("atmo_h_mie", atmo.h_mie)
+	_g("atmo_g_mie", atmo.g_mie)
+	_g("atmo_ozone", atmo.ozone)
+	_g("atmo_haut", atmo.haut)
 	var q := -rel
 	_atmo_q = q
 	_atmo_s = s
 	_atmo_e = e * _part_eclipse
 	soleil_filtre = atmo.transmission_soleil(q, s)
-	var c := Soleil.COULEUR
+	var c: Color = soleil.couleur_vue
 	lux_ciel = atmo.eclairement_ciel(q, s) * Vector3(c.r, c.g, c.b) * _atmo_e
 	_g("atmo_rayon", atmo.rayon)
 	_g("atmo_centre", rel)
