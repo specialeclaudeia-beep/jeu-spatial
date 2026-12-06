@@ -507,6 +507,7 @@ func _brancher_lumiere() -> void:
 		lampe_ancienne = null
 	# le sol de la physique suit le relief de la planète dessinée
 	vaisseau.relief = lumiere.hauteur_sol_planete   # (la physique fait elle-même la rotation de la planète)
+	reperes.relief_planete = lumiere.hauteur_sol_planete   # étape 3 : même chose sur les planètes des autres étoiles
 	# la petite lune attire aussi le vaisseau (elle bouge : sa position est recalculée à chaque pas)
 	if lumiere.lune:
 		vaisseau.ajouter_astre_mobile("lune", lumiere.gm_lune(), lumiere.position_lune, LumiereJeu.RAYON_LUNE)
@@ -1245,6 +1246,28 @@ func sauter_vers_etoile(id: String) -> void:
 	reperes.aller_systeme(vaisseau, systeme_destination)
 
 
+## Étape 3 des planètes : saut d'essai vers la planète k de l'étoile id, en orbite autour d'elle (au-dessus
+## de son air). On peut ensuite y descendre et s'y poser comme sur la Terre.
+func sauter_vers_planete(id: String, k: int) -> void:
+	choisir_destination(id)
+	if systeme_destination < 0:
+		return
+	ordinateur.activer(PiloteAuto.AUCUN, vaisseau)
+	gaz = 0.0
+	acc_temps = 1
+	reperes.aller_planete(vaisseau, systeme_destination, k)
+	_suivre_monde()
+
+
+## Le monde dessiné suit celui de la physique : la planète d'une autre étoile où l'on compte, ou la Terre.
+func _suivre_monde() -> void:
+	if lumiere == null:
+		return
+	var pv: Dictionary = reperes.planete_visitee()
+	if String(pv.get("nom", "")) != String(lumiere.visite.get("nom", "")):
+		lumiere.visiter(pv)
+
+
 ## La carte du système (F10, idée de Gwenaël du 06/12) : le système où l'on est (la maison : Soleil, compagne,
 ## Terre, Lune), ou celui de l'étoile id choisie sur la carte de la galaxie.
 func ouvrir_carte_systeme(id := "") -> void:
@@ -1277,8 +1300,13 @@ func construire_carte_systeme(id := ""):
 			c.normale = liste[0]["plan_systeme"]
 		var ici: bool = s.get("galaxie", "") == id
 		c.temps = func(): return vaisseau.temps_univers
+		c.aller_possible = true
+		var id_etoile := id
+		c.aller_demande.connect(func(k: int):
+			fermer_carte_systeme()
+			sauter_vers_planete(id_etoile, k))
 		if ici:
-			c.vaisseau = func(): return PackedFloat64Array([vaisseau.px, vaisseau.py, vaisseau.pz])
+			c.vaisseau = func(): return reperes.vers_systeme(vaisseau.temps_univers, PackedFloat64Array([vaisseau.px, vaisseau.py, vaisseau.pz]))
 	elif reperes.a_la_maison():
 		c.nom_systeme = "la maison"
 		c.corps = _corps_maison()
@@ -1804,19 +1832,28 @@ func _placer_lumiere(delta: float) -> void:
 		vaisseau.pz + float(decalage_physique.z)])
 	# Einstein A3 : la lumière compte depuis la maison (la planète, sa lune, le Soleil y sont). Loin
 	# d'elle, l'œil y est placé à quelques mètres près : seules des étoiles lointaines en dépendent.
-	var oeil_sys := oeil64.duplicate()
+	_suivre_monde()
+	var oeil_sys := reperes.vers_systeme(vaisseau.temps_univers, oeil64)
 	var ev: Array = reperes.vers_maison(reperes.courant, vaisseau.temps_univers, oeil64)
 	var vm := reperes.vitesse_maison(vaisseau)
+	var oeil_phys := oeil64
 	oeil64 = ev[1]
-	reperes.regler_lumiere(lumiere, oeil64, ev[0])
+	# Étape 3 des planètes : sur une planète d'une autre étoile, le dessin est centré sur elle.
+	var sur_monde: bool = not lumiere.visite.is_empty()
+	var oeil_dessin := PackedFloat64Array()
+	if sur_monde:
+		oeil_dessin = reperes.planete_axes_vers_sys(oeil_phys)
+		lumiere.base_monde = reperes.base_planete()
+		lumiere.oeil_monde = oeil_phys
+	reperes.regler_lumiere(lumiere, oeil64, ev[0], oeil_dessin)
 	var gaz_moteurs := 0.0
 	for m in vaisseau.moteurs:
 		gaz_moteurs += float(m["actuel"])
 	gaz_moteurs /= maxf(vaisseau.moteurs.size(), 1)
 	var t0 := Time.get_ticks_usec()
-	lumiere.angle_planete = reperes.angle_planete_maison(vaisseau, ev[0])
+	lumiere.angle_planete = vaisseau.angle_planete if sur_monde else reperes.angle_planete_maison(vaisseau, ev[0])
 	lumiere.temps_astres = ev[0]
-	lumiere.mettre_a_jour(delta, oeil64, Vector3(vm[0], vm[1], vm[2]), pilote.basis,
+	lumiere.mettre_a_jour(delta, oeil_dessin if sur_monde else oeil64, Vector3(vm[0], vm[1], vm[2]), pilote.basis,
 		oeil_local, gaz_moteurs)
 	# Atmosphère : la coque chauffée par l'air brille (le côté qui fait face à l'air)
 	if vaisseau.atmosphere != null and vaisseau.vitesse_air > 1.0:
@@ -1838,7 +1875,7 @@ func _placer_lumiere(delta: float) -> void:
 	temps_lumiere_ms = lerpf(temps_lumiere_ms, (Time.get_ticks_usec() - t0) / 1000.0, 0.05)
 ## Rayon de l'astre au centre du système (0 pour un trou noir : toute sa masse est en un point).
 func _rayon_astre_principal() -> float:
-	if reperes.a_la_maison():
+	if reperes.a_la_maison() or reperes.planete_ici >= 0:
 		return vaisseau.rayon_planete
 	var e0: Dictionary = reperes.systemes[reperes.courant]["etoiles"][0]
 	return 0.0 if e0.get("trou_noir", false) else float(e0["rayon"])
@@ -1862,6 +1899,8 @@ func _infos_cockpit() -> Dictionary:
 		astres.append({"nom": "Lune", "position": p, "distance": vaisseau.altitude(), "principal": true})
 	elif reperes.a_la_maison():
 		astres.append({"nom": "Planète", "position": p, "distance": vaisseau.altitude(), "principal": true})
+	elif reperes.planete_ici >= 0:
+		astres.append({"nom": String(reperes.planete_visitee()["nom"]), "position": p, "distance": vaisseau.altitude(), "principal": true})
 	else:
 		var e0: Dictionary = reperes.systemes[reperes.courant]["etoiles"][0]
 		astres.append({"nom": String(e0["nom"]), "position": p, "distance": vaisseau.distance_centre() - float(e0["rayon"]), "principal": true})

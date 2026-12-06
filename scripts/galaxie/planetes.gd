@@ -492,6 +492,170 @@ static func position(p: Dictionary, t: float) -> PackedFloat64Array:
 	return PackedFloat64Array([ux.x * xo + uy.x * yo, ux.y * xo + uy.y * yo, ux.z * xo + uy.z * yo])
 
 
+## Vitesse (m/s, 64 bits) de la planète p au temps t : dérivée exacte de position() (mêmes axes).
+static func vitesse(p: Dictionary, t: float) -> PackedFloat64Array:
+	var a: float = float(p["a"]) * UA
+	var e: float = p["excentricite"]
+	var n := sqrt(float(p["gm_etoile"]) / (a * a * a))
+	var m_moy := fposmod(float(p["anomalie_0"]) + n * t, TAU)
+	var ea := m_moy
+	for _i in 8:
+		ea -= (ea - e * sin(ea) - m_moy) / (1.0 - e * cos(ea))
+	var de := n / (1.0 - e * cos(ea))
+	var vx := -a * sin(ea) * de
+	var vy := a * sqrt(1.0 - e * e) * cos(ea) * de
+	var ux: Vector3 = p["axe_x"]
+	var uy: Vector3 = p["axe_y"]
+	return PackedFloat64Array([ux.x * vx + uy.x * vy, ux.y * vx + uy.y * vy, ux.z * vx + uy.z * vy])
+
+
+# =====================================================================
+# ÉTAPE 3 : Y ALLER (gravité, air, sol, aspect)
+# =====================================================================
+static func gm(p: Dictionary) -> float:
+	return G_SI * float(p["masse"]) * M_TERRE
+
+
+static func rayon_m(p: Dictionary) -> float:
+	return float(p["rayon"]) * R_TERRE
+
+
+## Rayon (m) autour de la planète où le vaisseau compte depuis elle : sa « sphère d'influence » (Laplace,
+## a·(m/M)^(2/5)), au moins 20 rayons de la planète et assez pour ses lunes, jamais plus que sa sphère de Hill.
+static func rayon_influence(p: Dictionary) -> float:
+	var a: float = float(p["a"]) * UA
+	var m_etoile := float(p["gm_etoile"]) / G_SI / M_TERRE
+	var soi := a * pow(float(p["masse"]) / m_etoile, 0.4)
+	var r := maxf(soi, 20.0 * rayon_m(p))
+	for l in p.get("lunes", []):
+		r = maxf(r, 1.3 * float(l["distance"]))
+	return minf(r, float(p.get("rayon_hill", r)))
+
+
+## Axe de rotation de la planète (vers le nord) : la normale de son orbite, penchée de son inclinaison.
+static func axe_rotation(p: Dictionary) -> Vector3:
+	var n: Vector3 = p["normale"]
+	return n.rotated(p["axe_x"], deg_to_rad(float(p.get("inclinaison_axe", 0.0)))).normalized()
+
+
+## Vitesse de rotation (rad/s) autour de cet axe : un tour par jour (jour sidéral), dans le sens de l'orbite.
+static func omega(p: Dictionary) -> float:
+	return TAU / float(p["jour"])
+
+
+## L'air vu par la lumière (le ciel) : coefficients au sol (1/m, rouge, vert, bleu) pour la diffusion par
+## les molécules (Rayleigh, en 1/λ⁴) et par les poussières, brumes ou nuages (Mie), et leurs hauteurs d'échelle.
+##  - Rayleigh : proportionnelle au nombre de molécules par m³ (P / kT) et à leur « taille » pour la lumière :
+##    le gaz carbonique diffuse 2,45 fois plus que l'air, l'hydrogène et l'hélium 5 fois moins (Sneep et
+##    Ubachs 2005). Sur Terre : (5,8 ; 13,6 ; 33,1)·10⁻⁶ /m, d'où le ciel bleu.
+##  - Mie : ce qui flotte dans l'air, selon le monde. Désert : poussière rouge qui absorbe le bleu (Mars :
+##    épaisseur 0,4 à 0,5 ; ciel « caramel », couchers bleus). Titan : brume orange de molécules organiques
+##    (épaisseur ~4 dans le visible, très absorbante dans le bleu). Vénus : nuages d'acide sulfurique (on n'en
+##    garde ici qu'une épaisseur de 6 : la lumière diffusée plusieurs fois n'est pas encore calculée). Géantes :
+##    nuages d'ammoniac clairs, ou sombres pour les Jupiter chauds. Ailleurs : les poussières de la Terre.
+## Renvoie {} pour une planète sans air.
+const N_TERRE := 2.547e25          # molécules par m³ au niveau de la mer sur Terre
+const RAYLEIGH_TERRE := Vector3(5.802e-6, 13.558e-6, 33.1e-6)
+
+
+static func optique(p: Dictionary) -> Dictionary:
+	var bar := float(p.get("pression", 0.0))
+	if bar == 0.0:
+		return {}
+	var geante := bar < 0.0
+	var pa := 1.0e5 if geante else bar * 1.0e5
+	var t := float(p["temperature"])
+	var mu := float(p.get("masse_molaire", 29.0))
+	var air := String(p.get("air", ""))
+	var gaz := 1.0
+	if air.begins_with("gaz carbonique"):
+		gaz = 2.45
+	elif air.begins_with("hydrogène"):
+		gaz = 0.2
+	elif air.begins_with("azote et méthane"):
+		gaz = 1.1
+	var n := pa / (1.380649e-23 * t)
+	var h := 8.314 * t / (mu * 1.0e-3 * float(p["gravite"]))
+	var ray := RAYLEIGH_TERRE * (gaz * n / N_TERRE)
+	var type := String(p["type"])
+	var tau := Vector3.ONE * (3.996e-6 * 1200.0)      # comme la Terre
+	var albedo_simple := Vector3.ONE * (3.996 / 4.40)
+	var h_mie := 1200.0
+	var g_mie := 0.8
+	match type:
+		DESERT:
+			tau = Vector3.ONE * 0.45
+			albedo_simple = Vector3(0.97, 0.88, 0.62)
+			h_mie = h
+			g_mie = 0.7
+		TITAN:
+			tau = Vector3(3.0, 4.0, 6.0)
+			albedo_simple = Vector3(0.95, 0.82, 0.55)
+			h_mie = 1.5 * h
+			g_mie = 0.6
+		VENUS:
+			tau = Vector3.ONE * 6.0
+			albedo_simple = Vector3(0.999, 0.995, 0.93)
+			h_mie = h
+			g_mie = 0.75
+		GEANTE_GAZ, GEANTE_GLACE, MINI_NEPTUNE:
+			tau = Vector3.ONE * 3.0
+			albedo_simple = Vector3(0.995, 0.99, 0.97)
+			h_mie = h
+			g_mie = 0.7
+		JUPITER_CHAUD:
+			tau = Vector3.ONE * 2.0
+			albedo_simple = Vector3(0.6, 0.45, 0.35)
+			h_mie = h
+			g_mie = 0.6
+	var mie_ext := tau / h_mie
+	return {"rayleigh": ray, "h_rayleigh": h, "mie": mie_ext * albedo_simple, "mie_ext": mie_ext, "h_mie": h_mie,
+		"g_mie": g_mie, "ozone": Vector3.ZERO, "haut": h * log(maxf(pa / 0.1, 10.0)), "rayon": rayon_m(p)}
+
+
+## L'aspect du sol pour le dessin : [facteur du relief, 8 couleurs] (voir ArbreLumiere.regler_aspect).
+## Les montagnes : plus hautes là où la gravité est faible (la roche porte son propre poids jusqu'à une hauteur
+## qui va comme 1/g : 9 km sur Terre, 22 km sur Mars). Une géante n'a pas de sol : boule lisse (son niveau de
+## 1 bar). Couleurs (albédo, lumière linéaire) : hauts plateaux puis plaines, puis leur clarté.
+static func aspect(p: Dictionary) -> Array:
+	var f := clampf(9.81 / maxf(float(p["gravite"]), 0.1), 0.4, 3.0)
+	var c: Array
+	match String(p["type"]):
+		LAVE:
+			c = [0.9, 0.85, 0.8, 1.0, 0.9, 0.85, 0.06, 0.035]
+		GLACE:
+			c = [0.95, 0.97, 1.0, 0.85, 0.9, 1.0, 0.55, 0.35]
+		VENUS:
+			c = [1.0, 0.85, 0.7, 0.9, 0.8, 0.7, 0.12, 0.07]
+		TERRE:
+			c = [0.75, 1.0, 0.6, 0.35, 0.6, 1.0, 0.12, 0.04]
+		OCEAN:
+			c = [0.4, 0.65, 1.0, 0.35, 0.6, 1.0, 0.05, 0.04]
+		GELEE:
+			c = [0.95, 0.97, 1.0, 0.8, 0.85, 0.95, 0.5, 0.3]
+		TITAN:
+			c = [1.0, 0.7, 0.4, 0.8, 0.6, 0.4, 0.15, 0.06]
+		DESERT:
+			c = [1.0, 0.62, 0.38, 0.9, 0.55, 0.35, 0.25, 0.12]
+		GEANTE_GAZ:
+			c = [1.0, 0.9, 0.75, 0.95, 0.75, 0.55, 0.5, 0.35]
+			f = 0.0
+		GEANTE_GLACE, MINI_NEPTUNE:
+			c = [0.7, 0.9, 1.0, 0.6, 0.85, 1.0, 0.45, 0.35]
+			f = 0.0
+		JUPITER_CHAUD:
+			c = [0.6, 0.45, 0.4, 0.5, 0.4, 0.35, 0.05, 0.03]
+			f = 0.0
+		_:
+			c = [1.0, 0.96, 0.9, 0.92, 0.94, 1.0, 0.17, 0.075]
+	return [f, PackedFloat64Array(c)]
+
+
+## Graine du relief de la planète (toujours la même pour la même planète).
+static func graine_relief(p: Dictionary) -> int:
+	return absi(String(p.get("nom", "?")).hash()) % 1000000007
+
+
 ## Une ligne courte pour la fiche de la carte : « b · 0,05 UA · rocheuse sans air · 1,3 Terre · 820 °C ».
 static func resume(p: Dictionary) -> String:
 	var lettre := String(p["nom"]).get_slice(" ", String(p["nom"]).get_slice_count(" ") - 1)

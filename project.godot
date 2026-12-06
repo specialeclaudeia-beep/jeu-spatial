@@ -39,6 +39,38 @@ atmo_soleil_part={
 "type": "float",
 "value": 1.0
 }
+atmo_rayleigh={
+"type": "vec3",
+"value": Vector3(5.802e-06, 1.3558e-05, 3.31e-05)
+}
+atmo_h_rayleigh={
+"type": "float",
+"value": 8000.0
+}
+atmo_mie={
+"type": "vec3",
+"value": Vector3(3.996e-06, 3.996e-06, 3.996e-06)
+}
+atmo_mie_ext={
+"type": "vec3",
+"value": Vector3(4.4e-06, 4.4e-06, 4.4e-06)
+}
+atmo_h_mie={
+"type": "float",
+"value": 1200.0
+}
+atmo_g_mie={
+"type": "float",
+"value": 0.8
+}
+atmo_ozone={
+"type": "vec3",
+"value": Vector3(6.5e-07, 1.881e-06, 8.5e-08)
+}
+atmo_haut={
+"type": "float",
+"value": 100000.0
+}
 atmo_points_ciel={
 "type": "int",
 "value": 10

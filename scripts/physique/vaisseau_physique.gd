@@ -91,6 +91,8 @@ var vitesse_impact := 0.0
 # planète
 var gm := 0.0              # constante gravitationnelle × masse de la planète (m³/s²)
 var rayon_planete := 0.0   # m (0 = pas de sol)
+## Faux pour une géante (étape 3 des planètes) : son rayon est le niveau de 1 bar, il n'y a pas de sol dessous.
+var sol_solide := true
 ## Relief du sol (étape 8 du système de lumière) : fonction (x, y, z) → hauteur du sol en mètres au-dessus de
 ## rayon_planete dans cette direction. Vide = sol lisse (sphère). Le jeu y branche le relief de la planète
 ## dessinée (partie C++), pour que le vaisseau se pose sur le sol qu'on voit.
@@ -1301,7 +1303,7 @@ func _pas_corps(dt: float) -> void:
 	var a_p: Vector3 = (base * f_corps) / masse   # accélération due à la poussée (repère monde)
 	# contact avec le sol : forces des ressorts du train (ou de la coque), à l'endroit où ils touchent
 	au_sol = false
-	if rayon_planete > 0.0:
+	if rayon_planete > 0.0 and sol_solide:
 		var sol := _forces_sol(base)
 		a_p += (sol[0] as Vector3) / masse
 		couple += sol[1]

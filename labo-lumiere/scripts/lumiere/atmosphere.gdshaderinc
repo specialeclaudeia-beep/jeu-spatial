@@ -15,16 +15,26 @@ global uniform vec3 atmo_centre;      // centre de la planète (repère d'affich
 global uniform float atmo_rayon;      // m, rayon de la planète au niveau de la mer ; 0 = pas d'atmosphère
 global uniform float atmo_soleil_part; // part du Soleil que la lune ne cache pas, vue du vaisseau (éclipse)
 
-const vec3 ATMO_RAYLEIGH = vec3(5.802e-6, 13.558e-6, 33.1e-6);   // 1/m au niveau de la mer
-const float ATMO_H_RAYLEIGH = 8000.0;                             // m
-const float ATMO_MIE = 3.996e-6;                                  // diffusion, 1/m
-const float ATMO_MIE_EXT = 4.40e-6;                               // diffusion + absorption
-const float ATMO_H_MIE = 1200.0;
-const float ATMO_G_MIE = 0.8;                                     // vers l'avant
-const vec3 ATMO_OZONE = vec3(0.650e-6, 1.881e-6, 0.085e-6);       // absorption au cœur de la couche
+// Étape 3 des planètes (06/12/2026) : l'air change d'une planète à l'autre. Ces valeurs viennent du jeu
+// (lumiere_jeu.gd) ; celles de project.godot sont celles de la Terre.
+global uniform vec3 atmo_rayleigh;     // 1/m au niveau du sol (diffusion par les molécules)
+global uniform float atmo_h_rayleigh;  // m
+global uniform vec3 atmo_mie;          // diffusion par les poussières, brumes, nuages (1/m, au sol)
+global uniform vec3 atmo_mie_ext;      // diffusion + absorption
+global uniform float atmo_h_mie;       // m
+global uniform float atmo_g_mie;       // vers l'avant
+global uniform vec3 atmo_ozone;        // absorption au cœur de la couche d'ozone (0 : pas d'ozone)
+global uniform float atmo_haut;        // m : plus haut, l'air ne compte plus
+#define ATMO_RAYLEIGH atmo_rayleigh
+#define ATMO_H_RAYLEIGH atmo_h_rayleigh
+#define ATMO_MIE atmo_mie
+#define ATMO_MIE_EXT atmo_mie_ext
+#define ATMO_H_MIE atmo_h_mie
+#define ATMO_G_MIE atmo_g_mie
+#define ATMO_OZONE atmo_ozone
+#define ATMO_HAUT atmo_haut
 const float ATMO_OZONE_CENTRE = 25000.0;
 const float ATMO_OZONE_DEMI = 15000.0;
-const float ATMO_HAUT = 100000.0;                                 // m : plus haut, l'air ne compte plus
 
 // exp(y²)·erfc(y) pour y ≥ 0 (Abramowitz et Stegun jusqu'à 3, puis développement asymptotique).
 float atmo_erfcx(float y) {
@@ -71,7 +81,7 @@ vec3 atmo_epaisseur(float r, float mu) {
 	float ch_m = atmo_chapman(atmo_rayon / ATMO_H_MIE, z / ATMO_H_MIE, mu);
 	// ozone : sa colonne verticale × l'allongement du chemin de l'air (celui de Rayleigh)
 	float masse_air = ch_r / max(exp(-z / ATMO_H_RAYLEIGH), 1e-30);
-	return ATMO_RAYLEIGH * (ATMO_H_RAYLEIGH * ch_r) + vec3(ATMO_MIE_EXT * ATMO_H_MIE * ch_m)
+	return ATMO_RAYLEIGH * (ATMO_H_RAYLEIGH * ch_r) + ATMO_MIE_EXT * (ATMO_H_MIE * ch_m)
 		+ ATMO_OZONE * (atmo_ozone_dessus(z) * min(masse_air, 40.0));
 }
 
@@ -112,12 +122,12 @@ void atmo_morceau(vec3 q, vec3 d, vec3 s, float ta, float tb, int m, bool vers_b
 		float dr = exp(-z / ATMO_H_RAYLEIGH);
 		float dm = exp(-z / ATMO_H_MIE);
 		float dz = max(1.0 - abs(z - ATMO_OZONE_CENTRE) / ATMO_OZONE_DEMI, 0.0);
-		vec3 ext = ATMO_RAYLEIGH * dr + vec3(ATMO_MIE_EXT * dm) + ATMO_OZONE * dz;
+		vec3 ext = ATMO_RAYLEIGH * dr + ATMO_MIE_EXT * dm + ATMO_OZONE * dz;
 		// transmission jusqu'au milieu du morceau, puis on ajoute tout le morceau
 		vec3 tau_milieu = tau + ext * (0.5 * pas);
 		tau += ext * pas;
 		vec3 vers_soleil = exp(-atmo_epaisseur(r, dot(p, s) / r));
-		somme += exp(-tau_milieu) * vers_soleil * (ATMO_RAYLEIGH * (dr * ph_r) + vec3(ATMO_MIE * dm * ph_m)) * pas;
+		somme += exp(-tau_milieu) * vers_soleil * (ATMO_RAYLEIGH * (dr * ph_r) + ATMO_MIE * (dm * ph_m)) * pas;
 	}
 }
 

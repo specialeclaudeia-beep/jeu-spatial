@@ -57,6 +57,7 @@ static func etat(jeu) -> Dictionary:
 		# le repère : 0 = la maison ; une étoile de la galaxie par son identifiant ; sinon son numéro (et son nom)
 		"systeme": r.courant, "systeme_nom": String(sys["nom"]), "systeme_galaxie": String(sys.get("galaxie", "")),
 		"sur_lune": r.sur_lune,
+		"planete": r.planete_ici,   # étape 3 des planètes : rang de la planète d'une autre étoile où l'on compte (−1 : aucune)
 		"heure_maison": t_m, "angle_maison": r.angle_planete_maison(v, t_m),
 		"temps_univers": v.temps_univers, "temps_pilote": v.temps_pilote, "angle_planete": v.angle_planete,
 		"p": [v.px, v.py, v.pz], "u": [v.ux, v.uy, v.uz],
@@ -223,6 +224,12 @@ static func appliquer(jeu, d: Dictionary) -> String:
 			var dm: Array = d["depart_maison"]
 			r._t_depart = float(dm[0])
 			r._angle_depart = float(dm[1])
+		var k := int(d.get("planete", -1))
+		if k >= 0:
+			if k >= (r.systemes[j].get("planetes", []) as Array).size():
+				return "planète inconnue"
+			v.temps_univers = float(d["temps_univers"])
+			r.entrer_planete(v, k)   # sa gravité, son air, son sol, astres vus d'elle
 	elif bool(d.get("sur_lune", false)):
 		r.entrer_lune(v)           # gravité de la lune, astres vus d'elle
 	# 3) les nombres gardés, écrits dans ce repère

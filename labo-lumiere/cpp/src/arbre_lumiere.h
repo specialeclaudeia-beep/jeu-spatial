@@ -121,6 +121,11 @@ public:
 	// Taille d'un rayon à l'écran (pixels) au-delà de laquelle on coupe, et en dessous de laquelle on
 	// refusionne (programme : couper à 8 px, fusionner à 6 px ; l'écart évite les clignotements).
 	void regler_seuils(double p_couper, double p_fusion);
+	// Étape 3 des planètes (06/12/2026) : l'aspect d'une planète inventée. facteur_relief multiplie toutes
+	// les hauteurs (1 = comme la Terre ; plus fort si la gravité est faible ; 0 = boule lisse, géantes) ;
+	// couleurs = 8 nombres : albédo (lumière linéaire) des hauts plateaux puis des plaines (r, v, b chacun),
+	// puis clarté des hauts et des plaines. Vide = la couleur grise d'origine. À appeler après configurer().
+	void regler_aspect(double p_facteur_relief, const PackedFloat64Array &couleurs);
 
 	// 1. CHOISIR. camera = position de l'œil dans le repère de la planète (m, 64 bits) ;
 	// axes = devant, droite, haut (9 nombres, repère de la planète) ; tan_h / tan_v = demi-champ ;
@@ -236,11 +241,17 @@ private:
 	// Vraie taille (06/12/2026) : niveaux (et octaves) ajoutés à ceux de la planète d'essai, pour que les
 	// montagnes, les cailloux et le grain gardent leur taille en mètres sur une grande planète (0 si ≤ 600 km).
 	int decalage = 0;
+	double facteur_relief = 1.0;
+	double couleur_haut[3] = { 1.0, 0.96, 0.90 };
+	double couleur_bas[3] = { 0.92, 0.94, 1.0 };
+	double clarte_haut = 0.17;
+	double clarte_bas = 0.075;
 	int niveau_max = lumiere::NIVEAU_MAX;
 	int cail_min = lumiere::OCTAVE_CAILLOUX_MIN;
 	int cail_max = lumiere::OCTAVE_CAILLOUX_MAX;
 	std::vector<lumiere::Piste> pistes;
 	void tout_oublier(); // vide le cache et recalcule les 20 racines
+	void calculer_relief_max();
 	double seuil_couper = 8.0;
 	double seuil_fusion = 6.0;
 	mutable PackedFloat32Array derniere_couverture;
