@@ -9,6 +9,7 @@ shader_type sky;
 #include "res://scripts/lumiere/compagnon.gdshaderinc"
 #include "res://scripts/lumiere/lentille.gdshaderinc"
 #include "res://scripts/lumiere/atmosphere.gdshaderinc"
+#include "res://scripts/lumiere/nuages.gdshaderinc"
 
 // Atmosphère : nombre de points de calcul sur chaque chemin de lumière du ciel (qualité).
 global uniform int atmo_points_ciel;
@@ -85,6 +86,16 @@ void sky() {
 			if (compagnon_eclairement > 0.0) {
 				vec3 tr_c;
 				l += atmo_chemin(vec3(0.0), d, 1.0e12, compagnon_direction, 4, tr_c) * compagnon_couleur * compagnon_eclairement;
+			}
+			// Les nuages (07/12/2026) : ils cachent ce qui est derrière eux et renvoient la lumière du Soleil
+			// et du ciel ; l'air entre l'œil et eux les voile de bleu au loin.
+			float t_nu;
+			float hasard = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+			vec4 nu = nuages_chemin(vec3(0.0), d, 1.0e12, soleil_direction, hasard, t_nu);
+			if (nu.a < 0.999) {
+				vec3 tr_n;
+				vec3 aj_n = atmo_chemin(vec3(0.0), d, t_nu, soleil_direction, 4, tr_n) * soleil_couleur * (soleil_eclairement * atmo_soleil_part);
+				l = l * nu.a + nu.rgb * tr_n + aj_n * (1.0 - nu.a);
 			}
 		}
 		l += oeil_voile(d, TIME);

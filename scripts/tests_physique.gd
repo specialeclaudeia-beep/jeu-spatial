@@ -13,6 +13,7 @@ const Reflets = preload("res://scripts/lumiere/reflets.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const Reperes = preload("res://scripts/physique/reperes.gd")
 const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
+const Vent = preload("res://scripts/physique/vent.gd")
 const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
@@ -318,6 +319,7 @@ func _lancer() -> void:
 	_tests_lune()
 	_tests_voyage()
 	_tests_atmosphere()
+	_tests_vent()
 	_tests_masses_mobiles()
 	_tests_vie_a_bord()
 	_tests_helios9()
@@ -3139,6 +3141,152 @@ static func _acc_max(pas_max: float) -> int:
 ## replient emmènent leur masse : le centre de gravité et l'inertie changent. Dans le vide, sans moteur, le
 ## moment cinétique total se garde : pendant le mouvement le vaisseau tourne un peu dans l'autre sens, puis
 ## il s'arrête avec la pièce (rien de magique : c'est la pièce qui pousse sur le vaisseau).
+# =====================================================================
+# TESTS : LE VENT (07/12/2026)
+# =====================================================================
+func _vent_terre():
+	return Vent.new().regler(6.371e6, 7.292e-5, 9.80665, 11000.0, 101325.0, 340.3, 1)
+
+
+func _tests_vent() -> void:
+	# W1. Nombre de cellules selon la rotation et la taille (loi de Held et Hou)
+	var terre = _vent_terre()
+	var venus = Vent.new().regler(6.052e6, 2.99e-7, 8.87, 60000.0, 9.2e6, 410.0, 1)
+	var jupiter = Vent.new().regler(6.99e7, 1.76e-4, 24.8, 50000.0, 1.0e5, 1100.0, 1)
+	var mars = Vent.new().regler(3.39e6, 7.088e-5, 3.72, 40000.0, 610.0, 240.0, 1)
+	_resultat(terre.n_cellules == 3 and venus.n_cellules == 1 and jupiter.n_cellules >= 10 and mars.n_cellules >= 1,
+		"Vent : cellules du climat selon la planète",
+		"Terre %d cellules par moitié (attendu 3 : alizés, vents d'ouest, polaires), Vénus %d (attendu 1 : rotation lente), Jupiter %d (attendu beaucoup : bandes), Mars %d. Jets : Terre %.0f m/s, Vénus %.0f m/s (super-rotation, plafond 40 %% du son), Jupiter %.0f m/s." % [
+			terre.n_cellules, venus.n_cellules, jupiter.n_cellules, mars.n_cellules, terre.u_jet, venus.u_jet, jupiter.u_jet])
+
+	# W2. Sens des vents sur Terre : alizés du nord-est au nord, du sud-est au sud, vents d'ouest à 45°, jet en haut
+	var a15n: Vector2 = terre.vent_climat(deg_to_rad(15.0), 1000.0)
+	var a15s: Vector2 = terre.vent_climat(deg_to_rad(-15.0), 1000.0)
+	var o45: Vector2 = terre.vent_climat(deg_to_rad(45.0), 1000.0)
+	var jet: Vector2 = terre.vent_climat(deg_to_rad(30.0), 11000.0)
+	var p70: Vector2 = terre.vent_climat(deg_to_rad(75.0), 1000.0)
+	var espace: Vector2 = terre.vent_climat(deg_to_rad(15.0), 150000.0)
+	_resultat(espace.length() < 1e-3 and a15n.x < -3.0 and a15n.y < 0.0 and a15s.x < -3.0 and a15s.y > 0.0 and o45.x > 3.0 and p70.x < 0.0
+		and jet.x > 25.0 and jet.x < 60.0,
+		"Vent : alizés, vents d'ouest, vents polaires, courant-jet",
+		"15° N : %+.1f m/s vers l'est, %+.1f vers le nord (alizé du nord-est) ; 15° S : %+.1f, %+.1f (alizé du sud-est) ; 45° N : %+.1f (vent d'ouest) ; 75° N : %+.1f (vent polaire d'est) ; courant-jet 30° N à 11 km : %.0f m/s (sur Terre 30 à 60 en moyenne) ; à 150 km : %.5f m/s (calme)." % [
+			a15n.x, a15n.y, a15s.x, a15s.y, o45.x, p70.x, jet.x, espace.length()])
+
+	# W3. Le sol freine l'air : nul au sol, ~moitié à 6 m sur la terre, plus fort sur la mer
+	var d45 := Vent.direction(deg_to_rad(45.0), 0.0)
+	var haut_bl: float = terre.vitesse(d45, 1000.0, 1000.0, 0.0, false, []).length()
+	var a6t: float = terre.vitesse(d45, 6.0, 6.0, 0.0, false, []).length()
+	var a6m: float = terre.vitesse(d45, 6.0, 6.0, 0.0, true, []).length()
+	var a0: float = terre.vitesse(d45, 0.0, 0.0, 0.0, false, []).length()
+	_resultat(a0 < 1e-6 and a6t > 0.35 * haut_bl and a6t < 0.6 * haut_bl and a6m > a6t,
+		"Vent : freiné par le sol",
+		"45° N : %.2f m/s à 1 km, %.2f à 6 m sur la terre (%.0f %%), %.2f sur la mer (%.0f %% : la mer est plus lisse), %.3f au sol." % [
+			haut_bl, a6t, 100.0 * a6t / haut_bl, a6m, 100.0 * a6m / haut_bl, a0])
+
+	# W4. Les dépressions tournent dans le bon sens (inverse des aiguilles d'une montre au nord, l'inverse au sud)
+	var sens_ok := true
+	var det := ""
+	for lat_deg in [45.0, -45.0]:
+		var lat := deg_to_rad(lat_deg)
+		var c := Vent.direction(lat, 0.0)
+		var dep := [[c, 1.0, lat]]
+		# point au sud du centre (vers l'équateur pour le nord, vers le pôle pour le sud)
+		var p := Vent.direction(lat - terre.rayon_tourbillon / terre.rayon, 0.0)
+		var vt: Vector3 = terre.vitesse(p, 3000.0, 3000.0, 0.0, false, dep) - terre.vitesse(p, 3000.0, 3000.0, 0.0, false, [])
+		var est := Vector3.UP.cross(p).normalized()
+		var vers_est: float = vt.dot(est)
+		det += "%+.0f° : au sud du centre, %+.1f m/s vers l'est ; " % [lat_deg, vers_est]
+		# au nord, une dépression vue d'en haut tourne à gauche : au sud de son centre, l'air va vers l'est
+		if (lat_deg > 0.0 and vers_est < 3.0) or (lat_deg < 0.0 and vers_est > -3.0):
+			sens_ok = false
+	var nb: int = terre.systemes(0.0).size()
+	var s1: Array = terre.systemes(1000.0)
+	var s2: Array = terre.systemes(1000.0)
+	var meme := s1.size() == s2.size() and (s1.is_empty() or (s1[0][0] as Vector3).is_equal_approx(s2[0][0]))
+	_resultat(sens_ok and nb >= 4 and meme, "Vent : dépressions et anticyclones",
+		det + "%d tourbillons sur la Terre (rayon %.0f km), toujours les mêmes à la même heure : %s." % [nb, terre.rayon_tourbillon / 1000.0, "oui" if meme else "NON"])
+
+	# W5. Les rafales (Dryden) : le bon écart type près du sol, quel que soit le pas de temps ; rien au-dessus de l'air
+	var ecarts := []
+	for dt in [0.02, 0.2]:
+		var r = Vent.Rafales.new(11)
+		var somme := Vector3.ZERO
+		var n := 0
+		for i in 60000:
+			var g: Vector3 = r.pas(dt, 100.0, 50.0, 10.0, 11000.0)
+			if i > 100:
+				somme += g * g
+				n += 1
+		ecarts.append(Vector3(sqrt(somme.x / n), sqrt(somme.y / n), sqrt(somme.z / n)))
+	var attendu: Array = Vent.Rafales.reglages(50.0, 10.0, 11000.0)
+	var s_att: Vector3 = attendu[0]
+	var e1: Vector3 = ecarts[0]
+	var e2: Vector3 = ecarts[1]
+	var r_haut = Vent.Rafales.new(3)
+	var g_haut: Vector3 = r_haut.pas(0.1, 200.0, 40000.0, 10.0, 11000.0)
+	_resultat(absf(e1.z - 1.0) < 0.15 and absf(e2.z - 1.0) < 0.15 and absf(e1.x - s_att.x) < 0.2 * s_att.x
+		and absf(e2.x - s_att.x) < 0.2 * s_att.x and g_haut.length() < 1e-9,
+		"Vent : rafales (modèle de Dryden)",
+		"Vent de 10 m/s au sol, à 50 m, à 100 m/s : vertical %.2f m/s (attendu 1,00), long %.2f (attendu %.2f), pas de 0,02 s ; avec des pas de 0,2 s : %.2f et %.2f. À 40 km : %.3f (rien)." % [
+			e1.z, e1.x, s_att.x, e2.z, e2.x, g_haut.length()])
+
+	# W6. Le vent pousse comme si le vaisseau avançait dans l'air calme (même air relatif = même force)
+	var v = _nouveau(true)
+	v.atmosphere = Atmosphere.new(R, 0.0)
+	v.atmosphere.meteo = _vent_terre()
+	v.atmosphere.meteo.vent_impose = Vector3(0.0, 0.0, -20.0)   # vers l'est à l'équateur (repère de la planète)
+	v.rafales = Vent.Rafales.new(5)
+	v.rafales.force = 0.0
+	v.px = R + 6000.0
+	_incliner(v, 5.0)
+	var f_vent: Vector3 = Basis(v.orientation) * (v._forces_air(Basis(v.orientation), 0.0)[0] as Vector3)
+	var vent_la: float = v.vent_ici.length()
+	var v2 = _dans_air(6000.0)
+	_incliner(v2, 5.0)
+	v2.vz = v.vent_ici.z * -1.0
+	v2.vx = -v.vent_ici.x
+	v2.vy = -v.vent_ici.y
+	var f_calme: Vector3 = Basis(v2.orientation) * (v2._forces_air(Basis(v2.orientation), 0.0)[0] as Vector3)
+	_resultat(vent_la > 15.0 and f_vent.distance_to(f_calme) < 1e-3 * f_calme.length() and -f_vent.z > 0.0,
+		"Vent : il pousse le vaisseau (comme s'il avançait dans l'air calme)",
+		"Immobile dans un vent de %.1f m/s vers l'est : force de l'air %.0f N vers l'est ; avançant à %.1f m/s vers l'ouest dans l'air calme : %.0f N. Écart %.4f N (attendu 0 : seul l'air relatif compte)." % [
+			vent_la, -f_vent.z, vent_la, -f_calme.z, f_vent.distance_to(f_calme)])
+
+	# W7. La montagne fait monter l'air : w = vent × pente, qui s'efface en montant
+	v = _nouveau(true)
+	v.atmosphere = Atmosphere.new(R, 0.0)
+	v.atmosphere.meteo = _vent_terre()
+	v.atmosphere.meteo.vent_impose = Vector3(0.0, 0.0, -20.0)
+	v.rafales = Vent.Rafales.new(5)
+	v.rafales.force = 0.0
+	v.relief = func(_x: float, _y: float, z: float) -> float: return -0.2 * z   # pente de 20 % qui monte vers l'est
+	v.px = R + 500.0
+	v.orientation = Quaternion(Vector3.BACK, deg_to_rad(-90.0))
+	v._forces_air(Basis(v.orientation), 0.0)
+	var w_haut: float = v.vent_ici.x
+	var w_hor: float = Vector2(v.vent_ici.y, v.vent_ici.z).length()
+	var w_att: float = w_hor * 0.2 * exp(-500.0 / 1500.0)
+	_resultat(absf(w_haut - w_att) < 0.1 * w_att + 0.05, "Vent : l'air monte contre la montagne",
+		"Pente de 20 %% face à un vent de %.1f m/s, à 500 m du sol : l'air monte à %.2f m/s (attendu %.2f)." % [w_hor, w_haut, w_att])
+
+	# W8. Posé sur le train, freins serrés, par vent de 25 km/h avec rafales : il ne bouge pas
+	v = _pose_a_plat()
+	v.atmosphere = Atmosphere.new(R, 0.0)
+	v.atmosphere.meteo = _vent_terre()
+	v.atmosphere.meteo.vent_impose = Vector3(0.0, 0.0, -15.0)
+	var p0 := Vector3(v.px, v.py, v.pz)
+	var max_r := 0.0
+	for i in 240 * 20:
+		v.commander(0.0, 0.0, 0.0, 0.0)
+		v.pas(1.0 / 240.0)
+		max_r = maxf(max_r, v.rafale_ici.length())
+	var bouge: float = (Vector3(v.px, v.py, v.pz) - p0).length()
+	var vv: Array = v.vent_vu_du_sol()
+	_resultat(bouge < 0.5 and _valide(v) and max_r > 0.3, "Vent : posé, il tient au vent",
+		"20 s au sol, vent de %.0f km/h venant de %.0f° (ouest à 270°, tourné d'une vingtaine de degrés par le frottement du sol), rafales jusqu'à %.1f m/s : il a bougé de %.2f m." % [
+			float(vv[0]) * 3.6, float(vv[1]), max_r, bouge])
+
+
 func _tests_masses_mobiles() -> void:
 	var v = _nouveau(false)
 	var cg0: Vector3 = v.centre_gravite

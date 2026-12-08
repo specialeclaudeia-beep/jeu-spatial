@@ -30,6 +30,50 @@ renderer/rendering_method.mobile="gl_compatibility"
 ; À recopier dans le project.godot du jeu au branchement (étape 8).
 [shader_globals]
 
+nuages_reglage={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+nuages_matiere={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 0)
+}
+nuages_rot_x={
+"type": "vec3",
+"value": Vector3(1, 0, 0)
+}
+nuages_rot_y={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+nuages_rot_z={
+"type": "vec3",
+"value": Vector3(0, 0, 1)
+}
+nuages_vent={
+"type": "vec4",
+"value": Vector4(0, 1, 1, 0)
+}
+nuages_temps={
+"type": "float",
+"value": 0.0
+}
+nuages_pas={
+"type": "int",
+"value": 0
+}
+nuages_perlin={
+"type": "sampler3D",
+"value": ""
+}
+nuages_worley={
+"type": "sampler3D",
+"value": ""
+}
+nuages_tourbillons={
+"type": "sampler2D",
+"value": ""
+}
 atmo_centre={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

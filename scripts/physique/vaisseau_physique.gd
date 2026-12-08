@@ -1115,6 +1115,7 @@ const HAUTEUR_DECOUPE := 30.0    # m : en dessous de cette altitude, on découpe
 ## Atmosphère : l'air de la planète (scripts/physique/atmosphere.gd), ou null (pas d'air : espace, lune,
 ## autre système d'étoile, et la plupart des tests). L'air tourne avec la planète (omega_planete).
 const Aerodynamique = preload("res://scripts/physique/aerodynamique.gd")
+const VentPlanete = preload("res://scripts/physique/vent.gd")
 var atmosphere = null
 var aero = Aerodynamique.new()
 var densite_air := 0.0            # kg/m³ autour du vaisseau
@@ -1833,6 +1834,14 @@ func _forces_air(base: Basis, dt: float) -> Array:
 	temperature_air = et[1]
 	pression_air = et[2]
 	var v_rel := Vector3(vx, vy, vz) - vitesse_sol(px, py, pz)   # l'air tourne avec la planète
+	# le vent (07/12/2026) : l'air lui-même bouge par rapport au sol
+	var meteo = atmosphere.get("meteo") if "meteo" in atmosphere else null
+	if meteo != null and densite_air > 0.0:
+		_calculer_vent(meteo, z, dt, v_rel)
+		v_rel -= vent_ici + rafale_ici
+	else:
+		vent_ici = Vector3.ZERO
+		rafale_ici = Vector3.ZERO
 	vitesse_air = v_rel.length()
 	var res: Array = [Vector3.ZERO, Vector3.ZERO]
 	if densite_air > 0.0:
@@ -1842,6 +1851,72 @@ func _forces_air(base: Basis, dt: float) -> Array:
 	force_air = res[0]
 	_chauffer(dt, float(et[3]))
 	return res
+
+
+## LE VENT autour du vaisseau (07/12/2026, scripts/physique/vent.gd) : vent du climat + dépressions et
+## anticyclones + frein du sol, l'air qui monte contre une pente, et les rafales (Dryden) du vaisseau.
+## Repère de la physique, m/s par rapport au sol. Zéro sans vent (air calme : la plupart des tests).
+var vent_ici := Vector3.ZERO
+var rafale_ici := Vector3.ZERO
+var rafales = null
+var _meteo_systemes := []
+var _meteo_t := -1.0e30
+var _meteo_de = null
+const PENTE_MONTAGNE := 200.0   # m : on regarde le sol à cette distance dans le sens du vent
+
+
+func _calculer_vent(meteo, z: float, dt: float, v_rel: Vector3) -> void:
+	var t := temps_univers
+	# dépressions et anticyclones : recalculés toutes les 30 s (ils bougent de quelques centaines de mètres),
+	# à heure fixe (multiple de 30 s) : le même vol repris d'une sauvegarde a exactement le même vent
+	var t30 := floorf(t / 30.0) * 30.0
+	if t30 != _meteo_t or _meteo_de != meteo:
+		_meteo_systemes = meteo.systemes(t30)
+		_meteo_t = t30
+		_meteo_de = meteo
+	var d := _vers_planete(px, py, pz).normalized()
+	var h_sol := hauteur_sol(px, py, pz) if rayon_planete > 0.0 else 0.0
+	var mer := niveau_mer > -1.0e29 and niveau_mer > h_sol
+	var z_sol := z - (maxf(h_sol, niveau_mer) if mer else h_sol)
+	var w_p: Vector3 = meteo.vitesse(d, z, z_sol, t, mer, _meteo_systemes)
+	var haut := Vector3(px, py, pz).normalized()
+	var w := _depuis_planete(w_p)
+	# montagne : l'air qui arrive contre une pente monte avec elle (w = V · pente), puis l'effet s'efface
+	# en montant (~1,5 km). Derrière la crête, il redescend.
+	var vh := w.length()
+	if relief.is_valid() and not mer and z_sol < 6000.0 and vh > 0.5:
+		var dir := w / vh
+		var q := Vector3(px, py, pz) + dir * PENTE_MONTAGNE
+		var pente := clampf((hauteur_sol(q.x, q.y, q.z) - h_sol) / PENTE_MONTAGNE, -0.6, 0.6)
+		w += haut * (vh * pente * exp(-maxf(z_sol, 0.0) / 1500.0))
+	vent_ici = w
+	# rafales : le long du vent, de côté, vers le haut
+	if rafales == null:
+		rafales = VentPlanete.Rafales.new(int(hash(str(meteo.graine) + "rafales")))
+	var w6: float = meteo.vitesse(d, z - z_sol + 6.0, 6.0, t, mer, _meteo_systemes).length()
+	var g: Vector3 = rafales.pas(dt, (v_rel - w).length(), z_sol, w6, meteo.h_tropo)
+	var le_long := w - haut * w.dot(haut)
+	le_long = le_long.normalized() if le_long.length_squared() > 1e-6 else haut.cross(Vector3.RIGHT).normalized()
+	if le_long.length_squared() < 0.5:
+		le_long = haut.cross(Vector3.FORWARD).normalized()
+	rafale_ici = le_long * g.x + haut.cross(le_long) * g.y + haut * g.z
+
+
+## Vent ici, vu du sol : [vitesse (m/s, sans les rafales), d'où il vient (degrés : 0 = du nord, 90 = de l'est)].
+func vent_vu_du_sol() -> Array:
+	var haut := Vector3(px, py, pz).normalized()
+	var w := vent_ici - haut * vent_ici.dot(haut)
+	if w.length() < 0.05:
+		return [w.length(), 0.0]
+	var d := _vers_planete_dir(haut)
+	var est := Vector3.UP.cross(d)
+	if est.length_squared() < 1e-12:
+		return [w.length(), 0.0]
+	est = est.normalized()
+	var nord := d.cross(est)
+	var wp := _vers_planete_dir(w)
+	# il vient de l'opposé de là où il va
+	return [w.length(), fposmod(rad_to_deg(atan2(-wp.dot(est), -wp.dot(nord))), 360.0)]
 
 
 func _chauffer(dt: float, son: float) -> void:

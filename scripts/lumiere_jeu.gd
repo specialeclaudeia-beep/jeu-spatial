@@ -532,6 +532,10 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 	_g("affichage_loin", loin)
 	_g("planete_centre", rel)
 	planete.rotation_astre = rot_planete
+	# les nuages (07/12/2026) : du repère d'affichage vers celui de la planète (qui tourne avec elle)
+	_g("nuages_rot_x", rot_planete.x)
+	_g("nuages_rot_y", rot_planete.y)
+	_g("nuages_rot_z", rot_planete.z)
 	if lune:
 		var o := _dans_repere(rot_planete, pos_lune[0], pos_lune[1], pos_lune[2])
 		planete.occulteur = PackedFloat64Array([o[0], o[1], o[2], RAYON_LUNE])

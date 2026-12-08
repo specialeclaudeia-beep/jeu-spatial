@@ -72,6 +72,8 @@ static func etat(jeu) -> Dictionary:
 		"destination_galaxie": jeu.destination_galaxie,
 		"ecran_carte": bool(jeu.ecran_carte),   # l'écran du milieu du cockpit : radar ou carte du système (F11)
 		"stabilisateur_reste": [v._reste_rotation.x, v._reste_rotation.y, v._reste_rotation.z],
+		# le vent (07/12/2026) : les rafales du moment et leur tirage (le vol repris continue pareil)
+		"rafales": [v.rafales.u, v.rafales.v, v.rafales.w, str(v.rafales.rng.state)] if v.rafales != null else [],
 	}
 	# l'élan des moteurs et des propulseurs : ils mettent ~0,3 s à suivre la consigne (sinon, au retour, un
 	# moteur qui poussait à fond repartirait de zéro)
@@ -262,6 +264,13 @@ static func appliquer(jeu, d: Dictionary) -> String:
 	v.temperature_nez = float(d.get("temperature_nez", 290.0))
 	v.braquage = float(d.get("braquage", 0.0))
 	v.frein_parc = bool(d.get("frein_parc", false))
+	var raf: Array = d.get("rafales", [])
+	if raf.size() == 4:
+		v.rafales = preload("res://scripts/physique/vent.gd").Rafales.new()
+		v.rafales.u = float(raf[0])
+		v.rafales.v = float(raf[1])
+		v.rafales.w = float(raf[2])
+		v.rafales.rng.state = String(raf[3]).to_int()
 	v.au_sol = bool(d.get("au_sol", false))
 	v.placer_pieces_mobiles()
 	v._placer_propulseurs()
