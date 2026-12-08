@@ -3165,11 +3165,12 @@ func _tests_vent() -> void:
 	var o45: Vector2 = terre.vent_climat(deg_to_rad(45.0), 1000.0)
 	var jet: Vector2 = terre.vent_climat(deg_to_rad(30.0), 11000.0)
 	var p70: Vector2 = terre.vent_climat(deg_to_rad(75.0), 1000.0)
-	_resultat(a15n.x < -3.0 and a15n.y < 0.0 and a15s.x < -3.0 and a15s.y > 0.0 and o45.x > 3.0 and p70.x < 0.0
+	var espace: Vector2 = terre.vent_climat(deg_to_rad(15.0), 150000.0)
+	_resultat(espace.length() < 1e-3 and a15n.x < -3.0 and a15n.y < 0.0 and a15s.x < -3.0 and a15s.y > 0.0 and o45.x > 3.0 and p70.x < 0.0
 		and jet.x > 25.0 and jet.x < 60.0,
 		"Vent : alizés, vents d'ouest, vents polaires, courant-jet",
-		"15° N : %+.1f m/s vers l'est, %+.1f vers le nord (alizé du nord-est) ; 15° S : %+.1f, %+.1f (alizé du sud-est) ; 45° N : %+.1f (vent d'ouest) ; 75° N : %+.1f (vent polaire d'est) ; courant-jet 30° N à 11 km : %.0f m/s (sur Terre 30 à 60 en moyenne)." % [
-			a15n.x, a15n.y, a15s.x, a15s.y, o45.x, p70.x, jet.x])
+		"15° N : %+.1f m/s vers l'est, %+.1f vers le nord (alizé du nord-est) ; 15° S : %+.1f, %+.1f (alizé du sud-est) ; 45° N : %+.1f (vent d'ouest) ; 75° N : %+.1f (vent polaire d'est) ; courant-jet 30° N à 11 km : %.0f m/s (sur Terre 30 à 60 en moyenne) ; à 150 km : %.5f m/s (calme)." % [
+			a15n.x, a15n.y, a15s.x, a15s.y, o45.x, p70.x, jet.x, espace.length()])
 
 	# W3. Le sol freine l'air : nul au sol, ~moitié à 6 m sur la terre, plus fort sur la mer
 	var d45 := Vent.direction(deg_to_rad(45.0), 0.0)

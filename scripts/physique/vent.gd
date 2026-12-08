@@ -97,8 +97,10 @@ func vent_climat(phi: float, z: float) -> Vector2:
 	var x := absf(phi) / phi_cellule          # 0 à l'équateur, 1 au bord de la 1re cellule…
 	var s := sin(PI * x)
 	var haut := _profil_haut(z)
-	# surface : alizés (vers l'ouest) dans la 1re cellule, vents d'ouest dans la 2e, etc.
-	var u := -u_sol * s
+	# surface : alizés (vers l'ouest) dans la 1re cellule, vents d'ouest dans la 2e, etc. ; au-dessus de la
+	# troposphère, l'air retombe au calme
+	var calme := 1.0 if z <= h_tropo else haut
+	var u := -u_sol * s * calme
 	# en altitude : les jets d'ouest aux bords des cellules ; une seule cellule (rotation lente) : tout l'air
 	# tourne plus vite que la planète (« super-rotation », comme Vénus)
 	var jet := 0.0
@@ -112,7 +114,7 @@ func vent_climat(phi: float, z: float) -> Vector2:
 	u += jet * haut
 	# vers les pôles ou l'équateur : vers l'équateur au sol dans la 1re cellule, l'inverse en haut
 	var sens := clampf(1.0 - 2.0 * z / h_tropo, -1.0, 1.0) if z < h_tropo else -_profil_haut(z)
-	var v := -signf(phi) * v_sol * s * sens
+	var v := -signf(phi) * v_sol * s * sens * calme
 	return Vector2(u, v)
 
 
