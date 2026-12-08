@@ -33,6 +33,7 @@ render_mode cull_disabled, skip_vertex_transform, ambient_light_disabled, fog_di
 #include "res://scripts/lumiere/lampes.gdshaderinc"
 #include "res://scripts/lumiere/etoiles.gdshaderinc"
 #include "res://scripts/lumiere/atmosphere.gdshaderinc"
+#include "res://scripts/lumiere/nuages.gdshaderinc"
 
 uniform sampler2D coins : filter_nearest;      // RGBA 32 bits flottants, 90 × places
 uniform sampler2D rayons : filter_nearest;     // RGBA 8 bits, 225 × places (5 texels par coin)
@@ -189,6 +190,8 @@ void vertex() {
 	compagnon_lieu = vers_lieu(compagnon_direction, up, t1, t2);
 	// L'ombre d'une éclipse varie lentement à l'échelle d'un rayon : calculée aux coins.
 	soleil_visible = part_etoile(p, soleil_direction, soleil_rayon_angle) * atmo_transmission_soleil(p, soleil_direction);
+	// L'ombre des nuages (07/12/2026) : elle varie sur des centaines de mètres, calculée aux coins.
+	soleil_visible *= nuages_ombre(p, soleil_direction);
 	// L'ombre des anneaux : la lumière de l'étoile traverse le plan de l'anneau avant d'arriver ici.
 	if (anneau_bords.y > 0.0) {
 		vec3 qa = p - centre_planete;
@@ -337,6 +340,21 @@ void fragment() {
 	}
 	reste_v = reste * doppler_v * atmo_tr_v + atmo_ajout_v + voile_v;
 	soleil_direct_v = soleil_sol * doppler_v * atmo_tr_v;
+	// Les nuages entre l'œil et le sol (07/12/2026) : vus d'en haut, ou quand on vole dedans.
+	{
+		vec3 dv = pos_monde - CAMERA_POSITION_WORLD;
+		float dist = length(dv);
+		float t_nu;
+		float hasard = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		vec4 nu = nuages_chemin(CAMERA_POSITION_WORLD, dv / max(dist, 1e-3), dist, soleil_direction, hasard, t_nu);
+		if (nu.a < 0.999) {
+			vec3 tr_n;
+			vec3 aj_n = atmo_chemin(CAMERA_POSITION_WORLD, dv / max(dist, 1e-3), t_nu, soleil_direction, 4, tr_n)
+				* soleil_couleur * (soleil_eclairement * atmo_soleil_part);
+			reste_v = reste_v * nu.a + nu.rgb * tr_n + aj_n * (1.0 - nu.a);
+			soleil_direct_v *= nu.a;
+		}
+	}
 	// Godot multiplie la lumière par ALBEDO : on lui donne 1, la vraie couleur est dans notre calcul.
 	ALBEDO = vec3(1.0);
 	ROUGHNESS = 1.0;

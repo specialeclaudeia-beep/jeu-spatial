@@ -1272,7 +1272,7 @@ func entrer_planete(v, k: int) -> void:
 	v.sol_solide = bool(p["sol"])
 	# étape 4 : la mer liquide (son niveau est calculé quand la planète est dessinée : lumiere_jeu.visiter)
 	v.niveau_mer = float(p["niveau_mer"]) if bool(p.get("mer_liquide", false)) else -1.0e30
-	v.atmosphere = AirPlanete.depuis_planete(p, r, om) if float(p.get("pression", 0.0)) != 0.0 else null
+	v.atmosphere = AirPlanete.depuis_planete(p, r, om).activer_vent(Planetes.graine_relief(p)) if float(p.get("pression", 0.0)) != 0.0 else null
 	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
 	# les étoiles et les lunes, vues de la planète (elles bougent)
 	var autres := []

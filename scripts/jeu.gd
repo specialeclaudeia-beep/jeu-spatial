@@ -158,6 +158,7 @@ var _oeil_plan := OEIL_PILOTE_DEFAUT  # l'œil du pilote dans le repère du plan
 var corps_vaisseau: Node3D           # le dessin du vaisseau, décalé pour que son centre de gravité soit à l'origine
 # système de lumière (étape 8)
 var lumiere = null                   # scripts/lumiere_jeu.gd (null : ancien affichage)
+var nuages = preload("res://scripts/nuages.gd").new()   # les nuages (07/12/2026)
 var avec_lumiere := false
 var tete_g := true                   # la tête bouge avec les G (touche I)
 var tete_g_pos := Vector3.ZERO       # m, repère du vaisseau
@@ -356,7 +357,7 @@ func _ready() -> void:
 	vaisseau.gm = GM_PLANETE
 	vaisseau.rayon_planete = RAYON_PLANETE
 	vaisseau.omega_planete = TAU / DUREE_JOUR
-	vaisseau.atmosphere = Atmosphere.new(RAYON_PLANETE, vaisseau.omega_planete)
+	vaisseau.atmosphere = Atmosphere.new(RAYON_PLANETE, vaisseau.omega_planete).activer_vent(1)   # le vent (07/12/2026)
 	vaisseau.placer_en_orbite(ALTITUDE_DEPART)
 	_creer_pilote_et_cockpit()
 	_brancher_lumiere()
@@ -482,6 +483,8 @@ func _brancher_lumiere() -> void:
 	lumiere.name = "Lumiere"
 	add_child(lumiere)
 	avec_lumiere = lumiere.preparer(camera, RAYON_PLANETE, vaisseau.gm)
+	if avec_lumiere:
+		nuages.preparer()   # les nuages (07/12/2026)
 	if not avec_lumiere:
 		lumiere.queue_free()
 		lumiere = null
@@ -1687,7 +1690,22 @@ func _ligne_air() -> String:
 		_pression_txt(p), v.temperature_air - 273.15, a.mach, _pression_txt(a.pression_dyn)]
 	txt += "\n              portance %s   traînée %s   incidence %+.1f°   chaleur reçue %s/m²      %s" % [_force_txt(a.portance),
 		_force_txt(a.trainee), rad_to_deg(a.incidence), _puissance_txt(v.flux_nez), t_nez]
+	# le vent (07/12/2026) : vu du sol, d'où il vient, et les rafales du moment
+	var vv: Array = v.vent_vu_du_sol()
+	if float(vv[0]) >= 0.5 or v.rafale_ici.length() >= 0.5:
+		txt += "\nVENT          %s km/h, venant %s (%03.0f°)   rafales %+.0f km/h   air qui monte %+.1f m/s" % [
+			_nombre(float(vv[0]) * 3.6, 0), _cap_txt(float(vv[1])), float(vv[1]),
+			v.rafale_ici.length() * 3.6 * signf(v.rafale_ici.dot(v.vent_ici) if v.vent_ici.length() > 0.1 else 1.0),
+			(v.vent_ici + v.rafale_ici).dot(Vector3(v.px, v.py, v.pz).normalized())]
+	else:
+		txt += "\nVENT          calme"
 	return txt
+
+
+## Nom de la direction d'où vient le vent (0° = du nord).
+static func _cap_txt(deg: float) -> String:
+	const NOMS := ["du nord", "du nord-est", "de l'est", "du sud-est", "du sud", "du sud-ouest", "de l'ouest", "du nord-ouest"]
+	return NOMS[int(round(fposmod(deg, 360.0) / 45.0)) % 8]
 
 
 static func _pression_txt(p: float) -> String:
@@ -1858,9 +1876,10 @@ func _placer_lumiere(delta: float) -> void:
 	lumiere.temps_astres = ev[0]
 	lumiere.mettre_a_jour(delta, oeil_dessin if sur_monde else oeil64, Vector3(vm[0], vm[1], vm[2]), pilote.basis,
 		oeil_local, gaz_moteurs)
+	nuages.mettre_a_jour(vaisseau)
 	# Atmosphère : la coque chauffée par l'air brille (le côté qui fait face à l'air)
 	if vaisseau.atmosphere != null and vaisseau.vitesse_air > 1.0:
-		_vent_chaleur = Vector3(vaisseau.vx, vaisseau.vy, vaisseau.vz) - vaisseau.vitesse_sol(vaisseau.px, vaisseau.py, vaisseau.pz)
+		_vent_chaleur = Vector3(vaisseau.vx, vaisseau.vy, vaisseau.vz) - vaisseau.vitesse_sol(vaisseau.px, vaisseau.py, vaisseau.pz) - vaisseau.vent_ici
 	lumiere.regler_chaleur(vaisseau.temperature_nez, _vent_chaleur)
 	# Einstein B : lumière courbée près d'un trou noir, et la toile de l'espace
 	reperes.regler_lentille(lumiere, oeil_sys)

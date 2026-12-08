@@ -48,6 +48,7 @@ const G0 := 9.80665
 
 var rayon := 600000.0           # m, rayon de la planète (niveau de la mer)
 var omega := 0.0                # rad/s : rotation de la planète autour de Y (l'air tourne avec elle)
+var type_planete := "mers et continents"   # ses nuages (scripts/nuages.gd)
 
 
 func _init(p_rayon := 600000.0, p_omega := 0.0) -> void:
@@ -107,6 +108,16 @@ func densite(z: float) -> float:
 ## Vitesse de l'air au point (x, y, z) du repère de la physique (m/s) : il tourne avec la planète.
 func vent(x: float, _y: float, z: float) -> Vector3:
 	return Vector3(omega * z, 0.0, -omega * x)
+
+
+## LE VENT (07/12/2026, scripts/physique/vent.gd) : null = air calme (tests). Le jeu l'allume.
+var meteo = null
+
+
+func activer_vent(graine := 1):
+	meteo = load("res://scripts/physique/vent.gd").new().regler(rayon, omega, G0, 11000.0, 101325.0,
+		sqrt(GAMMA_AIR * R_AIR * 288.15), graine)
+	return self
 
 
 ## Libre parcours moyen des molécules (m) : au-dessus de ~100 km, il dépasse la taille du vaisseau, et

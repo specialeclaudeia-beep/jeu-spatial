@@ -34,6 +34,7 @@ var r_gaz := 287.0              # J/(kg·K) pour CET air
 var h_tropo := 0.0              # m (géopotentielle), haut de la troposphère
 var p_tropo := 0.0              # Pa au haut de la troposphère
 var HAUT := 600000.0            # m (géométrique) : au-dessus, vide
+var type_planete := ""          # genre de planète (planetes.gd) : choisit ses nuages (scripts/nuages.gd)
 
 
 ## p = dictionnaire d'une planète de planetes.gd (pression en bar, température en K, masse_molaire en g/mol,
@@ -44,6 +45,7 @@ static func depuis_planete(p: Dictionary, rayon_m: float, p_omega := 0.0):
 	var geante := bar < 0.0
 	a.regler(rayon_m, p_omega, 1.0e5 if geante else bar * 1.0e5, float(p["temperature"]),
 		float(p.get("masse_molaire", 2.3)) * 1.0e-3, float(p["gravite"]), float(p["temperature_equilibre"]))
+	a.type_planete = String(p.get("type", ""))
 	return a
 
 
@@ -97,6 +99,16 @@ func densite(z: float) -> float:
 
 func vent(x: float, _y: float, z: float) -> Vector3:
 	return Vector3(omega * z, 0.0, -omega * x)
+
+
+## LE VENT (07/12/2026, scripts/physique/vent.gd) : null = air calme. Le jeu l'allume.
+var meteo = null
+
+
+func activer_vent(graine := 1):
+	meteo = load("res://scripts/physique/vent.gd").new().regler(rayon, omega, g0, maxf(h_tropo, 2000.0), p0,
+		sqrt(gamma * r_gaz * t0), graine)
+	return self
 
 
 static func libre_parcours(rho: float) -> float:

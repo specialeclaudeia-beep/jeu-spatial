@@ -217,7 +217,7 @@ func mesurer(modele: String, v, r: Vector3, base: Basis, r_monde: Basis, haut: V
 			return [_air(v)[2] / 1000.0]
 		"pitot":
 			var air := _air(v)
-			var v_rel: Vector3 = r_monde.inverse() * ((Vector3(v.vx, v.vy, v.vz) - v.vitesse_sol(v.px, v.py, v.pz)) as Vector3)
+			var v_rel: Vector3 = r_monde.inverse() * ((Vector3(v.vx, v.vy, v.vz) - v.vitesse_sol(v.px, v.py, v.pz) - v.vent_ici - v.rafale_ici) as Vector3)
 			v_rel += (v.omega as Vector3).cross(r)
 			var u := maxf(0.0, v_rel.dot(base * Vector3.FORWARD))
 			var q := 0.5 * float(air[0]) * u * u
