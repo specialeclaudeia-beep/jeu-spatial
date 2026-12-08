@@ -20,6 +20,12 @@ const CoteSon = preload("res://scripts/son/cote_son.gd")
 const TensionSon = preload("res://scripts/son/tension_son.gd")
 const AirSon = preload("res://scripts/son/air_son.gd")
 const IoniqueSon = preload("res://scripts/son/ionique_son.gd")
+const AirPlanete = preload("res://scripts/physique/air_planete.gd")
+const Plan = preload("res://scripts/atelier/plan.gd")
+const Edition = preload("res://scripts/atelier/edition.gd")
+const AtelierScript = preload("res://scripts/atelier/atelier.gd")
+const PiecesSonores = preload("res://scripts/son/pieces_sonores.gd")
+const DOSSIER_ESSAI := "user://essais_son_atelier/"
 const C_LUMIERE := 299792458.0
 const UA := 1.495978707e11
 const TAUX := 48000   # rendu hors ligne de la partie C++ (échantillons par seconde)
@@ -87,7 +93,11 @@ func _ready() -> void:
 			"_test_reacteur",
 			"_test_plasma",
 			"_test_allumage_sequence",
-			"_test_phase6_en_jeu"]:
+			"_test_phase6_en_jeu",
+			"_test_vent_rafales",
+			"_test_air_des_planetes",
+			"_test_eau",
+			"_test_vaisseau_atelier"]:
 		if seul == "" or seul in nom:
 			call(nom)
 	for nom in ["_test_cpp_en_direct", "_test_calibration"]:
@@ -1679,7 +1689,7 @@ func _test_trappes_rossiter() -> void:
 	var s = _air(v)
 	var lvl: float = s.air.niveaux["cavites"]
 	var fr: PackedFloat64Array = s.air.f_rossiter.duplicate()
-	var m_jeu: float = s.capteurs.vitesse_air / Fluides.vitesse_son(s.capteurs.temperature)
+	var m_jeu: float = s.capteurs.vitesse_air / s.capteurs.son()   # vitesse du son de l'air de la physique
 	var attendu := AirSon.rossiter(1, s.capteurs.vitesse_air, 1.39, m_jeu)
 	var siffle: float = s.air.niveaux["sifflement"]
 	var nr: int = s.air.raies["cavites"].size()
@@ -2341,4 +2351,162 @@ func _test_phase6_en_jeu() -> void:
 			niveaux["bobines"], niveaux["plasma"], niveaux["reacteur"], _oui(audibles), "joué" if reacteur_joue else "caché par la chambre",
 			_oui(raies_ok), ecart, f_s,
 			sp[j_s] / maxf(voisins, 1e-30), r["craquements"], r["non_finis"], champ_avant, champ_pause, champ_x10])
+	_liberer(s)
+
+
+# =====================================================================
+# 7. MISE À JOUR DU 08/12/2026 : le son suit les nouveautés (vent, air des planètes, mers, vaisseaux de l'atelier)
+# =====================================================================
+func _test_vent_rafales() -> void:
+	# 120 m/s vers −z, vent arrière de 30 m/s (vent imposé) : l'air vu du vaisseau ne fait plus que ~90 m/s, rafales comprises
+	var v = _vaisseau_air(1500.0, 120.0)
+	v.atmosphere.activer_vent(3)
+	v.atmosphere.meteo.vent_impose = Vector3(0.0, 0.0, -30.0)
+	var s = _son(v)
+	var ecart := 0.0
+	var vmin := INF
+	var vmax := 0.0
+	for i in 240:
+		v.pas(PAS)
+		s._physics_process(PAS)
+		ecart = maxf(ecart, absf(s.capteurs.vent.length() - v.vitesse_air))
+		vmin = minf(vmin, v.vitesse_air)
+		vmax = maxf(vmax, v.vitesse_air)
+	var rafale: float = v.rafale_ici.length()
+	var ok: bool = ecart < 0.05 and vmax < 100.0 and vmin > 80.0 and v.vent_ici.length() > 25.0
+	_resultat(ok, "Vent et rafales : le son entend le même air que la physique",
+		"Vol à 120 m/s, vent arrière de %.1f m/s : air vu par la physique de %.1f à %.1f m/s (rafales jusqu'à %.1f m/s) ; " % [
+			v.vent_ici.length(), vmin, vmax, rafale] + "écart avec ce que lit le son : %.3f m/s (avant : le son ignorait le vent, 30 m/s d'écart)." % ecart)
+	_liberer(s)
+
+
+func _air_planete(mu_g: float, z: float, u: float):
+	var v = _vaisseau_air(z, u)
+	var a = AirPlanete.new()
+	a.regler(R, 0.0, 101325.0, 288.0, mu_g * 1.0e-3, 9.81, 288.0)
+	v.atmosphere = a
+	v.pas(1.0 / 240.0)
+	return v
+
+
+func _test_air_des_planetes() -> void:
+	var lignes := PackedStringArray()
+	var ok := true
+	var chocs := {}
+	for e in [["air de la Terre", 28.96], ["gaz carbonique", 44.0], ["hydrogène et hélium", 2.3]]:
+		var v = _air_planete(float(e[1]), 500.0, 700.0)
+		var s = _son(v)
+		_images(s, 4)
+		var c = s.capteurs
+		var son_air: float = float(v.atmosphere.etat(500.0)[3])
+		var son_terre: float = Fluides.vitesse_son(c.temperature)
+		var p_ok: bool = absf(c.pression_dehors - v.pression_air) < 1e-6 * v.pression_air
+		var s_ok: bool = absf(c.son() - son_air) < 1e-6 * son_air
+		ok = ok and p_ok and s_ok
+		chocs[e[0]] = float(s.air.niveaux["choc_verriere"])
+		lignes.append("%s : son à %.0f m/s (l'air de la Terre à cette température : %.0f), Mach %.2f, pression %.0f hPa lue : %s, onde de choc devant la verrière : %s" % [
+			e[0], c.son(), son_terre, c.vitesse_air / c.son(), c.pression_dehors / 100.0, _oui(p_ok and s_ok),
+			"%.0f dB" % chocs[e[0]] if chocs[e[0]] > -INF else "aucune"])
+		_liberer(s)
+	# à 700 m/s : Mach 2 dans l'air de la Terre et dans le gaz carbonique, mais subsonique dans l'hydrogène (le son y va 3,5 fois plus vite)
+	ok = ok and chocs["air de la Terre"] > -INF and chocs["gaz carbonique"] > -INF and chocs["hydrogène et hélium"] == -INF
+	_resultat(ok, "Air de chaque planète : vitesse du son et pression de SON gaz", " ; ".join(lignes) + ".")
+
+
+func _vaisseau_mer(hauteur: float, descente: float):
+	var v = _vaisseau_sol(0.0, 0.0, 0.0, false)
+	v.niveau_mer = 40.0   # 40 m d'eau au-dessus du fond
+	var bas := 0.0
+	for p in v.coque_points + v.roues:
+		bas = maxf(bas, -((p as Vector3) - v.centre_gravite).y)
+	v.px = R + 40.0 + bas + 0.5 + hauteur   # le point le plus bas à « hauteur » m du début de l'eau (0,5 m au-dessus d'elle)
+	v.vx = -descente
+	return v
+
+
+func _test_eau() -> void:
+	var niveaux := []
+	var vitesses := []
+	var lignes := PackedStringArray()
+	var ok := true
+	for w in [3.0, 6.0]:
+		var v = _vaisseau_mer(0.02, w)
+		var s = _son(v)
+		var ev := _rouler(v, s, 60)
+		var n := _compter(ev, "eau_plongeon")
+		var premier: Array = ev.filter(func(e): return e[0] == "eau_plongeon")[0] if n > 0 else ["", -INF, Vector3.ZERO, 0, 0.0, 0.0]
+		niveaux.append(float(premier[1]))
+		vitesses.append(10.0 * float(premier[5]))
+		ok = ok and n >= 1 and n <= 3 and not v.ecrase and s.capteurs.dans_eau > 0.0
+		lignes.append("%.0f m/s : %d plongeon(s), le premier à %.2f m/s, %.1f dB, coque mouillée à %.0f %%" % [w, n, vitesses[-1], niveaux[-1], 100.0 * s.capteurs.dans_eau])
+		_liberer(s)
+	var ecart: float = niveaux[1] - niveaux[0]
+	var attendu := 20.0 * log(float(vitesses[1]) / maxf(float(vitesses[0]), 1e-6)) / log(10.0)
+	ok = ok and absf(ecart - attendu) < 0.1
+	# posé sur l'eau : le clapotis ; puis on avance à 5 m/s : l'eau qui coule le long de la coque
+	var v2 = _vaisseau_mer(0.0, 0.5)
+	var s2 = _son(v2)
+	_rouler(v2, s2, 600)
+	var repos := _niveau(s2, "eau")
+	var mouille: float = s2.capteurs.dans_eau
+	v2.vz = -5.0
+	_rouler(v2, s2, 6)
+	var avance := float(s2.sol.niveaux["eau"])
+	var joue: bool = s2.couches.has("eau") and (s2.couches["eau"]["voix"] == "structure")
+	ok = ok and repos > 20.0 and repos < 60.0 and avance > repos + 10.0 and joue
+	_resultat(ok, "L'eau des mers : plongeon, clapotis, eau qui coule",
+		"Entrée dans l'eau à %s ; énergie ½ m v² : %+.2f dB (attendu %+.2f). Posé sur l'eau (coque mouillée à %.0f %%) : clapotis %.0f dB ; à 5 m/s : %.0f dB (l'eau coule le long de la coque) ; joué par la voix de la structure : %s." % [
+			" ; ".join(lignes), ecart, attendu, 100.0 * mouille, repos, avance, _oui(joue)])
+	_liberer(s2)
+
+
+func _test_vaisseau_atelier() -> void:
+	# le chasseur garde exactement ses 16 pièces sonores
+	var chasseur = PiecesSonores.new(Plan.par_defaut())
+	var ok_chasseur: bool = not chasseur.generique and chasseur.pieces.size() == 16
+	# un vaisseau neuf : le cockpit, un moteur à l'arrière sur une poutre, 3 jambes de train
+	DirAccess.make_dir_recursive_absolute(DOSSIER_ESSAI)
+	var cr: Dictionary = Edition.creer_nouveau("Essai son", "", DOSSIER_ESSAI)
+	var ed = Edition.new(JSON.parse_string(FileAccess.get_file_as_string(String(cr["chemin"]))), String(cr["chemin"]))
+	ed.ajouter("moteur_ionique", {"poussee_kn": 50.0}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 3.0)), "")
+	var bj := AtelierScript.orientation_pose("jambe_train", Vector3.DOWN, Vector3i.ZERO)
+	ed.ajouter("jambe_train", {}, Transform3D(bj, Vector3(0.0, -0.5, -1.0)), "")
+	ed.ajouter("jambe_train", {}, Transform3D(bj, Vector3(-0.6, -0.55, 2.5)), "")
+	ed.ajouter("jambe_train", {}, Transform3D(bj, Vector3(0.6, -0.55, 2.5)), "")
+	var plan = ed.plan()
+	var v = VaisseauPhysique.new(plan)
+	v.reactivite_moteurs = 1e-6
+	var s = _son(v)
+	var ch = s.tension.charges
+	var noms := Array(ch.noms)
+	var ok_noms: bool = ch.modele.generique and not noms.has("aile haut gauche") and noms.has("verrière") and ch.n >= 2
+	# masse comptée = masse du plan (rien d'oublié, rien en double)
+	var m_plan: float = plan.proprietes_masse()["masse"]
+	var ok_masse: bool = absf(ch.modele.masse_totale - m_plan) < 1e-3 * m_plan
+	# le moteur pousse sur la pièce de son morceau ; les roues chargent des pièces
+	var moteur := -1
+	for i in ch.n:
+		if not (ch.modele.pieces[i]["propulseurs"] as PackedStringArray).is_empty():
+			moteur = i
+	var roues := 0
+	for p in ch.modele.pieces:
+		roues += (p.get("roues", PackedInt32Array()) as PackedInt32Array).size()
+	# dans l'espace, moteur à fond : la pièce du moteur se charge, rien d'invalide
+	for m in v.moteurs:
+		m["consigne"] = 1.0
+		m["actuel"] = 1.0
+	var fini := true
+	for i in 60:
+		v.pas(PAS)
+		s._physics_process(PAS)
+		if i % 2 == 0:
+			s.mettre_a_jour(1.0 / 60.0)
+		for k in ch.n:
+			fini = fini and is_finite(ch.taux[k])
+	var taux_moteur: float = ch.taux[moteur] if moteur >= 0 else 0.0
+	var ok: bool = ok_chasseur and ok_noms and ok_masse and moteur >= 0 and roues == 3 and fini and taux_moteur > 0.01 and taux_moteur < 0.7
+	_resultat(ok, "Vaisseau de l'atelier : ses pièces sonores viennent de son plan",
+		"Chasseur : 16 pièces, modèle exact (%s). Vaisseau neuf (cockpit + moteur + 3 jambes) : %d pièces sonores (%s) : %s ; masse comptée %.0f kg / plan %.0f kg : %s ; moteur sur « %s », 3 roues sur leurs jambes : %s ; moteur à fond dans l'espace : sa pièce chargée à %.0f %% de la rupture, %s." % [
+			_oui(ok_chasseur), ch.n, ", ".join(noms), _oui(ok_noms), ch.modele.masse_totale, m_plan, _oui(ok_masse),
+			noms[moteur] if moteur >= 0 else "?", _oui(roues == 3), 100.0 * taux_moteur, "valeurs finies" if fini else "VALEURS INVALIDES"])
 	_liberer(s)

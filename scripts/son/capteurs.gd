@@ -12,6 +12,7 @@ const TYPE_RCS := 2        # petits propulseurs d'orientation et buses de la coq
 # --- propulseurs (moteurs, puis petits propulseurs), repère du modèle (comme la physique) ---
 var nombre := 0
 var types := PackedInt32Array()
+var ids := PackedStringArray()            # id de chaque propulseur dans le plan
 var forces := PackedFloat64Array()        # N : poussée réelle (réglage de puissance compris)
 var niveaux := PackedFloat64Array()       # 0..1 : niveau réel
 var consignes := PackedFloat64Array()     # 0..1 : niveau demandé (les moteurs le suivent en 0,3 s)
@@ -27,8 +28,17 @@ var poussee_reference := 0.0              # N : un moteur arrière à pleine pui
 var densite := 0.0          # kg/m³ (0 dans le vide)
 var temperature := 0.0      # K
 var vitesse_air := 0.0      # m/s par rapport à l'air
-var vent := Vector3.ZERO    # m/s : vitesse de l'air par rapport au vaisseau, repère du vaisseau
+var vent := Vector3.ZERO    # m/s : vitesse de l'air par rapport au vaisseau, repère du vaisseau (vent et rafales compris)
+## Vitesse du son de l'air d'ici (m/s), donnée par l'air de la planète (gaz carbonique, hydrogène… : 08/12/2026).
+## −1 = inconnue : on prend celle de l'air de la Terre à cette température (tests qui écrivent la photo à la main).
+var vitesse_son := -1.0
 var temperature_coque := -1.0   # K (nez)
+
+# --- l'eau des mers (08/12/2026) ---
+var dans_eau := 0.0         # part de la coque dans l'eau (0 à 1)
+var eau_choc := 0.0         # m/s : plus forte vitesse d'entrée dans l'eau d'un point de la coque depuis la photo précédente
+var eau_point := Vector3.ZERO   # ce point (repère du modèle)
+var vitesse_sol := 0.0      # m/s : vitesse par rapport au sol (et à l'eau, qui tourne avec la planète)
 
 # --- état ---
 var au_sol := false
@@ -114,6 +124,11 @@ var _base_avant := Basis.IDENTITY
 var _base_lue := false
 
 
+## Vitesse du son dehors (m/s) : celle de l'air de la planète, sinon celle de l'air de la Terre à cette température.
+func son() -> float:
+	return vitesse_son if vitesse_son > 0.0 else sqrt(1.4 * R_AIR * maxf(temperature, 1.0))
+
+
 func lire(v, dt: float) -> void:
 	temps += dt
 	var n_m: int = v.moteurs.size()
@@ -124,6 +139,7 @@ func lire(v, dt: float) -> void:
 			a.resize(n)
 		positions.resize(n)
 		directions.resize(n)
+		ids.resize(n)
 		sur_aile.resize(n)
 		aile_de.resize(n)
 		centre_gravite = v.centre_gravite
@@ -163,6 +179,7 @@ func lire(v, dt: float) -> void:
 		forces[i] = maxf(niveau, 0.0) * pmax
 		if bouge:
 			var nom: String = t["nom"]
+			ids[i] = String(t.get("id", nom))
 			types[i] = TYPE_RCS if i >= n_m else (TYPE_LEVAGE if nom.begins_with("levage") else TYPE_MOTEUR)
 			positions[i] = t["position"]
 			directions[i] = t["direction"]
@@ -172,13 +189,19 @@ func lire(v, dt: float) -> void:
 	temperature = v.temperature_air
 	vitesse_air = v.vitesse_air
 	temperature_coque = v.temperature_nez
+	vitesse_son = float(v.vitesse_son_air) if densite > 0.0 and v.vitesse_son_air > 0.0 else -1.0
 	if densite > 0.0:
-		var v_rel: Vector3 = Vector3(v.vx, v.vy, v.vz) - v.vitesse_sol(v.px, v.py, v.pz)
+		# l'air tourne avec la planète, et il bouge lui-même : le vent et ses rafales (07/12/2026, comme la physique)
+		var v_rel: Vector3 = Vector3(v.vx, v.vy, v.vz) - v.vitesse_sol(v.px, v.py, v.pz) - v.vent_ici - v.rafale_ici
 		vent = Basis(v.orientation).inverse() * (-v_rel)
 	else:
 		vent = Vector3.ZERO
 	au_sol = v.au_sol
 	ecrase = v.ecrase
+	dans_eau = float(v.dans_eau)
+	eau_choc = float(v.prise_eau_choc)   # remise à zéro avec la prise du sol (_lire_sol)
+	eau_point = v.prise_eau_point
+	vitesse_sol = (Vector3(v.vx, v.vy, v.vz) - v.vitesse_sol(v.px, v.py, v.pz)).length() if dans_eau > 0.0 else 0.0
 	_lire_mouvement(v, dt)
 	_lire_lieu(v)
 	_lire_sol(v)
@@ -204,7 +227,8 @@ func _lire_mouvement(v, dt: float) -> void:
 	acceleration = (_base_avant if _base_lue else base).inverse() * v.acceleration_ressentie
 	_base_avant = base
 	_base_lue = true
-	pression_dehors = densite * R_AIR * temperature if densite > 0.0 else 0.0
+	# pression de l'air d'ici, donnée par la physique (le gaz de chaque planète a la sienne : 08/12/2026)
+	pression_dehors = float(v.pression_air) if densite > 0.0 else 0.0
 	var vie = v.get("vie")
 	pression_cabine = float(vie.pression_cabine()) if vie != null else 101325.0
 	air_f = v.aero.prise_f.duplicate()

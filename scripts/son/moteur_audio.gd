@@ -100,13 +100,14 @@ const RELACHE_COUCHE := 0.06     # s : une couche qui baisse (jet de gaz coupé)
 ## Phase 2 : les voix fabriquées en direct, et les couches qu'elles regroupent (bus, graine du hasard).
 const VOIX_DIRECTES := {
 	"structure": {"bus": "Structure", "couches": ["structure", "rcs", "roulage", "verins", "tension", "tremblement",
-		"plasma", "bobines", "reacteur"], "graine": 21},
+		"plasma", "bobines", "reacteur", "eau"], "graine": 21},
 	"air": {"bus": "Exterieur", "couches": ["souffle", "jet", "jet_rcs", "poussiere", "sifflement", "cavites", "choc_verriere"],
 		"graine": 22, "instabilite": 0.012, "instabilite_temps": 0.15},
 	"sol": {"bus": "Structure", "couches": ["derapage", "frein", "raclage"], "graine": 23, "instabilite": 0.03, "instabilite_temps": 0.02},
 }
 ## Couches de la phase 3 (sol et vérins) : elles n'ont pas de boucle de la phase 1.
-const COUCHES_SOL := ["roulage", "verins", "derapage", "frein", "raclage"]
+## L'eau des mers (08/12/2026) passe aussi par sol_son.gd (plongeon, eau qui coule, clapotis).
+const COUCHES_SOL := ["roulage", "verins", "derapage", "frein", "raclage", "eau"]
 ## Couches de la phase 4 (tension des pièces, poussière de l'espace).
 const COUCHES_PHASE4 := ["tension", "poussiere"]
 ## Couches de la phase 5 (l'air en détail).
@@ -115,7 +116,7 @@ const COUCHES_PHASE5 := ["sifflement", "cavites", "tremblement", "choc_verriere"
 const COUCHES_PHASE6 := ["plasma", "bobines", "reacteur"]
 const RAIES_VOIX := 24           # sons purs de chaque voix C++ (SyntheSon.RAIES)
 ## Priorité de chaque famille de sons brefs.
-const PRIORITE_CHOC := {"pneu_toucher": 4, "coque_choc": 4, "train_butee": 4, "amortisseur_detente": 4, "pneu_crissement": 4,
+const PRIORITE_CHOC := {"pneu_toucher": 4, "coque_choc": 4, "eau_plongeon": 4, "train_butee": 4, "amortisseur_detente": 4, "pneu_crissement": 4,
 	"gravier": 1, "frein_serrage": 3, "verin_depart": 3, "verin_arret": 3, "verrouillage": 3,
 	"craquement_composite": 1, "craquement_metal": 1, "craquement_verre": 1, "tic_thermique": 1,
 	"relachement_composite": 2, "relachement_metal": 2, "relachement_verre": 2, "poussiere_verre": 2, "poussiere_coque": 1,
@@ -187,6 +188,10 @@ var oublies := 0            # sons brefs écartés (trop faibles, cachés, pas d
 ## oeil : position de la tête du pilote dans le nœud « pilote » (comme la caméra du cockpit).
 func installer(v, noeud_pilote: Node3D, cam: Camera3D, oeil: Vector3) -> void:
 	vaisseau = v
+	# un vaisseau construit dans l'atelier : ses pièces sonores viennent de SON plan (08/12/2026)
+	var plan = v.get("plan")
+	if plan != null and not TensionSon.Pieces.est_chasseur(plan):
+		tension = TensionSon.new(plan)
 	pilote = noeud_pilote
 	camera = cam
 	oreille_scene = oeil
@@ -714,7 +719,7 @@ func mettre_a_jour(delta: float) -> void:
 	_air_cabine()
 	# 2. ce que le pilote entend, en dB dans le cockpit
 	var c := capteurs
-	var z_ext := c.densite * Fluides.vitesse_son(c.temperature) if c.densite > 0.0 else 0.0
+	var z_ext := c.densite * c.son() if c.densite > 0.0 else 0.0
 	if c.densite <= 0.0:
 		_transm = PackedFloat64Array()
 		_z_ext = -1.0
@@ -728,7 +733,7 @@ func mettre_a_jour(delta: float) -> void:
 	moteurs.tete = tete
 	tension.tete = tete
 	moteurs.calculer(c, oreille, _transm)
-	var mach := c.vitesse_air / Fluides.vitesse_son(c.temperature) if c.densite > 0.0 else 0.0
+	var mach := c.vitesse_air / c.son() if c.densite > 0.0 else 0.0
 	souffle = Fluides.souffle(c.densite, c.temperature, c.vitesse_air, mach, c.temperature_coque, _transm) if c.densite > 0.0 \
 		else {"niveau": -INF, "bandes": PackedFloat64Array(), "q": 0.0, "p_paroi": 0.0, "turbulent": 0.0, "fluide": 0.0}
 	_poser("structure", moteurs.niveau_structure, delta)

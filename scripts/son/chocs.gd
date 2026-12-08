@@ -106,6 +106,11 @@ const FAMILLES := {
 		"f_min": 2000.0, "f_max": 14000.0, "modes": 8, "perte": 0.004, "contact": 0.00001},
 	"poussiere_coque": {"matiere": "aluminium", "duree": 0.1,
 		"f_min": 900.0, "f_max": 10000.0, "modes": 8, "perte": 0.01, "contact": 0.00002},
+	# la coque qui entre dans l'eau (08/12/2026) : l'eau cède (contact long : sourd), la coque sonne en grave, des gouttes
+	# retombent et les bulles éclatent (bouffée de bruit)
+	"eau_plongeon": {"matiere": "aluminium", "duree": 1.2,
+		"f_min": 30.0, "f_max": 900.0, "modes": 16, "perte": 0.03, "contact": 0.008, "attaque": 0.004,
+		"ticks": 18, "souffle": 0.7, "souffle_f": 1200.0},
 }
 ## Phase 4 : un son qui traverse la structure perd ses aigus (les vibrations rapides s'amortissent plus vite) :
 ## 0,3 dB par mètre et par kHz, en plus du 1 dB par mètre déjà compté dans son niveau.

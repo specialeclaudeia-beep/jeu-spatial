@@ -192,7 +192,7 @@ func calculer(c: Capteurs, oreille: Vector3, transm: PackedFloat64Array, dt: flo
 		return
 	_transm = transm
 	var rho := c.densite
-	var son := Fluides.vitesse_son(c.temperature)
+	var son := c.son()
 	var u := c.vitesse_air
 	var m := u / son
 	var q := 0.5 * rho * u * u

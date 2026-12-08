@@ -1121,6 +1121,7 @@ var aero = Aerodynamique.new()
 var densite_air := 0.0            # kg/m³ autour du vaisseau
 var temperature_air := 0.0        # K
 var pression_air := 0.0           # Pa autour du vaisseau (0 dans le vide)
+var vitesse_son_air := 340.3      # m/s : vitesse du son de l'air d'ici (lecture : le son)
 ## HELIOS-9 (étape E, 29/11/2026) : les ordinateurs du vaisseau (scripts/helios9/ordinateurs_bord.gd) peuvent
 ## commander des propulseurs par leur nom. Un propulseur commandé par un programme SORT du calcul automatique des
 ## poussées (règle de Gwenaël : aucune compensation automatique) : il pousse seulement ce que son programme lui
@@ -1499,6 +1500,11 @@ func vider_prise_sol() -> void:
 	for a in [prise_butee, prise_roule, prise_frein]:
 		a.fill(0.0)
 	prise_f_sol.fill(Vector3.ZERO)
+	prise_eau_choc = 0.0
+## Prise du son pour l'eau (08/12/2026), comme celle du sol : la plus forte vitesse d'entrée dans l'eau d'un point
+## de la coque depuis la dernière lecture (m/s), et ce point (repère du vaisseau). La physique ne la lit jamais.
+var prise_eau_choc := 0.0
+var prise_eau_point := Vector3.ZERO
 var compression_roues := PackedFloat64Array()   # m, écrasement de chaque amortisseur (pour le dessin)
 ## Étape 7 : une roue (ou un point de la coque) posée sur une pièce mobile la suit : jambe de train qui
 ## rentre, aile qui se replie. Sa place dans le plan (pose d'écriture) et son articulation (ou "").
@@ -1833,6 +1839,7 @@ func _forces_air(base: Basis, dt: float) -> Array:
 	densite_air = et[0]
 	temperature_air = et[1]
 	pression_air = et[2]
+	vitesse_son_air = float(et[3])   # lu par le son (chaque gaz a la sienne), jamais par la physique
 	var v_rel := Vector3(vx, vy, vz) - vitesse_sol(px, py, pz)   # l'air tourne avec la planète
 	# le vent (07/12/2026) : l'air lui-même bouge par rapport au sol
 	var meteo = atmosphere.get("meteo") if "meteo" in atmosphere else null
@@ -2253,6 +2260,9 @@ func _forces_eau(base: Basis, dt: float) -> Array:
 			var vn := -v_point.dot(up)
 			if vn > 0.0:
 				vitesse_impact = maxf(vitesse_impact, vn)
+				if vn > prise_eau_choc:   # prise du son (lecture seule)
+					prise_eau_choc = vn
+					prise_eau_point = pts[i]
 				if vn > CHOC_EAU * choc_max_coque:
 					ecrase = true
 		_points_mouilles[i] = true

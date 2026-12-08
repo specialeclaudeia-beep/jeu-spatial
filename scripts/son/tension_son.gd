@@ -65,7 +65,7 @@ const COQUE_TICS := [Vector3(0.0, 0.0, -5.4), Vector3(0.0, 0.2, -4.0), Vector3(0
 const COULEURS := {"composite": [600.0, 0.7], "titane": [1500.0, 0.8], "acier": [1200.0, 0.8], "verre": [2500.0, 0.6],
 	"aluminium": [1300.0, 0.8]}
 
-var charges := Charges.new()
+var charges: Charges = null               # charges.gd (pièces du chasseur, ou tirées du plan d'un vaisseau de l'atelier)
 var _memoire := PackedFloat64Array()      # plus forte charge récente de chaque pièce (effet Kaiser)
 var _attente := PackedFloat64Array()      # craquements « dus » pas encore joués
 var _dernier := PackedFloat64Array()      # s : dernier craquement de chaque pièce
@@ -103,7 +103,9 @@ var relachements := 0
 var tics := 0
 
 
-func _init() -> void:
+## plan : celui d'un vaisseau de l'atelier (scripts/atelier/plan.gd) ; sans plan, le chasseur.
+func _init(plan = null) -> void:
+	charges = Charges.new(plan)
 	_rng.seed = 47
 	var n := charges.n
 	for a in [_memoire, _attente, _relache, _chemins, _distances]:

@@ -46,6 +46,17 @@ const MATIERES := {
 	"aluminium": {"felicite": 1.0, "l_j": 74.0},
 }
 
+const Catalogue = preload("res://scripts/atelier/catalogue.gd")
+## Vaisseau de l'atelier (_depuis_plan) : le morceau où est le pilote, et la hauteur de l'attache d'une jambe de train
+## qui n'a pas de masse dans le plan (au-dessus de la roue).
+const MODULE_COCKPIT := "cockpit"
+const HAUTEUR_JAMBE := 0.5
+## Pièces dont le modèle exact du chasseur a besoin (avec ses 4 ailes et leurs réacteurs).
+const PIECES_CHASSEUR := ["Masse_moteur_central", "Moteur_central", "Tuyere_segment_1", "Tuyere_segment_2",
+	"Tuyere_segment_3", "Aileron_g", "Aileron_d", "Jambe_avant", "Fourche_avant", "Roue_avant", "Jambe_arriere_gauche",
+	"Jambe_arriere_droit", "Pivot_train_arriere_gauche", "Pivot_train_arriere_droit", "Cockpit_verriere", "Verriere",
+	"Verriere_cadre", "Fuselage"]
+
 ## Types de points : fixe, sur une aile (repère de sa charnière), tuyère (tourne autour de son pivot), train.
 enum { FIXE, AILE, TUYERE, TRAIN }
 
@@ -55,9 +66,16 @@ enum { FIXE, AILE, TUYERE, TRAIN }
 var pieces: Array = []
 var masse_totale := 0.0
 var tous: Array = []        # toutes les masses du modèle [masse, position] (contrôle de d'Alembert)
+var generique := false      # vrai : pièces tirées du plan d'un vaisseau de l'atelier (_depuis_plan)
 
 
-func _init() -> void:
+## plan : le plan du vaisseau (scripts/atelier/plan.gd). Sans plan, ou pour le chasseur (et ses copies qui gardent toutes
+## ses pièces), le modèle exact ci-dessus. Pour un vaisseau construit dans l'atelier : les pièces sonores sont tirées
+## de SON plan (_depuis_plan, 08/12/2026).
+func _init(plan = null) -> void:
+	if plan != null and not est_chasseur(plan):
+		_depuis_plan(plan)
+		return
 	var f := FileAccess.open(FICHIER, FileAccess.READ)
 	var d = JSON.parse_string(f.get_as_text()) if f != null else null
 	if not (d is Dictionary):
@@ -74,6 +92,186 @@ func _init() -> void:
 		masse_totale += float(masses[nom][0])
 		tous.append(masses[nom])
 	_construire(masses)
+
+
+## Le plan a-t-il toutes les pièces du chasseur dont le modèle exact a besoin ?
+static func est_chasseur(plan) -> bool:
+	var ids := {}
+	for p in plan.pieces:
+		ids[String(p.get("id", ""))] = true
+	for nom in PIECES_CHASSEUR:
+		if not ids.has(nom):
+			return false
+	for nom in NOMS_AILES:
+		if not ids.has("Aile_" + nom) or not ids.has("Masse_reacteur_aile_" + nom):
+			return false
+	return true
+
+
+# =====================================================================
+# VAISSEAU DE L'ATELIER (08/12/2026) : les pièces sonores tirées de son plan
+# =====================================================================
+## Chaque MORCEAU du plan (module de l'atelier : une aile, un réacteur, un train…) ou chaque pièce mobile (charnière,
+## vérin) devient une pièce sonore : ses masses, sa matière (celle qui pèse le plus), et son attache (la charnière
+## pour une pièce mobile ; sinon son point le plus proche du centre de gravité du vaisseau : là où elle tient au
+## reste). Ce qui n'a pas de morceau (armature, fuselage lisse) est coupé en deux : devant et derrière le pilote.
+## Le cockpit (où est le pilote) sert d'appui, sauf sa verrière, poussée par l'air de la cabine.
+## Moteurs et petits propulseurs poussent sur la pièce de leur morceau (ou de leur pièce mobile) ; une roue charge la
+## pièce de son morceau, ou une jambe à elle (sans masse dans le plan : seulement la force du sol).
+## Approximation : les pièces mobiles sont comptées à leur place du plan (ailes ouvertes, train sorti).
+func _depuis_plan(plan) -> void:
+	generique = true
+	var pm: Dictionary = plan.proprietes_masse()
+	var cg: Vector3 = pm["centre"]
+	var z_pilote := 0.0
+	var m_cockpit := 0.0
+	for p in plan.pieces:
+		var mp: Dictionary = p.get("masse_calculee", {})
+		if String(p.get("module", "")) == MODULE_COCKPIT and float(mp.get("masse", 0.0)) > 0.0:
+			z_pilote += float(mp["masse"]) * (mp["centre"] as Vector3).z
+			m_cockpit += float(mp["masse"])
+	if m_cockpit > 0.0:
+		z_pilote /= m_cockpit
+	var groupes := {}      # clé → {nom, points, masses par matière, art, module}
+	var ordre := []
+	for p in plan.pieces:
+		var mp: Dictionary = p.get("masse_calculee", {})
+		var m := float(mp.get("masse", 0.0))
+		if m <= 0.0:
+			continue
+		var c: Vector3 = mp["centre"]
+		masse_totale += m
+		tous.append([m, c])
+		var mat := _matiere_son(p.get("matiere", null))
+		var art := String(p.get("articulation", ""))
+		var mod := String(p.get("module", ""))
+		var cle := _cle(art, mod, c.z, z_pilote)
+		if art == "" and mat == "verre" and (mod == MODULE_COCKPIT or mod == ""):
+			cle = "verrière"
+		elif cle == "mod:" + MODULE_COCKPIT:
+			continue   # le cockpit : l'appui
+		if not groupes.has(cle):
+			groupes[cle] = {"nom": _nom_groupe(plan, cle), "points": [], "matieres": {}, "art": art}
+			ordre.append(cle)
+		var g: Dictionary = groupes[cle]
+		g["points"].append([FIXE, m, c, Vector3.ZERO, 0.0])
+		if p.get("matiere", null) != null:   # les masses d'équipement (sans matière) ne votent pas
+			g["matieres"][mat] = float(g["matieres"].get(mat, 0.0)) + m
+	# propulseurs et roues : sur la pièce de leur morceau
+	var roues: Array = plan.pieces_de_type("roue")
+	var roue_de := {}
+	for k in roues.size():
+		roue_de[String(roues[k]["id"])] = k
+	var propulseurs_de := {}
+	var roues_de := {}
+	var jambes := []
+	for p in plan.pieces:
+		var t := String(p.get("type", ""))
+		if t != "moteur" and t != "propulseur" and t != "roue":
+			continue
+		var pos := Vector3.ZERO
+		for k in ["point", "position", "centre"]:
+			if p.get(k, null) is Vector3:
+				pos = p[k]
+				break
+		var cle := _cle(String(p.get("articulation", "")), String(p.get("module", "")), pos.z, z_pilote)
+		if not groupes.has(cle):
+			if t == "roue":
+				jambes.append([roue_de[String(p["id"])], pos])
+			continue
+		if t == "roue":
+			if not roues_de.has(cle):
+				roues_de[cle] = PackedInt32Array()
+			roues_de[cle].append(int(roue_de[String(p["id"])]))
+		else:
+			if not propulseurs_de.has(cle):
+				propulseurs_de[cle] = PackedStringArray()
+			propulseurs_de[cle].append(String(p["id"]))
+	# l'air : chaque groupe de surfaces (dans l'ordre où aerodynamique.gd les numérote) pousse la pièce de son morceau,
+	# s'il est tout entier sur elle
+	var air_cles := {}     # n° du groupe → [clés]
+	var n_groupe := {}
+	for sp in plan.pieces_de_type("surface_air"):
+		var gn := String(sp.get("groupe", sp["id"]))
+		if not n_groupe.has(gn):
+			n_groupe[gn] = n_groupe.size()
+		var q: Vector3 = sp["point"] if sp.get("point", null) is Vector3 else Vector3.ZERO
+		var cle_air := _cle(String(sp.get("articulation", "")), String(sp.get("module", "")), q.z, z_pilote)
+		var liste: Array = air_cles.get(n_groupe[gn], [])
+		if not liste.has(cle_air):
+			liste.append(cle_air)
+		air_cles[n_groupe[gn]] = liste
+	var air_de := {}
+	for gi in air_cles:
+		if (air_cles[gi] as Array).size() == 1:
+			var cle_air: String = air_cles[gi][0]
+			if not air_de.has(cle_air):
+				air_de[cle_air] = []
+			air_de[cle_air].append(int(gi))
+	for cle in ordre:
+		var g: Dictionary = groupes[cle]
+		var mat := "aluminium"
+		var best := -1.0
+		for mt in g["matieres"]:
+			if float(g["matieres"][mt]) > best:
+				best = float(g["matieres"][mt])
+				mat = mt
+		var art: String = g["art"]
+		var attache := Vector3.ZERO
+		var a_def = plan.articulations.get(art, null) if art != "" else null
+		if a_def is Dictionary and (a_def as Dictionary).get("point", null) is Vector3:
+			attache = a_def["point"]
+		else:
+			var d_min := INF
+			for pt in g["points"]:
+				var d := ((pt[2] as Vector3) - cg).length()
+				if d < d_min:
+					d_min = d
+					attache = pt[2]
+		var piece := {"nom": g["nom"], "matiere": mat, "points": g["points"], "attache": attache, "air": air_de.get(cle, []),
+			"propulseurs": propulseurs_de.get(cle, PackedStringArray())}
+		var k_aile := NOMS_AILES.find(art.trim_prefix("aile_"))
+		if art.begins_with("aile_") and k_aile >= 0:
+			piece["aile"] = k_aile
+			piece["jonction_db"] = JONCTION_AILE_DB
+		if roues_de.has(cle):
+			piece["roues"] = roues_de[cle]
+		if cle == "verrière":
+			piece["pression"] = true
+		pieces.append(piece)
+	for j in jambes:
+		var pos: Vector3 = j[1]
+		pieces.append({"nom": "jambe de la roue %d" % (int(j[0]) + 1), "matiere": "acier",
+			"points": [[FIXE, 0.0, pos, Vector3.ZERO, 0.0]], "attache": pos + Vector3(0.0, HAUTEUR_JAMBE, 0.0), "air": [],
+			"propulseurs": PackedStringArray(), "roues": PackedInt32Array([int(j[0])])})
+
+
+## Groupe d'une pièce : sa pièce mobile, sinon son morceau, sinon devant ou derrière le pilote.
+static func _cle(art: String, mod: String, z: float, z_pilote: float) -> String:
+	if art != "":
+		return "art:" + art
+	if mod != "":
+		return "mod:" + mod
+	return "structure avant" if z < z_pilote else "structure arrière"
+
+
+static func _nom_groupe(plan, cle: String) -> String:
+	if cle.begins_with("mod:"):
+		var mod := cle.trim_prefix("mod:")
+		var noms: Dictionary = plan.donnees.get("modules", {}) if plan.donnees.get("modules", {}) is Dictionary else {}
+		return String(noms.get(mod, mod)).replace("_", " ")
+	if cle.begins_with("art:"):
+		return cle.trim_prefix("art:").replace("_", " ")
+	return cle
+
+
+## Matière « pour le son » d'une matière du catalogue de l'atelier (aluminium par défaut).
+static func _matiere_son(m) -> String:
+	if m == null:
+		return "aluminium"
+	var fiche: Dictionary = Catalogue.MATIERES.get(String(m), {})
+	var s := String(fiche.get("son", "aluminium"))
+	return s if MATIERES.has(s) else "aluminium"
 
 
 static func _v(a: Array) -> Vector3:

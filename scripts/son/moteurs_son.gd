@@ -153,7 +153,7 @@ func calculer(c: Capteurs, oreille: Vector3, transm: PackedFloat64Array) -> void
 	var p2_moteurs := 0.0   # Pa² des jets arrivés sur la verrière (avant la forme du spectre)
 	var p2_rcs := 0.0
 	var dans_air := c.densite > 0.0 and transm.size() == 30
-	var son := Fluides.vitesse_son(c.temperature) if dans_air else SON_REF
+	var son := c.son() if dans_air else SON_REF
 	if dans_air and transm != _transm_connue:   # l'air du dehors a changé : on refait les formes
 		_k_moteur = _transfert_jet(FP_MOTEUR, transm)
 		_k_rcs = _transfert_jet(FP_RCS, transm)
