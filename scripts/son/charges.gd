@@ -41,7 +41,8 @@ const DESCENTE_POSE := 3.05      # m/s : vitesse de descente du cas « posé » 
 const ROTATION_RUPTURE := 0.01
 const GLISSEMENT_RUPTURE := 0.001
 
-var modele := Pieces.new()
+var modele: Pieces = null                 # pieces_sonores.gd (celles du chasseur, ou tirées du plan d'un vaisseau de l'atelier)
+var _plan = null                          # plan du vaisseau de l'atelier (null : le chasseur)
 var n := 0
 var noms := PackedStringArray()
 var matieres := PackedStringArray()
@@ -73,7 +74,11 @@ var pret := false
 var _taux_avant := PackedFloat64Array()
 
 
-func _init() -> void:
+## plan : celui du vaisseau (scripts/atelier/plan.gd) ; sans plan, le chasseur.
+func _init(plan = null) -> void:
+	modele = Pieces.new(plan)
+	if modele.generique:
+		_plan = plan
 	n = modele.pieces.size()
 	for p in modele.pieces:
 		noms.append(p["nom"])
@@ -138,7 +143,9 @@ func _repartir(c: Capteurs) -> void:
 		for t in c.nombre:
 			var sur := false
 			var aile: int = c.aile_de[t] if t < c.aile_de.size() else -1
-			if p.has("reacteur"):
+			if p.has("propulseurs"):   # vaisseau de l'atelier : les propulseurs de son morceau
+				sur = t < c.ids.size() and (p["propulseurs"] as PackedStringArray).has(c.ids[t])
+			elif p.has("reacteur"):
 				sur = aile == int(p["aile"]) and c.types[t] != Capteurs.TYPE_RCS
 			elif int(p.get("aile", -1)) >= 0:
 				sur = aile == int(p["aile"])
@@ -150,7 +157,9 @@ func _repartir(c: Capteurs) -> void:
 				liste.append(t)
 		_propulseurs.append(liste)
 		var s := PackedInt32Array()
-		if p.has("roue"):
+		if p.has("roues"):
+			s = PackedInt32Array(p["roues"])
+		elif p.has("roue"):
 			s.append(int(p["roue"]))
 		elif p.has("nez"):
 			for k in c.points_sol.size():
@@ -234,7 +243,9 @@ func cas_de_calcul(c: Capteurs) -> Dictionary:
 	var base := _photo_vide(c)
 	var m := c.masse
 	# 1 à 3 : l'air, avec la vraie aérodynamique du jeu (une copie à part : la physique n'en sait rien)
-	var aero := Aerodynamique.new()
+	var aero := Aerodynamique.new(_plan)   # l'air de CE vaisseau (le chasseur sans plan)
+	if _plan != null:
+		aero.configurer(_plan, c.centre_gravite)
 	var echelle_9g := 0.0
 	for e in [["ressource 9 g", 12.0, 0.0, 9.0], ["poussée −3 g", -6.0, 0.0, -3.0], ["dérapage", 4.0, 8.0, 0.0]]:
 		var a := deg_to_rad(float(e[1]))
@@ -245,7 +256,7 @@ func cas_de_calcul(c: Capteurs) -> Dictionary:
 		for f in aero.prise_f:
 			tot += f
 		var s := echelle_9g
-		if float(e[3]) != 0.0:
+		if float(e[3]) != 0.0 and absf(tot.y) > 1e-6:   # (un vaisseau sans rien qui porte n'a pas de cas d'air)
 			s = float(e[3]) * G0 * m / tot.y
 		if echelle_9g == 0.0:
 			echelle_9g = s
@@ -295,7 +306,7 @@ func cas_de_calcul(c: Capteurs) -> Dictionary:
 		var ph := _copie(base)
 		ph.train_sorti = 1.0
 		somme = Vector3.ZERO
-		for k in 3:
+		for k in mini(3, ph.sol_f.size()):
 			var seule := int(e[4])
 			if seule >= 0 and k != seule:
 				continue
@@ -313,6 +324,8 @@ func cas_de_calcul(c: Capteurs) -> Dictionary:
 
 ## Part du poids que porte chaque roue (centre de gravité près des roues arrière).
 static func _parts_roues(c: Capteurs) -> Array:
+	if c.points_sol.size() < 3:
+		return [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
 	var za: float = c.points_sol[0].z
 	var zr: float = c.points_sol[1].z
 	var cg := c.centre_gravite.z
@@ -324,6 +337,7 @@ func _photo_vide(c: Capteurs) -> Capteurs:
 	var e := Capteurs.new()
 	e.nombre = c.nombre
 	e.types = c.types.duplicate()
+	e.ids = c.ids.duplicate()
 	e.aile_de = c.aile_de.duplicate()
 	e.positions = c.positions.duplicate()
 	e.directions = c.directions.duplicate()

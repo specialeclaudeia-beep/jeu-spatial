@@ -20,6 +20,11 @@ extends RefCounted
 ## vérins (pompe hydraulique qui siffle, huile qui coule). Tout passe par la structure jusqu'au cockpit
 ## (1 dB perdu par mètre, comme pour les moteurs).
 ##
+## L'eau des mers (08/12/2026, étape 4 des planètes) : même règle pour le plongeon (la part du vaisseau que porte le point
+## qui entre dans l'eau, ½ m v² ; l'eau cède, plus sourd et moins fort que la roche, avec des gouttes et des bulles), puis,
+## tant que la coque est mouillée, l'eau qui coule le long d'elle (bulles et remous : ∝ v³, comme tout écoulement) et le
+## clapotis des petites vagues contre la coque (au repos). Tout passe par la coque.
+##
 ## Les niveaux de référence sont des réglages « à l'oreille » (à valider à l'écoute sur le PC) ; les lois
 ## (énergie, vitesse, force qui appuie) sont celles de la physique.
 
@@ -52,6 +57,10 @@ const VERIN_GRADE := {"train": 0.6, "ailes": 0.9, "direction": 0.2, "vertical": 
 const F_POMPE := 400.0          # Hz : sifflement de la pompe hydraulique (et son double)
 const F_CRISSEMENT := 1050.0    # Hz
 const F_DISQUE := 3200.0        # Hz : le disque de frein qui chante
+const CHOC_EAU_DB := 96.0       # coque qui entre dans l'eau (pour E_REF) : l'eau cède, moins fort que la roche
+const ECOULEMENT_EAU_DB := 72.0 # eau qui coule le long de la coque toute mouillée, à 5 m/s (+30 dB par décade)
+const CLAPOTIS_DB := 50.0       # petites vagues contre la coque toute mouillée, posé sur l'eau
+const ECART_PLONGEON := 0.3     # s : pas deux plongeons plus rapprochés
 const ECART_CHOC := 0.08        # s : un même point ne refait pas de choc avant ça
 const EN_L_AIR := 0.5           # s : roue restée en l'air assez longtemps pour s'être arrêtée de tourner
 
@@ -69,11 +78,14 @@ var _caillou := PackedFloat64Array([0.0, 0.0, 0.0])   # s avant le prochain cail
 ## Sons brefs depuis la dernière lecture : [famille, niveau (dB), position (repère du modèle), n°, intensité, priorité]
 var evenements: Array = []
 ## Sons continus : niveau (dB dans le cockpit), forme (30 tiers d'octave, somme 1), raies [[n° de raie, Hz, part]]
-var niveaux := {"roulage": -INF, "verins": -INF, "derapage": -INF, "frein": -INF, "raclage": -INF}
+var niveaux := {"roulage": -INF, "verins": -INF, "derapage": -INF, "frein": -INF, "raclage": -INF, "eau": -INF}
 var formes := {}
 var raies := {}
 var vitesse_roulage := 0.0
 var _v_forme := -1.0
+var _plongeon := -9.0                        # s : dernier plongeon
+var _att_moyenne := 0.0                      # dB : chemin moyen des points de la coque jusqu'au pilote
+var plongeons := 0                           # depuis le début (tests)
 
 
 func _init() -> void:
@@ -87,6 +99,9 @@ func _init() -> void:
 	raies["frein"] = [[1, F_DISQUE, 0.2]]
 	raies["raclage"] = []
 	raies["roulage"] = []
+	# l'eau : bulles et remous (vers 500 Hz, large), et les coups sourds des vagues contre la coque
+	formes["eau"] = _forme(func(f: float) -> float: return _cloche(f, 500.0, 0.9) + 0.6 * _cloche(f, 70.0, 0.5))
+	raies["eau"] = []
 
 
 ## Énergie par tiers d'octave d'une densité (relative) dens(f), normalisée à 1.
@@ -124,8 +139,10 @@ func _preparer(c: Capteurs, oreille: Vector3) -> void:
 	_attenuation.resize(n)
 	_dernier.resize(n)
 	_dernier.fill(-1.0)
+	_att_moyenne = 0.0
 	for k in n:
 		_attenuation[k] = ATTENUATION * (c.points_sol[k] - oreille).length()
+		_att_moyenne += _attenuation[k] / n
 
 
 static func _db(x: float) -> float:
@@ -177,6 +194,13 @@ func detecter(c: Capteurs, oreille: Vector3, dt: float) -> void:
 				var e := 0.5 * m * vc * vc
 				evenements.append(["gravier", GRAVIER_DB + _db(e / E_GRAVIER) - _attenuation[k], c.points_sol[k], k,
 					clampf(sqrt(e / (4.0 * E_GRAVIER)), 0.0, 1.0), true])
+	# plongeon : un point de la coque entre dans l'eau (la part du vaisseau qu'il porte arrive à cette vitesse)
+	if c.eau_choc > 0.3 and t - _plongeon >= ECART_PLONGEON:
+		_plongeon = t
+		plongeons += 1
+		var e := 0.5 * c.poids / 9.81 * PART_COQUE * c.eau_choc * c.eau_choc
+		var att := ATTENUATION * (c.eau_point - oreille).length()
+		evenements.append(["eau_plongeon", CHOC_EAU_DB + _db(e / E_REF) - att, c.eau_point, -1, clampf(c.eau_choc / 10.0, 0.0, 1.0)])
 	# freins qui se serrent
 	if nr >= 2 and c.au_sol and ((c.frein > 0.05 and _frein <= 0.05) or (c.frein_parc and not _parc)):
 		evenements.append(["frein_serrage", 74.0 - _attenuation[1], c.points_sol[1], 1, 0.3 if c.frein_parc and not _parc else 0.8])
@@ -249,6 +273,14 @@ func calculer(c: Capteurs, oreille: Vector3) -> void:
 			_v_forme = vitesse_roulage
 	elif not formes.has("roulage"):
 		formes["roulage"] = forme_roulage(10.0)
+	# l'eau le long de la coque mouillée : écoulement (∝ v³) et clapotis
+	var e_eau := 0.0
+	if c.dans_eau > 0.0:
+		var ve := maxf(c.vitesse_sol, 0.0)
+		e_eau = pow(10.0, (CLAPOTIS_DB - _att_moyenne) / 10.0) * c.dans_eau
+		if ve > 0.05:
+			e_eau += pow(10.0, (ECOULEMENT_EAU_DB - _att_moyenne) / 10.0) * c.dans_eau * pow(ve / 5.0, 3.0)
+	niveaux["eau"] = _db(e_eau)
 	# vérins qui bougent
 	var e_v := 0.0
 	for nom in _mecanismes:
