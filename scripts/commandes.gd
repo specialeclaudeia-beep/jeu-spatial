@@ -209,7 +209,10 @@ static func nom_lisible(code: String) -> String:
 		"p":
 			# on montre ce qui est écrit sur la touche à cet endroit (clavier AZERTY ou autre)
 			var etiquette := KEY_NONE
-			if DisplayServer.get_name() != "headless":
+			# (09/12/2026 : le pavé numérique garde son nom : sans Verr Num, le système dirait « Fin » pour le 1)
+			var pave := (n >= KEY_KP_0 and n <= KEY_KP_9) or n in [KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY,
+				KEY_KP_DIVIDE, KEY_KP_PERIOD, KEY_KP_ENTER]
+			if DisplayServer.get_name() != "headless" and not pave:
 				etiquette = DisplayServer.keyboard_get_label_from_physical(n as Key)
 			return _nom_touche(etiquette if etiquette != KEY_NONE else n)
 		"b":

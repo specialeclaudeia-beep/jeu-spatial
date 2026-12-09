@@ -758,8 +758,8 @@ func _electronique() -> void:
 	var sans_touche := []
 	for id in c.ordre:
 		var comp: Dictionary = c.composants[id]
-		if comp["type"] == "voyant":
-			continue
+		if comp["type"] == "voyant" or comp["type"] == "capteur":
+			continue   # (un capteur n'y est que si un fil en part, et n'a pas de touche)
 		if c.fils_de(id).is_empty():
 			seuls.append({"genre": "ajout", "id": id})
 		var t: Array = c.touches().filter(func(x): return x[0] == id)

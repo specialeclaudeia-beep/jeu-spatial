@@ -33,7 +33,9 @@ const FORMAT := "plan-vaisseau"
 ## voyants (pièces toutes faites) et la section « circuits » : les FILS qui les relient à ce qu'ils commandent
 ## (scripts/physique/circuits.gd) :
 ##   "circuits": {"fils": [{"id": "fil_1", "de": "bouton_1", "vers": "propulseur_1", "gain": 1.0, "inverse": false}]}
-## « de » : un bouton ou un levier posé ; « vers » : un moteur, un propulseur ou un voyant (pièce posée, ou pièce
+## (09/12/2026) Un fil peut aussi partir d'un CAPTEUR posé : il a alors « mesure » (nom HEL : radar1…),
+## « seuil » et « au_dessus » (vrai : signal quand la mesure passe au-dessus du seuil ; faux : en dessous).
+## « de » : un bouton, un levier ou un capteur posé ; « vers » : un moteur, un propulseur ou un voyant (pièce posée, ou pièce
 ## du plan comme « rcs_nez_haut »). Chaque fil pèse (catalogue.gd, MASSE_FIL_KG_M) : il devient une pièce
 ## « fil » du plan (id « circuits/fil_1 »), tirée en ligne droite d'un bout à l'autre. Un fil dont un bout
 ## n'existe plus est ignoré (le contrôle avant le vol le dit) : ce n'est pas une erreur qui empêche de voler.
@@ -382,7 +384,7 @@ func _verifier() -> void:
 # =====================================================================
 # L'ÉLECTRONIQUE (étape 9)
 # =====================================================================
-const TYPES_SOURCES := ["bouton", "levier"]              # ce qui donne un signal
+const TYPES_SOURCES := ["bouton", "levier", "capteur"]   # ce qui donne un signal (capteur : 09/12/2026)
 const TYPES_CIBLES := ["moteur", "propulseur", "voyant"]  # ce qu'un fil peut commander
 
 

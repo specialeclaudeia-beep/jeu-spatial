@@ -296,6 +296,26 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
   dernière mesure, et dans `appareils.txt`. Le TEST de l'écran utilise ce qu'ils mesurent en ce moment.
 - Pas encore : l'électricité (les capteurs marchent sans courant), les blocs logiques (un programme HELIOS-9
   fait ce travail), le capteur de pression de chaque soute.
+
+### L'électronique : boutons, leviers, voyants, fils (étape 9, 09/12/2026)
+- Catalogue **Électronique** : **bouton poussoir** (marche tant qu'on appuie), **interrupteur** (un appui :
+  marche, un autre : arrêt), **levier** (de 0 à 1, deux touches pour pousser et tirer, il reste où on le met),
+  **voyant** (vert, orange, rouge, bleu). Vraies masses (45 g, 450 g, 15 g). Chaque bouton ou levier reçoit
+  d'office une touche libre du **pavé numérique** ; on la change dans sa fiche (clic, puis la touche).
+- **Fils** (`scripts/physique/circuits.gd`, section « circuits » du plan, version 5) : choisir un bouton,
+  « Tirer un fil », clic sur un point bleu (propulseur, moteur ou voyant), ou « Relier à ▾ ». Un fil pèse
+  10 g/m (en ligne droite), a une **puissance** (part de la poussée) et peut être **inversé**. Plusieurs fils
+  vers le même appareil : le plus fort compte. Un propulseur relié n'obéit plus qu'à ses fils (il sort du
+  calcul des gaz) ; un programme HELIOS-9 qui le prend passe avant ses fils.
+- Un fil peut aussi partir d'un **capteur** : il s'allume quand la mesure choisie passe **au-dessus** ou **en
+  dessous** d'un seuil (d'office : altimètre radar en dessous de 50 m, Pitot au-dessus de 100 m/s…). Exemple :
+  radar sous le ventre → voyant rouge « sol proche ». Lus 20 fois par seconde, avec leur bruit.
+- Dans le jeu : la touche de chaque bouton et levier (liste en bas de l'aide), ou un **clic** sur un bouton
+  depuis le cockpit ; les lampes s'allument avec leur signal ; ligne **CIRCUITS** du tableau.
+- Page « Les circuits du vaisseau » (liste ÉLECTRONIQUE), contrôle avant le vol (bouton relié à rien, touche
+  prise deux fois…), caméra « drone » et « Place du pilote » (menu Caméra) pour poser sur le tableau de bord.
+- Captures : `xvfb-run godot --rendering-driver opengl3 --path . -s outils/captures_electronique.gd -- <dossier>`.
+- Pas encore : le courant (volts, batteries), le vrai trajet des câbles le long des poutres.
 Le visuel (hangar, menus, couleurs, formes des pièces) est provisoire ; la physique est la vraie.
 
 ## Commandes

@@ -54,6 +54,7 @@ const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const MODELE_COCKPIT := "res://modeles/vaisseau/cockpit.glb"
@@ -715,7 +716,7 @@ static func _point(position: Vector3, rayon: float, couleur: Color) -> MeshInsta
 
 ## Repère d'une pièce qui n'a pas de dessin à elle (moteur, propulseur, roue, surface d'air, point de
 ## coque, masse ponctuelle). Coordonnées du plan (pose de référence).
-func _repere_piece(p: Dictionary) -> Node3D:
+func _repere_piece(p: Dictionary, echelle := 1.0) -> Node3D:
 	var t := String(p["type"])
 	var n: Node3D = null
 	match t:
@@ -725,7 +726,7 @@ func _repere_piece(p: Dictionary) -> Node3D:
 			var r := float(p.get("rayon_m", 0.18))
 			n = _point((p["point"] as Vector3) + Vector3(0, r, 0), r, Color(0.35, 0.8, 1.0, 0.8))
 		"contact_coque":
-			n = _point(p["point"], 0.12, Color(1.0, 0.35, 0.3, 0.9))
+			n = _point(p["point"], 0.12 * echelle, Color(1.0, 0.35, 0.3, 0.9))
 		"surface_air":
 			var s := float(p["surface_m2"])
 			var corde := float(p.get("corde_m", sqrt(s)))
@@ -889,10 +890,13 @@ func _montrer_choix() -> Array:
 	for c in _repere_selection.get_children():
 		_repere_selection.remove_child(c)
 		c.queue_free()
+	# (09/12/2026 : repères d'une petite pièce, un bouton de 45 g, à sa taille : ils ne cachent plus le tableau)
+	var m_choix := float(analyse._masse_de(ids)[0])
+	var echelle := clampf(pow(m_choix / 100.0, 1.0 / 3.0), 0.1, 1.0) if m_choix > 0.0 else 1.0
 	for i in ids:
 		var p: Dictionary = analyse.piece(i)
 		if not maillages.has(i) and not p.is_empty():
-			var r := _repere_piece(p)
+			var r := _repere_piece(p, echelle)
 			if r != null:
 				_repere_selection.add_child(r)
 	var genre := String(selection.get("genre", ""))
@@ -900,6 +904,8 @@ func _montrer_choix() -> Array:
 	_cg_selection.visible = genre != "analyse" and m > 0.0 and (ids.size() > 1 or genre != "piece") and salle.is_empty()
 	if _cg_selection.visible:
 		_cg_selection.position = centre_affiche(ids)
+		# (09/12/2026 : une petite pièce, un bouton de 45 g, a une petite boule : elle ne cache plus le tableau)
+		_cg_selection.scale = Vector3.ONE * clampf(pow(m / 100.0, 1.0 / 3.0), 0.1, 1.0)
 	return ids
 
 
@@ -3197,8 +3203,8 @@ func _outils_ajout(id: String) -> void:
 			s.value_changed.connect(func(x): edition.regler(id, cle, x))
 			ligne.add_child(s)
 		fiche_outils.add_child(ligne)
-	if Pieces.electronique(modele_piece):
-		_outils_circuit(id, modele_piece)
+	if Pieces.electronique(modele_piece) or Capteurs.est_capteur(modele_piece):
+		_outils_circuit(id, modele_piece)   # (09/12 : un capteur peut aussi donner un signal par un fil)
 	# place et orientation, à la main (repère du vaisseau, ailes ouvertes)
 	fiche_outils.add_child(Style.label("PLACE (m, repère du vaisseau, ailes ouvertes)  ·  ROTATION (°)", 11, Style.TEXTE_DOUX))
 	if Pieces.mobile(modele_piece):
@@ -4004,7 +4010,7 @@ func _outils_circuit(id: String, modele_piece: String) -> void:
 	pm.id_pressed.connect(func(k): relier_a(id, String(cibles[k][1])))
 	menu.disabled = cibles.is_empty()
 	boutons.add_child(menu)
-	if not partent.is_empty():
+	if not partent.is_empty() and not Capteurs.est_capteur(modele_piece):
 		var essai := Style.bouton("■  Arrêter l'essai" if essai_circuit == id else "▶  Essayer (ce qu'il fait à fond)", 13)
 		essai.pressed.connect(func(): essayer_circuit("" if essai_circuit == id else id))
 		fiche_outils.add_child(essai)
@@ -4040,6 +4046,45 @@ func _ligne_fil(f: Dictionary, texte: String) -> void:
 	x.pressed.connect(func(): edition.delier([fid]))
 	ligne.add_child(x)
 	fiche_outils.add_child(ligne)
+	if f.has("mesure"):
+		_ligne_condition(f)
+
+
+## 09/12/2026 : un fil qui part d'un capteur : quelle mesure, au-dessus ou en dessous, de quel seuil.
+func _ligne_condition(f: Dictionary) -> void:
+	var fid := String(f["id"])
+	var ligne := HBoxContainer.new()
+	ligne.add_theme_constant_override("separation", 4)
+	var l := Style.label("  quand", 13, Style.TEXTE_DOUX)
+	ligne.add_child(l)
+	var mesures: Array = analyse.v.circuits.mesures_de(String(f["de"])) if analyse.v.circuits != null else []
+	var om := OptionButton.new()
+	om.focus_mode = Control.FOCUS_NONE
+	for k in mesures.size():
+		om.add_item(String(mesures[k]), k)
+	om.selected = maxi(mesures.find(String(f["mesure"])), 0)
+	om.tooltip_text = "La mesure du capteur qui commande ce fil (son nom pour HELIOS-9)"
+	om.item_selected.connect(func(k): edition.regler_fil(fid, "mesure", String(mesures[k])))
+	ligne.add_child(om)
+	var sens := OptionButton.new()
+	sens.focus_mode = Control.FOCUS_NONE
+	sens.add_item("en dessous de", 0)
+	sens.add_item("au-dessus de", 1)
+	sens.selected = 1 if bool(f["au_dessus"]) else 0
+	sens.item_selected.connect(func(k): edition.regler_fil(fid, "au_dessus", k == 1))
+	ligne.add_child(sens)
+	var s := SpinBox.new()
+	s.min_value = -100000.0
+	s.max_value = 1.0e9
+	s.step = 0.1
+	s.allow_greater = true
+	s.allow_lesser = true
+	s.value = float(f["seuil"])
+	s.custom_minimum_size = Vector2(96, 0)
+	s.tooltip_text = "Le seuil : le fil porte 1 quand la mesure le passe, sinon 0"
+	s.value_changed.connect(func(x): edition.regler_fil(fid, "seuil", x))
+	ligne.add_child(s)
+	fiche_outils.add_child(ligne)
 
 
 ## La fiche d'un fil : ses réglages, et l'enlever.
@@ -4048,7 +4093,7 @@ func _outils_fil(id: String) -> void:
 	if not f.is_empty():
 		fiche_outils.add_child(Style.label("RÉGLAGES DU FIL", 11, Style.TEXTE_DOUX))
 		_ligne_fil(f, "Puissance, inversé")
-		var b := _bouton_fiche("Choisir le bouton (%s)" % analyse.nom_bout(String(f["de"])), func(): choisir("ajout", String(f["de"])))
+		var b := _bouton_fiche("Choisir le départ (%s)" % analyse.nom_bout(String(f["de"])), func(): choisir("ajout", String(f["de"])))
 		b.clip_text = true
 	_bouton_fiche("Enlever ce fil   (Suppr)", supprimer_selection)
 

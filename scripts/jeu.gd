@@ -224,6 +224,14 @@ const LUMINANCE_JET := 1500.0
 var pieces_cockpit                   # leviers, manche, pédales, interrupteurs, boutons, voyants (cockpit.gd)
 var ecrans                           # écrans du cockpit remplis en direct (ecrans_cockpit.gd)
 var clics := {}                      # actions déclenchées cette image par un clic sur le cockpit
+## Atelier, étape 9 (09/12/2026) : l'ÉLECTRONIQUE du vaisseau (vaisseau.circuits). Les touches des boutons et des
+## leviers posés dans l'atelier deviennent des actions de Godot (« circuit_0 »…) : [id du composant, genre
+## (appui / plus / moins), nom de l'action]. Un clic sur un bouton depuis le cockpit l'appuie un instant.
+var touches_circuits: Array = []
+var _clics_circuits := {}            # id d'un bouton cliqué → temps (s) pendant lequel il reste appuyé
+var _contacts_circuits := {}         # id du contact d'un bouton → son dessin (MeshInstance3D, pour le clic)
+const DUREE_CLIC_BOUTON := 0.2       # s : un clic appuie le bouton ce temps-là
+const RAYON_CLIC_BOUTON := 0.04      # m : un clic à moins de 4 cm d'un bouton le touche
 var ordres_pilote := Vector3.ZERO    # ce que demande le pilote (le manche ne suit pas le stabilisateur)
 var planete: MeshInstance3D
 var calotte: MeshInstance3D
@@ -371,6 +379,7 @@ func _ready() -> void:
 	# HELIOS-9 (étape E) : l'ordinateur de bord connaît les propulseurs par leur nom de l'atelier (rien ne tourne
 	# avant la touche F6, qui installe et lance les programmes)
 	helios = OrdinateursBord.new(vaisseau)
+	_brancher_circuits()   # étape 9 : les touches des boutons et des leviers
 	# le catalogue des programmes de ce vaisseau (Gwenaël, 02/12) : les versions installées la dernière fois
 	# reviennent, arrêtées (F6 ou RUN dans l'écran HELIOS-9 les lancent)
 	helios.brancher_catalogue(nom_vaisseau)
@@ -759,6 +768,11 @@ func _trouver_lueurs() -> void:
 		var i = num.get(e.get("moteur", ""))
 		if i == null and e.has("id_physique"):
 			i = par_id.get(String(e["id_physique"]))
+		# étape 9 : la lampe d'un bouton, d'un levier ou d'un voyant suit son contact (vaisseau.circuits.etats)
+		if i == null and e.has("id_physique") and vaisseau.circuits != null:
+			i = vaisseau.circuits.etats.get(String(e["id_physique"]))
+			if i != null:
+				_contacts_circuits[String(e["id_physique"])] = n
 		if i == null and String(e.get("moteur", "")).begins_with("Point_rcs_"):
 			# petite buse : on prend le propulseur de la physique le plus proche de la lueur
 			# (les noms haut/bas des buses du nez sont inversés dans le modèle, la position ne trompe pas)
@@ -933,7 +947,27 @@ func _ecrire_aide() -> void:
 		+ "%s : carte du système (planètes, lunes)\n" % c.resume("carte_systeme")
 		+ "%s : écran du milieu du cockpit : radar / carte du système\n" % c.resume("ecran_carte")
 		+ "%s : enregistrer le vol (aussi tout seul chaque minute et en quittant ; « Reprendre le vol » à l'accueil)\n" % c.resume("sauver_vol")
-		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches"))
+		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches")
+		+ aide_circuits())
+
+
+## Étape 9 : les touches des boutons et des leviers posés dans l'atelier (une ligne de l'aide, ou rien).
+func aide_circuits() -> String:
+	if vaisseau == null or vaisseau.circuits == null or touches_circuits.is_empty():
+		return ""
+	var c = vaisseau.circuits
+	var morceaux := PackedStringArray()
+	for id in c.ordre:
+		var comp: Dictionary = c.composants[id]
+		match String(comp["type"]):
+			"bouton":
+				if String(comp["touche"]) != "":
+					morceaux.append("%s : %s" % [Commandes.nom_lisible(String(comp["touche"])), String(comp["nom"])])
+			"levier":
+				if String(comp["touche_plus"]) != "" or String(comp["touche_moins"]) != "":
+					morceaux.append("%s / %s : %s" % [Commandes.nom_lisible(String(comp["touche_plus"])) if String(comp["touche_plus"]) != "" else "—",
+						Commandes.nom_lisible(String(comp["touche_moins"])) if String(comp["touche_moins"]) != "" else "—", String(comp["nom"])])
+	return "\nBoutons de l'atelier : " + "   ".join(morceaux)
 
 ## « stick droit » si les 4 directions de la tête sont sur le stick droit, sinon la liste.
 func _aide_tete() -> String:
@@ -1154,6 +1188,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		var action: String = pieces_cockpit.action_sous_rayon(camera.project_ray_origin(pos), camera.project_ray_normal(pos))
 		if action != "":
 			clics[action] = true
+			get_viewport().set_input_as_handled()
+			return
+		# étape 9 : un bouton posé dans l'atelier (un clic l'appuie un instant)
+		var b := bouton_sous_rayon(camera.project_ray_origin(pos), camera.project_ray_normal(pos))
+		if b != "":
+			_clics_circuits[b] = DUREE_CLIC_BOUTON
 			get_viewport().set_input_as_handled()
 
 
@@ -1551,6 +1591,7 @@ func _physics_process(delta: float) -> void:
 		return
 	acc_effectif = temps_permis(acc_temps)
 	_lire_ordres(delta)
+	_lire_circuits(delta)
 	if helios != null:
 		helios.ceder(autopilote_actif, vaisseau)   # pilote automatique en marche : il a la priorité sur les propulseurs
 	if autopilote_actif:
@@ -1583,6 +1624,113 @@ func _physics_process(delta: float) -> void:
 		for i in n:
 			_avancer_helios(dt)
 			vaisseau.pas(dt)
+
+
+## Étape 9 : chaque touche d'un bouton ou d'un levier posé dans l'atelier devient une action de Godot.
+func _brancher_circuits() -> void:
+	touches_circuits.clear()
+	if vaisseau.circuits == null:
+		return
+	var k := 0
+	for t in vaisseau.circuits.touches():
+		var ev: InputEvent = Commandes.evenement_depuis_code(String(t[2]))
+		if ev == null:
+			continue
+		var nom := "circuit_%d" % k
+		k += 1
+		if InputMap.has_action(nom):
+			InputMap.erase_action(nom)
+		InputMap.add_action(nom, 0.2)
+		InputMap.action_add_event(nom, ev)
+		touches_circuits.append([String(t[0]), String(t[1]), nom])
+	if aide != null:
+		_ecrire_aide()
+
+
+## Étape 9 : les boutons et les leviers suivent leurs touches (et les clics depuis le cockpit). Rien quand un
+## écran plein a le clavier, ou quand on écrit au droïde.
+func _lire_circuits(delta: float) -> void:
+	var c = vaisseau.circuits
+	if c == null:
+		return
+	var muet: bool = _ecran_ouvert() or (droide != null and droide.ecrit)
+	var appuis := {}
+	var sens := {}
+	for t in touches_circuits:
+		var on: bool = not muet and Input.is_action_pressed(String(t[2]))
+		match String(t[1]):
+			"appui":
+				appuis[t[0]] = bool(appuis.get(t[0], false)) or on
+			"plus":
+				if on:
+					sens[t[0]] = int(sens.get(t[0], 0)) + 1
+			"moins":
+				if on:
+					sens[t[0]] = int(sens.get(t[0], 0)) - 1
+	for id in _clics_circuits.keys():
+		appuis[id] = true
+		_clics_circuits[id] = float(_clics_circuits[id]) - delta
+		if float(_clics_circuits[id]) <= 0.0:
+			_clics_circuits.erase(id)
+	for id in c.composants:
+		match String(c.composants[id]["type"]):
+			"bouton":
+				c.appuyer(id, bool(appuis.get(id, false)))
+			"levier":
+				c.pousser(id, int(sens.get(id, 0)))
+
+
+## Étape 9 : le bouton posé dans l'atelier que vise ce rayon (repère du monde), le plus proche ; "" sinon.
+func bouton_sous_rayon(origine: Vector3, direction: Vector3) -> String:
+	var c = vaisseau.circuits
+	if c == null:
+		return ""
+	var meilleur := ""
+	var t_min := INF
+	for id in c.composants:
+		var comp: Dictionary = c.composants[id]
+		if String(comp["type"]) != "bouton" or not _contacts_circuits.has(String(comp["contact"])):
+			continue
+		var n := _contacts_circuits[String(comp["contact"])] as Node3D
+		if not is_instance_valid(n) or not n.is_visible_in_tree():
+			continue
+		var p := n.global_position
+		var t := (p - origine).dot(direction)
+		if t <= 0.0:
+			continue
+		if (origine + direction * t).distance_to(p) < RAYON_CLIC_BOUTON and t < t_min:
+			t_min = t
+			meilleur = id
+	return meilleur
+
+
+## Étape 9 : la ligne CIRCUITS du tableau : chaque commande et son état (au plus 6), ou "" sans électronique.
+func ligne_circuits() -> String:
+	var c = vaisseau.circuits if vaisseau != null else null
+	if c == null or c.composants.is_empty():
+		return ""
+	var morceaux := PackedStringArray()
+	var n := 0
+	for id in c.ordre:
+		var comp: Dictionary = c.composants[id]
+		var txt := ""
+		match String(comp["type"]):
+			"bouton":
+				txt = "%s %s" % [String(comp["nom"]), "MARCHE" if c.sortie(id) > 0.5 else "arrêt"]
+			"levier":
+				txt = "%s %d %%" % [String(comp["nom"]), int(round(c.sortie(id) * 100.0))]
+			"voyant":
+				txt = "%s %s" % [String(comp["nom"]), "ALLUMÉ" if float(comp["entree"]) > 0.01 else "éteint"]
+			_:
+				continue
+		n += 1
+		if n <= 6:
+			morceaux.append(txt)
+	if n > 6:
+		morceaux.append("… (+%d)" % (n - 6))
+	if morceaux.is_empty():
+		return ""
+	return "CIRCUITS      " + "   ".join(morceaux)
 
 
 ## HELIOS-9 : les ticks dus pendant ce petit pas (60 par seconde de jeu), puis les propulseurs commandés prennent
@@ -2192,6 +2340,9 @@ func _mettre_a_jour_hud() -> void:
 		lignes.append(ceinture)
 	lignes.append(_ligne_air())
 	lignes.append(_ligne_cabine())
+	var circ := ligne_circuits()
+	if circ != "":
+		lignes.append(circ)
 	lignes.append("RESSENTI      %.2f g" % (vaisseau.acceleration_ressentie.length() / VaisseauPhysique.G0))
 	lignes.append("GAZ           %s %3d %%" % [_barre(gaz), int(round(gaz * 100.0))])
 	# moteurs : ceux du plan, quels qu'ils soient (l'atelier peut en enlever ou en ajouter)

@@ -19,6 +19,11 @@ extends RefCounted
 ##     en parallèle sur une même lampe) ;
 ##   - VOYANT : sa lampe s'allume avec le signal qui y arrive. La lampe d'un bouton montre s'il est
 ##     enclenché, celle d'un levier où il en est.
+##   - CAPTEUR (09/12/2026 : les capteurs de l'étape 10, scripts/physique/capteurs.gd) : un fil peut aussi partir
+##     d'un capteur. Il porte 1 quand la mesure choisie (« mesure » : son nom HEL, radar1, accel1_y…) passe
+##     au-dessus (« au_dessus » vrai) ou en dessous d'un « seuil », sinon 0. Exemple : altimètre radar sous
+##     50 m → voyant rouge. Une mesure absente (radar qui ne voit pas le sol : −1) ne déclenche rien. Les
+##     capteurs sont lus 20 fois par seconde (comme les vrais boîtiers d'alarme), avec leur bruit.
 ##
 ## Un moteur ou un propulseur relié par un fil n'obéit plus qu'à ses fils : le calcul des poussées du pilote
 ## (gaz, stabilisateur, pilote automatique : scripts/physique/vaisseau_physique.gd) ne s'en sert plus. Il
@@ -26,6 +31,9 @@ extends RefCounted
 ## moteur suit son niveau en un petit temps de réponse (comme avec les gaz), un petit propulseur tout de suite.
 
 const Plan = preload("res://scripts/atelier/plan.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
+## Les capteurs reliés par un fil sont lus tous les 1/20 s.
+const PERIODE_CAPTEURS := 0.05
 
 const POUSSOIR := "poussoir"
 const INTERRUPTEUR := "interrupteur"
@@ -38,6 +46,11 @@ var commandes := {}        # id d'un moteur ou d'un propulseur relié par un fil
 var niveaux := {}          # id d'un moteur ou d'un propulseur relié → niveau demandé par ses fils (0..1)
 var etats := {}            # id du contact d'une pièce à lampe → {"actuel": 0..1, "poussee_max": 1.0} (lueurs du jeu)
 var _types_cibles := {}    # id d'une cible → son type (moteur, propulseur, voyant)
+var capteurs = null        # les capteurs du plan (scripts/physique/capteurs.gd), si un fil part d'un capteur
+var valeurs_capteurs := {} # nom HEL → dernière mesure lue (pour les fils qui partent d'un capteur)
+var _t_capteurs := 0.0     # temps depuis la dernière lecture
+var _canaux_capteur := {}  # id d'un capteur posé → [noms HEL de ses mesures]
+var _absent_possible := {} # nom HEL → vrai si −1 veut dire « pas de mesure » (radar)
 
 
 ## L'électronique d'un plan, ou null s'il n'en a pas (ni bouton, ni levier, ni voyant, ni fil).
@@ -50,13 +63,22 @@ static func pour(plan):
 
 
 func _lire(plan) -> void:
+	for c in Capteurs.du_plan(plan.pieces):
+		var noms := []
+		for k in c["canaux"]:
+			noms.append(String(k["hel"]))
+			if float(k["min"]) == -1.0:
+				_absent_possible[String(k["hel"])] = true
+		_canaux_capteur[String(c["id"])] = noms
 	for p in plan.pieces:
 		var t := String(p.get("type", ""))
-		if not (t in ["bouton", "levier", "voyant"]):
+		if not (t in ["bouton", "levier", "voyant", "capteur"]):
 			continue
 		var id := String(p.get("ajout", p["id"]))
 		if composants.has(id):
 			continue
+		if t == "capteur":
+			continue   # (un capteur devient un composant seulement si un fil en part : plus bas)
 		composants[id] = _composant(p, id, t)
 		ordre.append(id)
 		etats[String(p["id"])] = {"actuel": 0.0, "poussee_max": 1.0}
@@ -72,6 +94,21 @@ func _lire(plan) -> void:
 				"raison": ("il part de « %s », qui n'est ni un bouton ni un levier du vaisseau" % de) if a.is_empty() \
 					else ("il va vers « %s », qui n'est ni un moteur, ni un propulseur, ni un voyant du vaisseau" % vers)})
 			continue
+		var source := String(a[0].get("ajout", a[0]["id"]))
+		var mesure := ""
+		if String(a[0]["type"]) == "capteur":
+			var noms: Array = _canaux_capteur.get(source, [])
+			if noms.is_empty():
+				fils_ignores.append({"id": String(f["id"]), "de": de, "vers": vers, "raison": "le capteur « %s » ne mesure rien" % de})
+				continue
+			mesure = String(f.get("mesure", ""))
+			if not noms.has(mesure):
+				mesure = String(noms[0])   # (mesure absente ou d'un autre capteur : la première du capteur)
+			if not composants.has(source):
+				composants[source] = _composant(a[0], source, "capteur")
+				ordre.append(source)
+			if capteurs == null:
+				capteurs = Capteurs.new(plan.pieces)
 		var cibles := []
 		for q in b:
 			var qid := String(q["id"])
@@ -80,9 +117,14 @@ func _lire(plan) -> void:
 			if String(q["type"]) != "voyant":
 				commandes[qid] = true
 				niveaux[qid] = 0.0
-		fils.append({"id": String(f["id"]), "de": String(a[0].get("ajout", a[0]["id"])), "vers": vers,
+		var fi := {"id": String(f["id"]), "de": source, "vers": vers,
 			"gain": clampf(float(f.get("gain", 1.0)), 0.0, 1.0), "inverse": bool(f.get("inverse", false)), "cibles": cibles,
-			"longueur": (a[0]["point"] as Vector3).distance_to(b[0]["point"])})
+			"longueur": (a[0]["point"] as Vector3).distance_to(b[0]["point"])}
+		if mesure != "":
+			fi["mesure"] = mesure
+			fi["seuil"] = float(f.get("seuil", 0.0))
+			fi["au_dessus"] = bool(f.get("au_dessus", true))
+		fils.append(fi)
 	pas(0.0)   # les fils inversés poussent dès le départ
 
 
@@ -130,6 +172,8 @@ func remettre() -> void:
 		c["enclenche"] = false
 		c["valeur"] = 0.0
 		c["sens"] = 0
+	valeurs_capteurs = {}   # (relus au prochain pas)
+	_t_capteurs = 0.0
 	pas(0.0)
 
 
@@ -153,14 +197,38 @@ func sortie(id: String) -> float:
 
 ## Ce que porte un fil (0..1) : le signal de son bouton, retourné s'il est inversé, fois son gain.
 func signal_fil(f: Dictionary) -> float:
-	var s := sortie(String(f["de"]))
+	var s := condition(f) if f.has("mesure") else sortie(String(f["de"]))
 	if bool(f["inverse"]):
 		s = 1.0 - s
 	return float(f["gain"]) * s
 
 
-## Avance de dt secondes : les leviers bougent, puis chaque appareil relié reçoit le plus fort de ses fils.
-func pas(dt: float) -> void:
+## Un fil qui part d'un capteur : 1 si sa mesure a passé le seuil (au-dessus ou en dessous), 0 sinon (et 0 si
+## la mesure n'est pas encore lue, ou absente : −1 d'un radar qui ne voit pas le sol).
+func condition(f: Dictionary) -> float:
+	var nom := String(f["mesure"])
+	if not valeurs_capteurs.has(nom):
+		return 0.0
+	var x := float(valeurs_capteurs[nom])
+	if x == -1.0 and _absent_possible.has(nom):
+		return 0.0
+	var oui: bool = x > float(f["seuil"]) if bool(f["au_dessus"]) else x < float(f["seuil"])
+	return 1.0 if oui else 0.0
+
+
+## Les noms HEL des mesures d'un capteur posé (vide : ce n'est pas un capteur).
+func mesures_de(id_capteur: String) -> Array:
+	return _canaux_capteur.get(id_capteur, [])
+
+
+## Avance de dt secondes : les capteurs reliés sont lus (tous les 1/20 s, sur le vaisseau v), les leviers
+## bougent, puis chaque appareil relié reçoit le plus fort de ses fils.
+func pas(dt: float, v = null) -> void:
+	if capteurs != null and v != null:
+		_t_capteurs += dt
+		if _t_capteurs >= PERIODE_CAPTEURS or valeurs_capteurs.is_empty():
+			valeurs_capteurs = capteurs.lire(v, _t_capteurs)
+			_t_capteurs = 0.0
 	for id in composants:
 		var c: Dictionary = composants[id]
 		if c["type"] == "levier" and int(c["sens"]) != 0:
@@ -178,9 +246,12 @@ func pas(dt: float) -> void:
 	# les lampes : un voyant montre ce qui lui arrive, un bouton s'il est enclenché, un levier où il en est
 	for id in composants:
 		var c: Dictionary = composants[id]
-		var v := float(voyants.get(c["contact"], 0.0)) if c["type"] == "voyant" else sortie(id)
-		c["entree"] = v
-		(etats[c["contact"]] as Dictionary)["actuel"] = v
+		if c["type"] == "capteur":
+			continue
+		var x := float(voyants.get(c["contact"], 0.0)) if c["type"] == "voyant" else sortie(id)
+		c["entree"] = x
+		if etats.has(c["contact"]):
+			(etats[c["contact"]] as Dictionary)["actuel"] = x
 
 
 ## Les fils qui partent de ce composant (ou qui arrivent à cet élément).
@@ -214,6 +285,6 @@ func touches() -> Array:
 func actifs() -> int:
 	var n := 0
 	for id in composants:
-		if composants[id]["type"] != "voyant" and sortie(id) > 0.001:
+		if not (composants[id]["type"] in ["voyant", "capteur"]) and sortie(id) > 0.001:
 			n += 1
 	return n

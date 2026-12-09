@@ -552,6 +552,12 @@ func fiche_ajout(id: String) -> Dictionary:
 					txt += " · au hangar : " + Capteurs.texte(float(lus[hel]), k)
 				lignes.append(["Mesure", txt])
 		lignes.append(["Lu par", "les ordinateurs HELIOS-9 du vaisseau (ask <nom>)"])
+		# 09/12/2026 : les fils qui en partent (voyant d'alarme, propulseur qui se déclenche)
+		var partent: Array = v.circuits.fils_de(id) if v.circuits != null else []
+		if partent.is_empty():
+			lignes.append(["Fils", "aucun (tire un fil vers un voyant ou un propulseur : il s'allume quand la mesure passe un seuil)"])
+		for f in partent:
+			lignes.append(["Fil vers " + nom_bout(String(f["vers"])), condition_txt(f)])
 	var support := String(e.get("fixe_a", ""))
 	var nom_support := nom_element(support)
 	lignes.append(["Posée sur", nom_support if nom_support != "" else "rien (elle flotte)"])
@@ -779,6 +785,18 @@ func lignes_electronique(id: String, p: Dictionary) -> Array:
 	return lignes
 
 
+## La condition d'un fil qui part d'un capteur : « radar1 en dessous de 50 m ».
+func condition_txt(f: Dictionary) -> String:
+	var nom := String(f.get("mesure", ""))
+	var unite := ""
+	for c in Capteurs.du_plan(plan.pieces):
+		for k in c["canaux"]:
+			if String(k["hel"]) == nom:
+				unite = " " + String(k["unite"])
+	return "%s %s %s%s" % [nom, "au-dessus de" if bool(f.get("au_dessus", true)) else "en dessous de",
+		nombre(float(f.get("seuil", 0.0)), 0 if is_equal_approx(float(f.get("seuil", 0.0)), roundf(float(f.get("seuil", 0.0)))) else 2), unite]
+
+
 ## « Pavé 1 », « — » (aucune touche).
 static func touche_txt(code: String) -> String:
 	if code == "":
@@ -824,6 +842,8 @@ func fiche_fil(id: String) -> Dictionary:
 		["Longueur", "%s (en ligne droite)" % longueur_txt(float(f["longueur"]))], ["Masse", masse_courte(m)],
 		["Puissance", "%s %% de la poussée maximale quand le signal vaut 1" % nombre(100.0 * float(f["gain"]))],
 		["Inversé", "oui : il pousse quand on n'appuie PAS" if bool(f["inverse"]) else "non"]]
+	if f.has("mesure"):
+		lignes.insert(4, ["Quand", condition_txt(f) + " (signal 1 ; sinon 0)"])
 	var e := effet_fil(f)
 	if not bool(f["inverse"]):
 		lignes.append(["À fond, il", effet_txt(e[0], e[1])])
@@ -860,6 +880,8 @@ func fiche_circuits() -> Dictionary:
 				val = "%s / %s" % [nom_touche_court(String(comp["touche_plus"])), nom_touche_court(String(comp["touche_moins"]))]
 			"voyant":
 				val = String(comp["couleur"])
+			"capteur":
+				val = "capteur · " + ", ".join(c.mesures_de(id))
 		lc.append(ligne_liste(String(comp["nom"]), val, -1.0, {"genre": "ajout", "id": id}))
 	if not lc.is_empty():
 		sections.append({"titre": "LES COMMANDES (clic : la choisir)", "liste": lc})
@@ -877,7 +899,7 @@ func fiche_circuits() -> Dictionary:
 		sections.append({"titre": "FILS IGNORÉS (un bout n'existe plus)", "liste": li})
 	return {"titre": "Les circuits du vaisseau", "sous_titre": "électronique · boutons, leviers, voyants, fils", "lignes": lignes,
 		"sections": sections,
-		"note": "Pose un bouton (catalogue : Pièces à poser › Électronique), puis tire un fil de ce bouton vers un propulseur, un moteur ou un voyant. Dans le jeu, la touche du bouton (ou un clic dessus depuis le cockpit) fait pousser ce qui y est relié. Un propulseur relié n'obéit plus qu'à ses fils."}
+		"note": "Pose un bouton (catalogue : Pièces à poser › Électronique), puis tire un fil de ce bouton vers un propulseur, un moteur ou un voyant. Dans le jeu, la touche du bouton (ou un clic dessus depuis le cockpit) fait pousser ce qui y est relié. Un propulseur relié n'obéit plus qu'à ses fils. Un fil peut aussi partir d'un capteur : il s'allume quand la mesure passe un seuil (exemple : altimètre radar en dessous de 50 m → voyant rouge)."}
 
 
 static func nom_touche_court(code: String) -> String:

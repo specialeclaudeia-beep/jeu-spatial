@@ -34,6 +34,12 @@ const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
+## 09/12/2026 : un fil qui part d'un capteur s'allume quand sa mesure passe un seuil. Seuil proposé d'office,
+## par type de capteur (on le change dans la fiche) : [seuil, au-dessus ?].
+const SEUILS_D_OFFICE := {"altimetre_radar": [50.0, false], "barometre": [50.0, false], "pitot": [100.0, true],
+	"thermometre": [1000.0, true], "capteur_cabine": [70.0, false], "centrale_navigation": [1000.0, false],
+	"accelerometre": [30.0, true], "gyroscope": [90.0, true]}
 
 const DOSSIER := "user://vaisseaux/"
 const HISTOIRE_MAX := 80                          # nombre de retours en arrière possibles
@@ -271,9 +277,11 @@ func ajouter(modele: String, reglages: Dictionary, xf: Transform3D, fixe_a := ""
 	_avant()
 	var r := Pieces.reglages_complets(modele, reglages)
 	# étape 9 : un bouton (un levier) reçoit une touche libre ; il n'a pas de jumelle
+	var donnees_ici := []
 	for cle in Pieces.cles_touches(modele):
 		if String(r[cle]) == "":
-			r[cle] = touche_libre()
+			r[cle] = touche_libre(donnees_ici)   # (un levier : deux touches différentes)
+		donnees_ici.append(String(r[cle]))
 	var jumelle := symetrie and absf(xf.origin.x) > SUR_L_AXE and not Pieces.electronique(modele)
 	var n := _numero_libre(modele)
 	var id := "%s_%d" % [modele, n]
@@ -570,10 +578,10 @@ func touche_permise(code: String, id := "", cle := "") -> String:
 
 
 ## La première touche proposée d'office qui n'est prise par rien ("" s'il n'y en a plus).
-func touche_libre() -> String:
+func touche_libre(deja_prises := []) -> String:
 	for k in TOUCHES_LIBRES:
 		var code := "p:%d" % k
-		if touche_permise(code).is_empty():
+		if touche_permise(code).is_empty() and not deja_prises.any(func(x): return meme_touche(String(x), code)):
 			return code
 	return ""
 
@@ -603,7 +611,7 @@ func _garder_fils(garder: Callable) -> void:
 func fil_possible(de: String, vers: String) -> String:
 	var p = plan()
 	if p.pieces_de_l_element(de, Plan.TYPES_SOURCES).is_empty():
-		return "un fil part d'un bouton ou d'un levier"
+		return "un fil part d'un bouton, d'un levier ou d'un capteur"
 	if de == vers:
 		return "un fil ne revient pas sur lui-même"
 	if p.pieces_de_l_element(vers, Plan.TYPES_CIBLES).is_empty():
@@ -639,6 +647,20 @@ func relier(de: String, vers: String, sym := false, reglages := {}) -> Array:
 			n += 1
 		var f := {"id": "fil_%d" % n, "de": String(pr[0]), "vers": String(pr[1]),
 			"gain": clampf(float(reglages.get("gain", 1.0)), 0.0, 1.0), "inverse": bool(reglages.get("inverse", false))}
+		# un fil qui part d'un capteur : sa mesure, son seuil (d'office : celui de son type)
+		var src: Array = plan().pieces_de_l_element(String(pr[0]), ["capteur"])
+		if not src.is_empty():
+			var modele := String(src[0].get("modele", src[0].get("modele_ajout", "")))
+			var d_office: Array = SEUILS_D_OFFICE.get(modele, [0.0, true])
+			var noms := []
+			if Capteurs.TYPES.has(modele):
+				for c in Capteurs.du_plan(plan().pieces):
+					if String(c["id"]) == String(pr[0]):
+						for k in c["canaux"]:
+							noms.append(String(k["hel"]))
+			f["mesure"] = String(reglages.get("mesure", noms[0] if not noms.is_empty() else ""))
+			f["seuil"] = float(reglages.get("seuil", d_office[0]))
+			f["au_dessus"] = bool(reglages.get("au_dessus", d_office[1]))
 		(donnees["circuits"]["fils"] as Array).append(f)
 		ids.append(f["id"])
 	_apres()
@@ -659,10 +681,19 @@ func delier(ids: Array) -> int:
 	return avant - fils().size()
 
 
-## Règle un fil : « gain » (0..1) ou « inverse » (vrai / faux).
+## Règle un fil : « gain » (0..1) ou « inverse » (vrai / faux) ; un fil de capteur : « mesure » (nom HEL),
+## « seuil » (nombre), « au_dessus » (vrai / faux).
 func regler_fil(id: String, cle: String, valeur) -> void:
 	var f := fil(id)
-	if f.is_empty() or not (cle in ["gain", "inverse"]):
+	if f.is_empty() or not (cle in ["gain", "inverse", "mesure", "seuil", "au_dessus"]):
+		return
+	if cle in ["mesure", "seuil", "au_dessus"]:
+		var nv = String(valeur) if cle == "mesure" else (float(valeur) if cle == "seuil" else bool(valeur))
+		if f.get(cle, null) != null and f[cle] == nv:
+			return
+		_avant()
+		fil(id)[cle] = nv
+		_apres()
 		return
 	var nouvelle = snappedf(clampf(float(valeur), 0.0, 1.0), 0.01) if cle == "gain" else bool(valeur)
 	if f.get(cle, null) != null and (is_equal_approx(float(f[cle]), float(nouvelle)) if cle == "gain" else bool(f[cle]) == nouvelle):

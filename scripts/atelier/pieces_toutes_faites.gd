@@ -462,7 +462,10 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 	var r := reglages_complets(modele, reglages)
 	if Capteurs.est_capteur(modele):
 		return [{"id": "capteur", "type": "bloc", "forme": "boite", "dimensions_m": _arr(dimensions_capteur(modele, _f(r, "masse_kg"))),
-			"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "capteur"}]
+			"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "capteur"},
+			# (09/12/2026, étape 9 : sa prise, d'où peut partir un fil vers un voyant ou un propulseur ; elle ne pèse pas)
+			{"id": "contact", "type": "capteur", "point": [0.0, 0.0, 0.0], "modele": modele,
+				"nom": id_ensemble if id_ensemble != "" else String(Capteurs.TYPES[modele]["nom"])}]
 	match modele:
 		"moteur_ionique":
 			var p := _f(r, "poussee_kn")
