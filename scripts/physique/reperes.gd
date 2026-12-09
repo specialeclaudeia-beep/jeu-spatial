@@ -459,6 +459,7 @@ func _regler_gravite(v, t_m: float) -> void:
 			v.rayon_planete = _maison["rayon_planete"]
 			v.relief = _maison["relief"]
 			v.eau_locale = Callable()
+			v.arbres_locaux = Callable()
 			v.omega_planete = _maison["omega_planete"]
 			v.atmosphere = _maison.get("atmosphere")
 			v.autres_astres = _maison["autres_astres"]
@@ -470,6 +471,7 @@ func _regler_gravite(v, t_m: float) -> void:
 	v.rayon_planete = 0.0
 	v.relief = Callable()
 	v.eau_locale = Callable()
+	v.arbres_locaux = Callable()
 	v.omega_planete = 0.0
 	v.atmosphere = null
 	v.angle_planete = 0.0
@@ -1079,6 +1081,7 @@ func entrer_lune(v) -> void:
 	v.rayon_planete = lune_rayon
 	v.atmosphere = null   # la lune n'a pas d'air
 	v.eau_locale = Callable()
+	v.arbres_locaux = Callable()
 	v.omega_planete = lune_orbite.vitesse_angulaire()
 	v.angle_planete = fposmod(lune_orbite.angle(t), TAU)
 	if lune_relief.is_valid():
@@ -1122,6 +1125,7 @@ var changements_planete := 0
 ## Hauteur du sol de la planète visitée, (x, y, z) dans son repère tournant (branché par le jeu sur le relief
 ## dessiné). Vide : sol lisse.
 var relief_planete := Callable()
+var arbres_planete := Callable()       # étape 6 : les arbres autour d'un point (troncs durs)
 var eau_planete := Callable()          # étape 5 : surface de l'eau (mer, lac, rivière) sous un point
 var rayon_entree_planete := 0.0
 var _avant_planete := {}
@@ -1279,6 +1283,8 @@ func entrer_planete(v, k: int) -> void:
 	v.atmosphere = AirPlanete.depuis_planete(p, r, om).activer_vent(Planetes.graine_relief(p)) if float(p.get("pression", 0.0)) != 0.0 else null
 	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
 	v.eau_locale = eau_planete if eau_planete.is_valid() and bool(p["sol"]) else Callable()
+	v.arbres_locaux = arbres_planete if arbres_planete.is_valid() and bool(p["sol"]) else Callable()
+	v.arbres_proches = PackedFloat64Array()
 	# les étoiles et les lunes, vues de la planète (elles bougent)
 	var autres := []
 	var ets: Array = systemes[courant]["etoiles"]
@@ -1323,6 +1329,7 @@ func sortir_planete(v) -> void:
 	v.sol_solide = true
 	v.niveau_mer = -1.0e30
 	v.eau_locale = Callable()
+	v.arbres_locaux = Callable()
 
 
 ## À chaque pas : entrer dans la sphère d'influence d'une planète du système, ou en sortir.

@@ -2052,6 +2052,7 @@ void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("points_lacs", "nombre"), &ArbreLumiere::points_lacs);
 	ClassDB::bind_method(D_METHOD("verifier_rivieres"), &ArbreLumiere::verifier_rivieres);
 	ClassDB::bind_method(D_METHOD("points_ruisseaux", "direction", "nombre"), &ArbreLumiere::points_ruisseaux);
+	ClassDB::bind_method(D_METHOD("arbres_autour", "autour", "rayon", "max"), &ArbreLumiere::arbres_autour);
 	ClassDB::bind_method(D_METHOD("regler_forme", "forme"), &ArbreLumiere::regler_forme);
 	ClassDB::bind_method(D_METHOD("get_rayon"), &ArbreLumiere::get_rayon);
 	ClassDB::bind_method(D_METHOD("get_relief_max"), &ArbreLumiere::get_relief_max);
@@ -2099,3 +2100,4 @@ void ArbreLumiere::_bind_methods() {
 }
 
 #include "climat_planete.inl"
+#include "arbres_planete.inl"

@@ -34,6 +34,7 @@ const AtmoLumiere = preload("res://scripts/lumiere/atmosphere_lumiere.gd")
 const Planetes = preload("res://scripts/galaxie/planetes.gd")
 const AnneauxDessin = preload("res://scripts/anneaux/anneaux_dessin.gd")
 const Anneaux = preload("res://scripts/galaxie/anneaux.gd")
+const ArbresDessin = preload("res://scripts/forets/arbres_dessin.gd")
 
 const GRAINE := 7                         # la même planète que dans le labo
 const VERS_SOLEIL := Vector3(1.0, 0.25, 0.2)
@@ -176,6 +177,8 @@ var visite := {}                        # la planète visitée (planetes.gd), vi
 var base_monde := Basis.IDENTITY
 ## Les anneaux de la géante visitée (scripts/anneaux/anneaux_dessin.gd), ou null.
 var anneaux: Node3D = null
+## Les arbres de la planète visitée (étape 6 : scripts/forets/arbres_dessin.gd), ou null.
+var arbres: Node3D = null
 var _an_q0 := Vector3.ZERO
 var _an_n := Vector3.UP
 var _an_s := Vector3.UP
@@ -253,6 +256,11 @@ func visiter(p: Dictionary) -> void:
 	atmo.regler(_optique)
 	visite = p
 	_retirer_anneaux()
+	if p.has("climat") and float(p["climat"]["foret"]) > 0.0 and pv.arbre.has_method("arbres_autour"):
+		arbres = ArbresDessin.new()
+		arbres.name = "Arbres"
+		arbres.regler(pv.arbre)
+		add_child(arbres)
 	var an: Dictionary = p.get("anneaux", {})
 	if not an.is_empty():
 		anneaux = AnneauxDessin.new()
@@ -270,6 +278,9 @@ func _retirer_anneaux() -> void:
 	if anneaux:
 		anneaux.queue_free()
 		anneaux = null
+	if arbres:
+		arbres.queue_free()
+		arbres = null
 
 
 func revenir_maison() -> void:
@@ -458,6 +469,13 @@ func niveau_eau_planete(x: float, y: float, z: float) -> float:
 	return float(planete.arbre.niveau_eau(PackedFloat64Array([x, y, z])))
 
 
+## Étape 6 : les arbres autour du point « autour » (repère de la planète), voir ArbreLumiere.arbres_autour.
+func arbres_planete(autour: PackedFloat64Array, r: float, n: int) -> PackedFloat64Array:
+	if not avec_planete or visite.is_empty() or not planete.arbre.has_method("arbres_autour"):
+		return PackedFloat64Array()
+	return planete.arbre.arbres_autour(autour, r, n)
+
+
 ## Même chose, (x, y, z) donné dans le repère de la planète (pour la physique, qui fait elle-même la rotation).
 func hauteur_sol_planete(x: float, y: float, z: float) -> float:
 	if not avec_planete:
@@ -525,6 +543,8 @@ func mettre_a_jour(delta: float, oeil64: PackedFloat64Array, vitesse: Vector3, b
 		else:
 			oeil_planete = _dans_repere(rot_planete, oeil64[0], oeil64[1], oeil64[2])
 		altitude_oeil = d - rayon - planete.hauteur_sol(oeil_planete)
+		if arbres:
+			arbres.mettre_a_jour(rot_planete, oeil_planete, altitude_oeil)
 	if lune:
 		_placer_lune()
 		loin = maxf(loin, sqrt((pos_lune[0] - oeil64[0]) ** 2 + (pos_lune[1] - oeil64[1]) ** 2

@@ -221,6 +221,7 @@ public:
 	PackedFloat64Array points_lacs(int p_max) const;
 	PackedFloat64Array verifier_rivieres() const;
 	PackedFloat64Array points_ruisseaux(const PackedFloat64Array &p_direction, int p_max) const;
+	PackedFloat64Array arbres_autour(const PackedFloat64Array &p_autour, double p_rayon, int p_max) const;
 	// Sol sans rivières (le relief des plaques et des détails seuls).
 	double hauteur_nue(const lumiere::Vec3d &dir, int octaves) const;
 	lumiere::EauLieu eau_lieu(const lumiere::Vec3d &d, double h_nat, double flou) const;

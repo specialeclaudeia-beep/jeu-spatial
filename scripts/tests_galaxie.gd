@@ -886,6 +886,7 @@ func _tests_climat() -> void:
 		if lc.size() > 7 and lc[7] > 0.5:
 			foret += 1
 	_resultat(foret > 5, "Forêts selon le climat", "%d lieux sur 400 en forêt" % foret)
+	_tests_arbres_cpp(a)
 	# sans climat : rien ne change (la Terre de la maison, les planètes sans plaques)
 	var b := ArbreLumiere.new()
 	b.configurer(6.371e6, 4242, 256)
@@ -893,6 +894,212 @@ func _tests_climat() -> void:
 	var vide: PackedFloat64Array = b.regler_climat(PackedFloat64Array([288.0, 0.15, 3.0, 1.0, 1.0]))
 	_resultat(vide.is_empty() and not b.a_un_climat() and b.hauteur_sol(PackedFloat64Array([0.3, 0.8, -0.52])) == h0,
 		"Sans plaques : pas de climat", "relief inchangé")
+
+
+## ÉTAPE 6 DES PLANÈTES : les arbres, posés sur le vrai sol, toujours les mêmes.
+func _tests_arbres_cpp(a) -> void:
+	var lieu := PackedFloat64Array()
+	for i in 4000:
+		var d := Vector3(sin(i * 1.3), cos(i * 0.71), sin(i * 0.53)).normalized()
+		var dd := PackedFloat64Array([d.x, d.y, d.z])
+		var lc: PackedFloat64Array = a.lieu_climat(dd)
+		if lc.size() > 7 and lc[7] > 0.7 and float(a.niveau_eau(dd)) < float(a.hauteur_sol(dd)) - 1.0:
+			lieu = dd
+			break
+	if lieu.is_empty():
+		_resultat(false, "Arbres", "aucune forêt trouvée")
+		return
+	var rr := 6.371e6 + float(a.hauteur_sol(lieu))
+	var an := PackedFloat64Array([lieu[0] * rr, lieu[1] * rr, lieu[2] * rr])
+	var t0 := Time.get_ticks_usec()
+	var l: PackedFloat64Array = a.arbres_autour(an, 100.0, 5000)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var n := l.size() / 8
+	var pieds_ok := 0
+	var secs := 0
+	var h_moy := 0.0
+	for i in n:
+		var pp := Vector3(an[0] + l[i * 8], an[1] + l[i * 8 + 1], an[2] + l[i * 8 + 2])
+		var dir := pp.normalized()
+		var dd := PackedFloat64Array([dir.x, dir.y, dir.z])
+		var sol: float = a.hauteur_sol(dd)
+		var pied := sqrt(float(an[0] + l[i * 8]) ** 2 + float(an[1] + l[i * 8 + 1]) ** 2 + float(an[2] + l[i * 8 + 2]) ** 2) - 6.371e6
+		if absf(pied - sol) < 0.5:
+			pieds_ok += 1
+		if float(a.niveau_eau(dd)) < sol:
+			secs += 1
+		h_moy += l[i * 8 + 3]
+	h_moy /= maxf(n, 1)
+	var par_ha := n / (PI * 100.0 * 100.0 / 10000.0)
+	var l2: PackedFloat64Array = a.arbres_autour(an, 100.0, 5000)
+	_resultat(n > 50 and pieds_ok == n and secs == n and l2 == l and h_moy > 10.0 and h_moy < 45.0 and par_ha < 250.0,
+		"Arbres posés sur le vrai sol", "%d arbres à moins de 100 m (%.0f par hectare), hauteur moyenne %.0f m ; pieds sur le sol : %d / %d ; hors de l'eau : %d / %d ; les mêmes au 2e calcul : %s ; %.0f ms" % [
+			n, par_ha, h_moy, pieds_ok, n, secs, n, str(l2 == l), ms])
+	# les mêmes arbres vus d'un autre point (le dessin et la physique ne demandent pas au même endroit)
+	var an2 := PackedFloat64Array([an[0] + 30.0, an[1], an[2] - 20.0])
+	var l3: PackedFloat64Array = a.arbres_autour(an2, 100.0, 5000)
+	var communs := 0
+	var vus := {}
+	for i in l3.size() / 8:
+		vus[Vector3i(roundi(an2[0] + l3[i * 8]), roundi(an2[1] + l3[i * 8 + 1]), roundi(an2[2] + l3[i * 8 + 2]))] = true
+	var proches := 0
+	for i in n:
+		var pp := Vector3(l[i * 8], l[i * 8 + 1], l[i * 8 + 2])
+		if (pp - Vector3(30.0, 0.0, -20.0)).length() < 60.0:
+			proches += 1
+			if vus.has(Vector3i(roundi(an[0] + l[i * 8]), roundi(an[1] + l[i * 8 + 1]), roundi(an[2] + l[i * 8 + 2]))):
+				communs += 1
+	_resultat(proches > 10 and communs == proches, "Arbres : les mêmes vus de partout", "%d / %d arbres retrouvés depuis un point 36 m plus loin" % [communs, proches])
+	# une planète sans vie : pas d'arbres
+	var b := ArbreLumiere.new()
+	b.configurer(6.371e6, 4242, 256)
+	b.regler_mers(20, 0.33, 2600.0 * 4.0 * PI * 6.371e6 * 6.371e6, 1)
+	b.regler_climat(PackedFloat64Array([288.0, 0.15, 3.0, 0.0, 1.0]))
+	_resultat((b.arbres_autour(an, 100.0, 5000) as PackedFloat64Array).is_empty(), "Sans vie : pas d'arbres", "aucun arbre")
+	# le dessin : trois sortes d'arbres, ~70 triangles chacun
+	var ArbresDessin = load("res://scripts/forets/arbres_dessin.gd")
+	var tri := 0
+	for g in 3:
+		var m: ArrayMesh = ArbresDessin.maillage(g)
+		tri += m.surface_get_array_len(0) / 3
+	var fab: Array = ArbresDessin._fabriquer(a, an)
+	var nb: int = fab[3][0] + fab[3][1] + fab[3][2]
+	_resultat(tri < 400 and nb > 50 and (fab[0] as PackedFloat32Array).size() == fab[3][0] * 16 and (fab[1] as PackedFloat32Array).size() == fab[3][1] * 16 and (fab[2] as PackedFloat32Array).size() == fab[3][2] * 16,
+		"Arbres : dessin léger", "%d triangles pour les 3 sortes ; %d arbres prêts à dessiner (conifères %d, feuillus %d, tropicaux %d)" % [tri, nb, fab[3][0], fab[3][1], fab[3][2]])
+
+
+## Étape 6 : un tronc d'arbre est dur (le vaisseau rebondit doucement, ou s'écrase s'il le tape trop vite).
+func _tests_arbres_vol(jeu, p: Dictionary, pres: Vector3) -> void:
+	var l = jeu.lumiere
+	var v = jeu.vaisseau
+	var arbre = l.planete.arbre
+	if not arbre.has_method("arbres_autour") or not arbre.a_un_climat():
+		_resultat(true, "Arbres : chocs (pas de climat sur cette planète)", "%s : sauté" % p["nom"])
+		return
+	# une forêt, le plus près possible de pres
+	var r: float = l.rayon
+	var lieu := PackedFloat64Array()
+	var meilleur := -2.0
+	for i in 20000:
+		var zf := 1.0 - (2.0 * i + 1.0) / 20000.0
+		var rf := sqrt(maxf(0.0, 1.0 - zf * zf))
+		var d := Vector3(rf * cos(i * 2.39996323), zf, rf * sin(i * 2.39996323))
+		if d.dot(pres) <= meilleur:
+			continue
+		var dd := PackedFloat64Array([d.x, d.y, d.z])
+		var lc: PackedFloat64Array = arbre.lieu_climat(dd)
+		if lc.size() > 7 and lc[7] > 0.6 and float(arbre.niveau_eau(dd)) < float(arbre.hauteur_sol(dd)) - 1.0:
+			lieu = dd
+			meilleur = d.dot(pres)
+	if lieu.is_empty():
+		_resultat(true, "Arbres : chocs (pas de forêt sur cette planète)", "%s : forêts %d %%" % [p["nom"], roundi(100.0 * float(p.get("climat", {}).get("foret", 0.0)))])
+		return
+	var rr := r + float(arbre.hauteur_sol(lieu))
+	var an := PackedFloat64Array([lieu[0] * rr, lieu[1] * rr, lieu[2] * rr])
+	var la: PackedFloat64Array = arbre.arbres_autour(an, 80.0, 400)
+	# un grand arbre, et la direction d'approche où rien d'autre ne gêne (le plus seul possible)
+	var k := -1
+	for i in la.size() / 8:
+		if la[i * 8 + 3] > 15.0:
+			k = i
+			break
+	if k < 0:
+		_resultat(false, "Arbres : chocs", "pas de grand arbre trouvé (%d arbres)" % [la.size() / 8])
+		return
+	var tp := PackedFloat64Array([an[0] + la[k * 8], an[1] + la[k * 8 + 1], an[2] + la[k * 8 + 2]])
+	var up := Vector3(tp[0], tp[1], tp[2]).normalized()
+	var e := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
+	# la physique ne lit que les troncs, et seulement celui-là pour cet essai
+	var tous: Callable = v.arbres_locaux
+	var seul := PackedFloat64Array()
+	seul.resize(8)
+	for j in 8:
+		seul[j] = la[k * 8 + j]
+	seul[0] = tp[0]
+	seul[1] = tp[1]
+	seul[2] = tp[2]
+	v.arbres_locaux = func(autour: PackedFloat64Array, _r: float, _n: int) -> PackedFloat64Array:
+		var o := seul.duplicate()
+		o[0] -= autour[0]
+		o[1] -= autour[1]
+		o[2] -= autour[2]
+		return o
+	# 1. Doucement (1,5 m/s) contre le tronc, à 7 m du sol : il rebondit, sans dégâts
+	var res := []
+	for vitesse in [1.5, 20.0]:
+		v.poser_au_sol(Vector3(lieu[0], lieu[1], lieu[2]), e)
+		await _attendre(2)
+		# on cherche la distance du premier contact (le vaisseau tourné vers le tronc, nez devant)
+		var dist := 25.0
+		var contact := -1.0
+		while dist > 0.5:
+			_placer_pres_arbre(v, tp, up, e, dist, 7.0, 0.0)
+			v._arbres_ancre = PackedFloat64Array()
+			v._forces_arbres(Basis(v.orientation))
+			if v.arbres_touches > 0:
+				contact = dist
+				break
+			dist -= 0.1
+		if contact < 0.0:
+			res.append("pas de contact trouvé")
+			continue
+		v._arbres_touches.clear()
+		v.ecrase = false
+		v.vitesse_impact = 0.0
+		var depart: float = contact + (0.3 if vitesse < 5.0 else 6.0)
+		_placer_pres_arbre(v, tp, up, e, depart, 7.0, vitesse)
+		var touche := false
+		for f in 40:
+			await _attendre(1)
+			touche = touche or v.arbres_touches > 0
+		var vr: float = _vitesse_vers_arbre(v, tp, e)
+		res.append([touche, bool(v.ecrase), v.vitesse_impact, vr])
+	v.arbres_locaux = tous
+	v.ecrase = false
+	var doux = res[0]
+	var fort = res[1]
+	var ok_doux: bool = doux is Array and doux[0] and not doux[1] and doux[3] < 0.5
+	var ok_fort: bool = fort is Array and fort[0] and fort[1]
+	_resultat(ok_doux and ok_fort, "Arbres : un tronc est dur",
+		"à 1,5 m/s : %s ; à 20 m/s : %s (limite de la coque %.0f m/s) ; arbre de %.0f m, tronc de %.0f cm" % [
+			("touché, écrasé %s, choc %.1f m/s, vitesse vers le tronc après %.1f m/s" % [str(doux[1]), doux[2], doux[3]]) if doux is Array else str(doux),
+			("touché, écrasé %s, choc %.1f m/s" % [str(fort[1]), fort[2]]) if fort is Array else str(fort),
+			v.choc_max_coque, la[k * 8 + 3], 100.0 * la[k * 8 + 4]])
+
+
+## Place le vaisseau (nez vers le tronc) à dist m du tronc, à haut m du pied, avec la vitesse vit vers le tronc
+## (plus celle du sol, qui tourne avec la planète). tp = pied de l'arbre (repère de la planète).
+func _placer_pres_arbre(v, tp: PackedFloat64Array, up: Vector3, e: Vector3, dist: float, haut: float, vit: float) -> void:
+	var c := cos(v.angle_planete)
+	var s := sin(v.angle_planete)
+	var x: float = tp[0] + (up.x * haut + e.x * dist)
+	var y: float = tp[1] + (up.y * haut + e.y * dist)
+	var z: float = tp[2] + (up.z * haut + e.z * dist)
+	# repère de la planète → repère de la physique
+	v.px = c * x + s * z
+	v.py = y
+	v.pz = -s * x + c * z
+	var ep := Vector3(c * e.x + s * e.z, e.y, -s * e.x + c * e.z)
+	var upp := Vector3(c * up.x + s * up.z, up.y, -s * up.x + c * up.z)
+	var w: float = v.omega_planete
+	var vs := Vector3(w * v.pz, 0.0, -w * v.px)
+	var vv: Vector3 = vs - ep * vit
+	v.vx = vv.x
+	v.vy = vv.y
+	v.vz = vv.z
+	v._lire_vitesse()
+	# nez (−Z) vers le tronc, haut (+Y) vers le ciel
+	v.orientation = Quaternion(Basis(upp.cross(ep).normalized(), upp, ep).orthonormalized())
+	v.omega = Vector3.ZERO
+
+
+func _vitesse_vers_arbre(v, tp: PackedFloat64Array, e: Vector3) -> float:
+	var c := cos(v.angle_planete)
+	var s := sin(v.angle_planete)
+	var ep := Vector3(c * e.x + s * e.z, e.y, -s * e.x + c * e.z)
+	var w: float = v.omega_planete
+	var rel := Vector3(v.vx, v.vy, v.vz) - Vector3(w * v.pz, 0.0, -w * v.px)
+	return -rel.dot(ep)
 
 
 ## ÉTAPE 4 DES PLANÈTES : continents et mers (plaques, niveau de la mer selon l'eau, surface d'eau, physique).
@@ -1081,6 +1288,7 @@ func _tests_aller_planete() -> void:
 		"Posé sur la planète", "au sol : %s ; pesanteur %.2f m/s² (planète : %.2f) ; air %.3f bar (sol : %.3f) ; œil à %.1f m du sol dessiné" % [
 			str(v.au_sol), g_sol, float(p["gravite"]), p_air / 1.0e5, float(p["pression"]), sol_vu])
 	await _tests_mers(jeu, p, lieu_mer)
+	await _tests_arbres_vol(jeu, p, lieu)
 	# la sauvegarde du vol garde la planète : on s'en va, on recharge, on y est de nouveau, posé
 	var d_vol: Dictionary = load("res://scripts/sauvegarde_vol.gd").etat(jeu)
 	var alt_avant: float = v.altitude()
