@@ -698,6 +698,15 @@ EauLieu ArbreLumiere::eau_lieu(const Vec3d &d, double h_nat, double flou) const 
 		e.eau = -1.0e30;
 		e.glace = 1;
 	}
+	// 6. Étape 7 : les crevasses des glaciers (sur la terre ferme, hors de l'eau)
+	if (e.eau < e.sol && e.glace == 0) {
+		float bleu = 0;
+		double cr = crevasse(d, c, e.sol, flou, bleu);
+		if (cr > 0.0) {
+			e.sol -= cr;
+			e.crevasse = bleu;
+		}
+	}
 	return e;
 }
 
@@ -787,6 +796,9 @@ void ArbreLumiere::couleur_climat(const Vec3d &d, double h, double cos_pente, co
 	const double NEIGE[3] = { 0.78, 0.8, 0.85 }, GLACE[3] = { 0.55, 0.64, 0.72 };
 	vers(NEIGE, neige, 1.0);
 	if (e.glace > 0) vers(GLACE, 1.0, 1.0);
+	// parois des crevasses : glace bleue (la neige tassée a perdu son air, elle absorbe le rouge)
+	const double BLEU[3] = { 0.12, 0.32, 0.48 };
+	vers(BLEU, e.crevasse, 1.0);
 	for (int i = 0; i < 3; i++) albedo[i] = (float)std::clamp(c[i], 0.0, 0.9);
 }
 
@@ -820,6 +832,7 @@ PackedFloat64Array ArbreLumiere::lieu_climat(const PackedFloat64Array &p) const 
 	r.push_back(fo);
 	r.push_back(e.riviere);
 	r.push_back(hn);
+	r.push_back(e.crevasse);
 	return r;
 }
 

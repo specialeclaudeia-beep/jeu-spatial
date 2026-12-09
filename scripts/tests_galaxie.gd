@@ -887,6 +887,7 @@ func _tests_climat() -> void:
 			foret += 1
 	_resultat(foret > 5, "Forêts selon le climat", "%d lieux sur 400 en forêt" % foret)
 	_tests_arbres_cpp(a)
+	_tests_crevasses(a)
 	# sans climat : rien ne change (la Terre de la maison, les planètes sans plaques)
 	var b := ArbreLumiere.new()
 	b.configurer(6.371e6, 4242, 256)
@@ -894,6 +895,75 @@ func _tests_climat() -> void:
 	var vide: PackedFloat64Array = b.regler_climat(PackedFloat64Array([288.0, 0.15, 3.0, 1.0, 1.0]))
 	_resultat(vide.is_empty() and not b.a_un_climat() and b.hauteur_sol(PackedFloat64Array([0.3, 0.8, -0.52])) == h0,
 		"Sans plaques : pas de climat", "relief inchangé")
+
+
+## Étape 7 : une crevasse de glacier trouvée en parcourant des lignes sur les glaces (ou rien) :
+## [direction (PackedFloat64Array), profondeur (m), largeur vue le long de la ligne (m), nombre de lignes parcourues].
+static func crevasse_trouvee(a, max_lignes := 60, soleil := Vector3.ZERO) -> Array:
+	var lignes := 0
+	var meilleure := [PackedFloat64Array(), 0.0, 0.0, 0]
+	var vues := 0
+	for i in 3000:
+		var d := Vector3(sin(i * 1.7 + 0.3), cos(i * 0.37), sin(i * 0.91 - 0.2)).normalized()
+		var dd := PackedFloat64Array([d.x, d.y, d.z])
+		if soleil != Vector3.ZERO and (d.dot(soleil) < 0.3 or d.dot(soleil) > 0.75):
+			continue
+		var lc: PackedFloat64Array = a.lieu_climat(dd)
+		if lc.size() < 11 or lc[0] > 266.0 or float(lc[5]) > 0.0 or float(a.niveau_eau(dd)) > float(lc[2]) - 5.0:
+			continue
+		lignes += 1
+		if lignes > max_lignes:
+			break
+		var t := d.cross(Vector3(0.3, 0.9, 0.1)).normalized()
+		var dedans := 0
+		var avant := 0.0
+		var fond := 1.0e30
+		var lieu := PackedFloat64Array()
+		for k in 500:
+			var q := (d * 6.0e6 + t * float(k)).normalized()
+			var l2: PackedFloat64Array = a.lieu_climat(PackedFloat64Array([q.x, q.y, q.z]))
+			if l2.size() > 10 and l2[10] > 0.3:
+				dedans += 1
+				if l2[2] < fond:
+					fond = l2[2]
+					lieu = PackedFloat64Array([q.x, q.y, q.z])
+			elif dedans > 0:
+				# une crevasse traversée : profondeur = le bord moins le fond
+				vues += 1
+				var pr := minf(avant, float(l2[2])) - fond
+				if pr > float(meilleure[1]):
+					meilleure = [lieu, pr, float(dedans), lignes]
+				dedans = 0
+				fond = 1.0e30
+				if vues >= 12:
+					return meilleure
+			else:
+				avant = l2[2]
+	meilleure[3] = lignes
+	return meilleure
+
+
+func _tests_crevasses(a) -> void:
+	var t0 := Time.get_ticks_usec()
+	var c := crevasse_trouvee(a)
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var lieu: PackedFloat64Array = c[0]
+	if lieu.is_empty():
+		_resultat(false, "Crevasses des glaciers", "aucune trouvée sur %d lignes de 500 m" % c[3])
+		return
+	var sol: float = a.hauteur_sol(lieu)
+	var lc: PackedFloat64Array = a.lieu_climat(lieu)
+	_resultat(c[1] > 5.0 and c[1] <= 30.0 and c[2] < 15.0 and absf(sol - lc[2]) < 0.01,
+		"Crevasses creusées dans les glaciers", "%.1f m de profondeur, %.0f m de large le long de la ligne, à %.0f °C ; le sol de la physique la suit : %s (%d lignes, %.0f ms)" % [
+			c[1], c[2], lc[0] - 273.15, str(absf(sol - lc[2]) < 0.01), c[3], ms])
+	# pas de crevasse là où il fait doux
+	var chaud := 0
+	for i in 300:
+		var d := Vector3(sin(i * 1.3), cos(i * 0.71) * 0.3, sin(i * 0.53)).normalized()
+		var l3: PackedFloat64Array = a.lieu_climat(PackedFloat64Array([d.x, d.y, d.z]))
+		if l3.size() > 10 and l3[0] > 278.0 and l3[10] > 0.0:
+			chaud += 1
+	_resultat(chaud == 0, "Pas de crevasses hors des glaciers", "%d lieux tempérés avec une crevasse (0 attendu)" % chaud)
 
 
 ## ÉTAPE 6 DES PLANÈTES : les arbres, posés sur le vrai sol, toujours les mêmes.
