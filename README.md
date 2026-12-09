@@ -377,7 +377,7 @@ Disposition par défaut :
 | vol vertical (décollage / atterrissage) | F | bouton micro |
 | zoom pour lire les instruments (maintenir) | B | L3 (enfoncer le stick gauche) |
 | pause | P | Carré |
-| cacher / montrer l'aide | H | Rond |
+| affichage : épuré → touches → tous les chiffres du vol | H | Rond |
 | recommencer / remettre en orbite | R / O | Créer |
 | temps ×1, ×10, ×100, ×1000, ×10 000, ×100 000 ; loin des astres ×1 million, ×10 millions | 1 2 3 4 5 6 ; 9 0 | croix directionnelle gauche / droite (moins / plus vite) |
 | puissance des moteurs : moins / plus (÷10 / ×10, de ×1 à ×100 000) | 7 / 8 | — (à choisir avec F2) |
