@@ -740,6 +740,17 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   une planète gelée (un sol pour la physique). Physique (`vaisseau_physique._forces_eau`) : poussée d'Archimède,
   freinage de l'eau et des vagues, écrasé si on entre dans l'eau à plus de 5 × la limite de la coque sur le sol.
   La Terre de la maison ne change pas. Captures : `outils/captures_mers.gd`.
+- Climat, rivières, lacs (étape 5 des planètes) : grille de 80 × 80 cases par face (`climat_planete.inl`,
+  `ArbreLumiere.regler_climat`) : température, pluie selon le vent, écoulement vers la mer ; rivières creusées dans le
+  vrai sol (largeur et profondeur selon le débit, méandres), lacs (salés sans sortie), ruisseaux et étangs de près,
+  couleurs du sol par biome. Le vaisseau flotte sur les lacs et rivières (`vaisseau_physique.eau_locale`).
+  Captures : `outils/captures_climat.gd`.
+- Forêts (étape 6 des planètes) : de vrais arbres sur une grille fixe de la planète (`arbres_planete.inl`,
+  `ArbreLumiere.arbres_autour` : un arbre au plus par case de 7 m, selon la forêt du lieu, la pente et l'eau), le pied
+  sur le vrai sol. Dessin (`scripts/forets/`) : trois MultiMesh (conifères, feuillus, tropicaux), 5 000 arbres au plus
+  dans 350 m, refaits sur un fil de calcul tous les 60 m, rien au-dessus de 1 500 m. Physique
+  (`vaisseau_physique._forces_arbres`) : les troncs sont durs (écrasé au-delà de la limite de la coque) ; un arbre
+  dans lequel `poser_au_sol` place le vaisseau est ignoré. Captures : `outils/captures_arbres.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

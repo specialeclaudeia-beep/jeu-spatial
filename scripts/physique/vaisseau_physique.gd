@@ -1232,7 +1232,9 @@ func pas(dt: float) -> void:
 ## Vrai si, pendant un pas de dt secondes, le vaisseau peut arriver près du sol : le pas y est alors
 ## découpé en morceaux de PAS_SOL (le jeu s'en sert aussi pour limiter l'accélération du temps).
 func pres_du_sol(dt: float) -> bool:
-	return rayon_planete > 0.0 and altitude() < HAUTEUR_DECOUPE + vitesse() * dt
+	# (étape 6 : au-dessus d'une forêt, les cimes montent jusqu'à 45 m)
+	var hd := HAUTEUR_DECOUPE + (50.0 if not arbres_proches.is_empty() else 0.0)
+	return rayon_planete > 0.0 and altitude() < hd + vitesse() * dt
 
 
 const DENSE_U := 1.0e-6        # au-delà de G·M/(r·c²) = 10⁻⁶ (bord du Soleil : 2·10⁻⁶), on découpe
@@ -1327,6 +1329,11 @@ func _pas_corps(dt: float) -> void:
 		couple += eau[1]
 	elif not _points_mouilles.is_empty():
 		_points_mouilles.clear()
+	# étape 6 des planètes : les troncs des arbres
+	if arbres_locaux.is_valid() and rayon_planete > 0.0:
+		var ar := _forces_arbres(base)
+		a_p += (ar[0] as Vector3) / masse
+		couple += ar[1]
 	# l'air : traînée, portance (forces sur les ailes, les dérives et la coque) et échauffement
 	if atmosphere != null and rayon_planete > 0.0:
 		var f_air := _forces_air(base, dt)
@@ -2289,6 +2296,120 @@ func _forces_eau(base: Basis, dt: float) -> Array:
 	return [f_monde, couple]
 
 
+## Étape 6 des planètes (09/12/2026) : les ARBRES. Ce sont les mêmes que ceux qu'on voit (ArbreLumiere.arbres_autour,
+## grille fixe de la planète). Le tronc est un poteau dur, comme le sol : on rebondit dessus, et une coque qui
+## le tape plus vite que choc_max_coque est écrasée. Un tronc de 30 m (45 cm de rayon) tient environ 600 kN à 5 m
+## de haut : plus que ce que la coque supporte, il ne casse donc pas avant elle. Les branches de la couronne
+## plient et cassent : elles ne retiennent pas le vaisseau (pas de force).
+var arbres_locaux := Callable()          # (point du repère de la planète, rayon, max) → liste de arbres_autour
+var arbres_proches := PackedFloat64Array()
+var _arbres_ancre := PackedFloat64Array()
+var _arbres_touches := {}
+var arbres_touches := 0                  # troncs touchés en ce moment (lecture : tests, son)
+# poser_au_sol est un saut (essais, départ) : un arbre qui se trouve alors dans le vaisseau est ignoré
+var _arbres_ignores := {}
+var _arbres_pose := false
+const ARBRES_RAYON := 60.0               # m : arbres lus autour du vaisseau
+const ARBRES_REFAIRE := 15.0             # m : relus quand le vaisseau a bougé de plus que ça
+
+
+func _forces_arbres(base: Basis) -> Array:
+	var f_monde := Vector3.ZERO
+	var couple := Vector3.ZERO
+	var r_c := sqrt(px * px + py * py + pz * pz)
+	var portee: float = aero.longueur + 2.0
+	if r_c - rayon_planete - hauteur_sol(px, py, pz) > 50.0 + portee:
+		if not arbres_proches.is_empty():
+			arbres_proches = PackedFloat64Array()
+			_arbres_ancre = PackedFloat64Array()
+		arbres_touches = 0
+		_arbres_touches.clear()
+		_arbres_pose = false
+		return [f_monde, couple]
+	var ici := _vers_planete_64(px, py, pz)
+	if _arbres_ancre.size() != 3 or _ecart2(ici, _arbres_ancre) > ARBRES_REFAIRE * ARBRES_REFAIRE:
+		_arbres_ancre = ici
+		arbres_proches = arbres_locaux.call(ici, ARBRES_RAYON, 600)
+	var n_a := arbres_proches.size() / 8
+	if n_a == 0:
+		arbres_touches = 0
+		_arbres_pose = false
+		return [f_monde, couple]
+	var c := cos(angle_planete)
+	var s := sin(angle_planete)
+	var dx := float(ici[0] - _arbres_ancre[0])
+	var dy := float(ici[1] - _arbres_ancre[1])
+	var dz := float(ici[2] - _arbres_ancre[2])
+	var pts: Array = []
+	for r in roues:
+		pts.append(r)
+	for p in coque_points:
+		pts.append(p)
+	if pts.is_empty():
+		pts.append(centre_gravite)
+	# rayon d'un point de contact : la coque entre deux points (sinon un tronc fin passerait entre eux)
+	var r_pt := clampf(0.6 * sqrt(PI * aero.longueur * aero.longueur / pts.size()), 0.3, 1.5)
+	var k_coque := minf(1.0, 0.5 * masse / (maxf(pts.size(), 1) * amorti_coque * PAS_SOL)) if amorti_coque > 0.0 else 1.0
+	var vit := Vector3(vx, vy, vz)
+	var deja := _arbres_touches
+	_arbres_touches = {}
+	for i in n_a:
+		# l'arbre, vu du centre de gravité, dans le repère de la physique
+		var ox := float(arbres_proches[i * 8]) - dx
+		var oy := float(arbres_proches[i * 8 + 1]) - dy
+		var oz := float(arbres_proches[i * 8 + 2]) - dz
+		var t := Vector3(c * ox + s * oz, oy, -s * ox + c * oz)
+		var hh := float(arbres_proches[i * 8 + 3])
+		if t.length() > portee + hh:
+			continue
+		var rt := float(arbres_proches[i * 8 + 4])
+		var bx := float(_arbres_ancre[0]) + float(arbres_proches[i * 8])
+		var by := float(_arbres_ancre[1]) + float(arbres_proches[i * 8 + 1])
+		var bz := float(_arbres_ancre[2]) + float(arbres_proches[i * 8 + 2])
+		var cle_arbre := Vector3i(roundi(bx), roundi(by), roundi(bz))
+		if _arbres_ignores.has(cle_arbre):
+			continue
+		var up := Vector3(c * bx + s * bz, by, -s * bx + c * bz).normalized()
+		for k in pts.size():
+			var r_corps: Vector3 = (pts[k] as Vector3) - centre_gravite
+			var r_monde: Vector3 = base * r_corps
+			var rel := r_monde - t
+			var h := rel.dot(up)
+			if h < 0.0 or h > hh * 0.85:
+				continue
+			var hor := rel - up * h
+			var dist := hor.length()
+			var r_tronc := rt * (1.0 - 0.6 * h / hh)
+			var pen := r_tronc + r_pt - dist
+			if pen <= 0.0 or dist < 1e-4:
+				continue
+			if _arbres_pose:
+				_arbres_ignores[cle_arbre] = true
+				break
+			var n := hor / dist
+			var q := Vector3(px, py, pz) + r_monde
+			var v_sol := Vector3(omega_planete * q.z, 0.0, -omega_planete * q.x)
+			var v_point: Vector3 = vit + base * omega.cross(r_corps) - v_sol
+			var vn := v_point.dot(n)
+			var cle := i * 4096 + k
+			if not deja.has(cle) and vn < 0.0:
+				vitesse_impact = maxf(vitesse_impact, -vn)
+				if -vn > choc_max_coque:
+					ecrase = true
+			_arbres_touches[cle] = true
+			var fn := maxf((raideur_coque * pen - amorti_coque * vn) * k_coque, 0.0)
+			# frottement le long de l'écorce
+			var vt := v_point - n * vn
+			var f := n * fn
+			if vt.length() > 1e-3:
+				f -= vt.normalized() * minf(0.5 * fn, masse * vt.length() / PAS_SOL / pts.size())
+			f_monde += f
+			couple += r_corps.cross(base.inverse() * f)
+	_arbres_pose = false
+	arbres_touches = _arbres_touches.size()
+	return [f_monde, couple]
+
+
 ## Étape 5 : surface de l'eau liquide sous la direction (x, y, z) (repère de la physique).
 func _eau_sous(x: float, y: float, z: float) -> float:
 	if angle_planete == 0.0:
@@ -2469,6 +2590,10 @@ func placer_en_orbite(altitude_m: float) -> void:
 ## Étape 7 : commandes (facultatif) remplace cette pose ({ailes, train, vertical}, l'atelier essaie les mouvements).
 func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage := 2.0, commandes := {}) -> void:
 	placer_en_orbite(0.0)   # remet tout l'état comme au départ du plan (commandes, chaleur, contacts)
+	_arbres_ignores.clear()
+	_arbres_pose = true
+	arbres_proches = PackedFloat64Array()
+	_arbres_ancre = PackedFloat64Array()
 	regler_commande("train", 1.0)
 	regler_commande("ailes", 0.0)
 	for c in commandes:
