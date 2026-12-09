@@ -55,6 +55,7 @@ const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
+const Vignettes = preload("res://scripts/atelier/vignettes.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const MODELE_COCKPIT := "res://modeles/vaisseau/cockpit.glb"
@@ -144,6 +145,18 @@ var _trace_visuel: Node3D
 var ui: Control
 var recherche: LineEdit
 var arbre: Tree
+# 09/12 : les pièces à poser sont montrées en IMAGES (grille), un clic montre leur nom et leurs stats
+var vignettes                            # Vignettes : fabrique et garde les images des pièces
+var grille_pieces: VBoxContainer         # catégories + images des pièces à poser
+var carte_piece: PanelContainer          # nom et stats de la pièce cliquée
+var carte_image: TextureRect
+var carte_nom: Label
+var carte_stats: Label
+var carte_description: Label
+var carte_poser: Button
+var choix_catalogue := {}                # {genre, id} de l'image cliquée (vide : aucune)
+var _boutons_pieces := {}                # clé de l'image → [bouton, genre, id]
+var _groupe_pieces: ButtonGroup
 var fiche: PanelContainer
 var fiche_titre: Label
 var fiche_sous_titre: Label
@@ -2884,6 +2897,33 @@ func _panneau_catalogue() -> Control:
 	recherche.clear_button_enabled = true
 	recherche.text_changed.connect(func(_t): remplir_catalogue())
 	v.add_child(recherche)
+	if vignettes == null:
+		vignettes = Vignettes.new()
+		vignettes.name = "Vignettes"
+		add_child(vignettes)
+		vignettes.prete.connect(_vignette_prete)
+	_groupe_pieces = ButtonGroup.new()
+	_groupe_pieces.allow_unpress = true
+	# en haut : les pièces à poser, en images ; en bas : la liste (ton vaisseau, modules, matières…)
+	var coupe := VSplitContainer.new()
+	coupe.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	coupe.split_offset = 220           # les images ont plus de place que la liste
+	v.add_child(coupe)
+	var haut := VBoxContainer.new()
+	haut.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	haut.size_flags_stretch_ratio = 1.6
+	haut.add_theme_constant_override("separation", 6)
+	coupe.add_child(haut)
+	var defile := ScrollContainer.new()
+	defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	defile.custom_minimum_size = Vector2(0, 120)
+	haut.add_child(defile)
+	grille_pieces = VBoxContainer.new()
+	grille_pieces.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grille_pieces.add_theme_constant_override("separation", 4)
+	defile.add_child(grille_pieces)
+	haut.add_child(_carte_piece())
 	arbre = Tree.new()
 	arbre.hide_root = true
 	arbre.columns = 2
@@ -2892,10 +2932,51 @@ func _panneau_catalogue() -> Control:
 	arbre.set_column_custom_minimum_width(1, 84)
 	arbre.select_mode = Tree.SELECT_ROW
 	arbre.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	arbre.custom_minimum_size = Vector2(0, 120)
 	arbre.item_selected.connect(_choix_dans_liste)
 	arbre.item_collapsed.connect(_repli)
-	v.add_child(arbre)
+	coupe.add_child(arbre)
 	return p
+
+
+## La petite carte sous les images : image en grand, nom, stats, et le bouton pour poser.
+func _carte_piece() -> Control:
+	carte_piece = PanelContainer.new()
+	carte_piece.add_theme_stylebox_override("panel", Style.boite(Style.FOND_CLAIR, Style.ACCENT.darkened(0.35), 6, 8.0))
+	carte_piece.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	carte_piece.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	carte_image = TextureRect.new()
+	carte_image.custom_minimum_size = Vector2(72, 72)
+	carte_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	carte_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	h.add_child(carte_image)
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.add_theme_constant_override("separation", 2)
+	h.add_child(t)
+	carte_nom = Style.label("", 14, Style.ACCENT)
+	carte_nom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	carte_nom.custom_minimum_size = Vector2(200, 0)
+	t.add_child(carte_nom)
+	carte_stats = Style.label("", 13, Style.TEXTE)
+	carte_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	carte_stats.custom_minimum_size = Vector2(200, 0)
+	t.add_child(carte_stats)
+	carte_description = Style.label("", 12, Style.TEXTE_DOUX)
+	carte_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	carte_description.custom_minimum_size = Vector2(280, 0)
+	carte_description.max_lines_visible = 3
+	carte_description.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	v.add_child(carte_description)
+	carte_poser = Style.bouton_principal("Poser sur le vaisseau", 14)
+	carte_poser.pressed.connect(_poser_choix_catalogue)
+	v.add_child(carte_poser)
+	return carte_piece
 
 
 func _barre_vue() -> Control:
@@ -3457,63 +3538,8 @@ func remplir_catalogue() -> void:
 	var r := recherche.text if recherche != null else ""
 	var cherche := r.strip_edges() != ""
 	var racine := arbre.create_item()
-	# 0. les pièces toutes faites, à poser sur le vaisseau
-	var poser := _section(racine, "PIÈCES À POSER", "poser")
-	var n_poser := 0
-	var cats := {}
-	# d'abord le chemin de A à Z : le châssis (poutres), puis le fuselage posé dessus ; ensuite les pièces
-	for k in Armature.PROPOSITIONS.size():
-		var pa: Array = Armature.PROPOSITIONS[k]
-		var desc := String(Armature.MODELES[pa[2]]["description"])
-		if cherche and not Analyse.correspond_texte("%s %s %s %s armature" % [pa[0], pa[1], Armature.nom_modele(pa[2]), desc], r):
-			continue
-		if not cats.has(pa[0]):
-			var ca := arbre.create_item(poser)
-			ca.set_text(0, String(pa[0]))
-			ca.set_selectable(0, false)
-			ca.set_selectable(1, false)
-			ca.set_custom_color(0, Style.TEXTE_DOUX)
-			ca.set_metadata(0, {"genre": "section", "id": "poser_" + String(pa[0])})
-			ca.collapsed = false if cherche else bool(_replies.get("section_poser_" + String(pa[0]), false))
-			cats[pa[0]] = ca
-		var ia := arbre.create_item(cats[pa[0]])
-		ia.set_text(0, String(pa[1]))
-		var mu := Armature.masse_unite(String(pa[2]), pa[3])
-		ia.set_text(1, "%s %s" % [Analyse.nombre(float(mu[0]), 1), mu[1]])
-		ia.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
-		ia.set_custom_color(1, Style.TEXTE_DOUX)
-		ia.set_custom_color(0, Style.ACCENT)
-		ia.set_metadata(0, {"genre": "modele_armature", "id": str(k)})
-		ia.set_tooltip_text(0, "%s\n%s\n\nClic : %s." % [Armature.texte_reglages(String(pa[2]), pa[3]), desc,
-			"remplir les zones fermées du vaisseau" if pa[2] == Armature.PANNEAU else "tracer des poutres sur le vaisseau"])
-		n_poser += 1
-	for k in Pieces.PROPOSITIONS.size():
-		var pr: Array = Pieces.PROPOSITIONS[k]
-		var description := String(Pieces.MODELES[pr[2]]["description"])
-		if cherche and not Analyse.correspond_texte("%s %s %s %s" % [pr[0], pr[1], Pieces.nom(pr[2]), description], r):
-			continue
-		if not cats.has(pr[0]):
-			var c := arbre.create_item(poser)
-			c.set_text(0, String(pr[0]))
-			c.set_selectable(0, false)
-			c.set_selectable(1, false)
-			c.set_custom_color(0, Style.TEXTE_DOUX)
-			c.set_metadata(0, {"genre": "section", "id": "poser_" + String(pr[0])})
-			c.collapsed = false if cherche else bool(_replies.get("section_poser_" + String(pr[0]), false))
-			cats[pr[0]] = c
-		var it := arbre.create_item(cats[pr[0]])
-		it.set_text(0, String(pr[1]))
-		var m_prop: float = Pieces.masse(pr[2], pr[3])
-		it.set_text(1, "%s kg" % Analyse.nombre(m_prop, 0 if m_prop >= 10.0 else 1))   # capteurs : 0,5 kg, pas « 0 kg »
-		it.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
-		it.set_custom_color(1, Style.TEXTE_DOUX)
-		it.set_custom_color(0, Style.ACCENT)
-		it.set_metadata(0, {"genre": "modele", "id": str(k)})
-		it.set_tooltip_text(0, "%s\n%s\n\nClic : la poser sur le vaisseau." % [Pieces.resume(pr[2], pr[3]), description])
-		n_poser += 1
-	poser.set_text(1, str(n_poser))
-	if n_poser == 0:
-		poser.free()
+	# 0. les pièces toutes faites, à poser sur le vaisseau : en images, au-dessus de la liste
+	_remplir_grille(r, cherche)
 	# 1. les pièces du vaisseau, par catégorie
 	var section := _section(racine, "TON VAISSEAU", "vaisseau")
 	var par_cat: Dictionary = analyse.pieces_par_categorie()
@@ -3648,6 +3674,150 @@ func remplir_catalogue() -> void:
 		mats.free()
 	_remplissage = false
 	_selectionner_dans_liste()
+
+
+## Les pièces à poser, en IMAGES, rangées par catégorie (avec la recherche). Un clic : nom et stats dans la
+## carte dessous ; double-clic (ou « Poser ») : la poser sur le vaisseau.
+func _remplir_grille(r: String, cherche: bool) -> void:
+	if grille_pieces == null:
+		return
+	for c in grille_pieces.get_children():
+		grille_pieces.remove_child(c)
+		c.queue_free()
+	_boutons_pieces.clear()
+	var entrees := []   # [catégorie, nom, genre, index]
+	for k in Armature.PROPOSITIONS.size():
+		var pa: Array = Armature.PROPOSITIONS[k]
+		var desc := String(Armature.MODELES[pa[2]]["description"])
+		if cherche and not Analyse.correspond_texte("%s %s %s %s armature" % [pa[0], pa[1], Armature.nom_modele(pa[2]), desc], r):
+			continue
+		entrees.append([String(pa[0]), String(pa[1]), "modele_armature", k])
+	for k in Pieces.PROPOSITIONS.size():
+		var pr: Array = Pieces.PROPOSITIONS[k]
+		var description := String(Pieces.MODELES[pr[2]]["description"])
+		if cherche and not Analyse.correspond_texte("%s %s %s %s" % [pr[0], pr[1], Pieces.nom(pr[2]), description], r):
+			continue
+		entrees.append([String(pr[0]), String(pr[1]), "modele", k])
+	if entrees.is_empty():
+		grille_pieces.add_child(Style.label("Aucune pièce à poser ne correspond.", 12, Style.TEXTE_DOUX))
+	var flux: HFlowContainer = null
+	var cat_courante := ""
+	for e in entrees:
+		if e[0] != cat_courante:
+			cat_courante = e[0]
+			grille_pieces.add_child(Style.label(Analyse._majuscule(cat_courante), 12, Style.TEXTE_DOUX))
+			flux = HFlowContainer.new()
+			flux.add_theme_constant_override("h_separation", 4)
+			flux.add_theme_constant_override("v_separation", 4)
+			grille_pieces.add_child(flux)
+		flux.add_child(_bouton_piece(String(e[1]), String(e[2]), int(e[3])))
+	if not choix_catalogue.is_empty():
+		var cc := Vignettes.cle(String(choix_catalogue["genre"]), int(choix_catalogue["id"]))
+		if _boutons_pieces.has(cc):
+			_boutons_pieces[cc][0].set_pressed_no_signal(true)
+
+
+func _bouton_piece(nom: String, genre: String, index: int) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(70, 70)
+	b.toggle_mode = true
+	b.button_group = _groupe_pieces
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = nom
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_stylebox_override("normal", Style.boite(Vignettes.FOND, Style.BORD, 6, 3.0))
+	b.add_theme_stylebox_override("hover", Style.boite(Vignettes.FOND.lightened(0.08), Style.ACCENT.darkened(0.2), 6, 3.0))
+	b.add_theme_stylebox_override("pressed", Style.boite(Vignettes.FOND.lightened(0.05), Style.SELECTION, 6, 3.0, 2))
+	b.add_theme_stylebox_override("hover_pressed", Style.boite(Vignettes.FOND.lightened(0.08), Style.SELECTION, 6, 3.0, 2))
+	var tex: Texture2D = vignettes.texture(genre, index) if vignettes != null else null
+	if tex != null:
+		b.icon = tex
+	else:
+		_texte_attente(b, nom)
+	var cle := Vignettes.cle(genre, index)
+	_boutons_pieces[cle] = [b, genre, index]
+	b.pressed.connect(func():
+		if b.button_pressed:
+			choisir_dans_catalogue(genre, index)
+		else:
+			fermer_carte_catalogue())   # 2e clic sur la même image : la carte se referme
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.double_click and ev.pressed:
+			choisir_dans_catalogue(genre, index)
+			_poser_choix_catalogue())
+	return b
+
+
+## En attendant l'image (ou sans écran) : le début du nom, en petit.
+func _texte_attente(b: Button, nom: String) -> void:
+	b.text = nom.get_slice(" (", 0)
+	b.add_theme_font_size_override("font_size", 10)
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.clip_text = true
+
+
+func _vignette_prete(cle: String, tex: Texture2D) -> void:
+	if _boutons_pieces.has(cle):
+		var b: Button = _boutons_pieces[cle][0]
+		if is_instance_valid(b):
+			b.text = ""
+			b.icon = tex
+	if not choix_catalogue.is_empty() and Vignettes.cle(String(choix_catalogue["genre"]), int(choix_catalogue["id"])) == cle and carte_image != null:
+		carte_image.texture = tex
+
+
+## Clic sur une image du catalogue : montre son nom et ses stats.
+func choisir_dans_catalogue(genre: String, index: int) -> void:
+	choix_catalogue = {"genre": genre, "id": index}
+	var c := carte_catalogue(genre, index)
+	if carte_piece == null:
+		return
+	carte_nom.text = c["nom"]
+	carte_stats.text = "\n".join(c["stats"])
+	carte_description.text = c["description"]
+	carte_poser.text = c["bouton"]
+	carte_image.texture = vignettes.texture(genre, index) if vignettes != null else null
+	carte_image.visible = carte_image.texture != null
+	carte_piece.visible = true
+	var cle := Vignettes.cle(genre, index)
+	if _boutons_pieces.has(cle) and not _boutons_pieces[cle][0].button_pressed:
+		_boutons_pieces[cle][0].set_pressed_no_signal(true)
+
+
+## Nom, stats (une par ligne) et description d'une pièce du catalogue.
+static func carte_catalogue(genre: String, index: int) -> Dictionary:
+	if genre == "modele_armature":
+		var pa: Array = Armature.PROPOSITIONS[index]
+		var lignes := Array(Armature.texte_reglages(String(pa[2]), pa[3]).split("\n", false))
+		return {"nom": String(pa[1]), "stats": lignes, "description": String(Armature.MODELES[pa[2]]["description"]),
+			"bouton": "Remplir les zones du vaisseau" if pa[2] == Armature.PANNEAU else "Tracer des poutres"}
+	var pr: Array = Pieces.PROPOSITIONS[index]
+	var stats := Array(Pieces.resume(String(pr[2]), pr[3]).split(" · ", false))
+	if Capteurs.est_capteur(String(pr[2])) and stats.size() > 1:
+		stats[0] = "mesure en " + String(stats[0])   # un capteur : « m » seul ne dit rien
+	return {"nom": String(pr[1]), "stats": stats, "description": String(Pieces.MODELES[pr[2]]["description"]),
+		"bouton": "Poser sur le vaisseau"}
+
+
+func fermer_carte_catalogue() -> void:
+	choix_catalogue = {}
+	if carte_piece != null:
+		carte_piece.visible = false
+	for cle in _boutons_pieces:
+		_boutons_pieces[cle][0].set_pressed_no_signal(false)
+
+
+func _poser_choix_catalogue() -> void:
+	if choix_catalogue.is_empty():
+		return
+	var k := int(choix_catalogue["id"])
+	if String(choix_catalogue["genre"]) == "modele":
+		var pr: Array = Pieces.PROPOSITIONS[k]
+		commencer_pose(String(pr[2]), pr[3])
+	else:
+		var pa: Array = Armature.PROPOSITIONS[k]
+		commencer_trace("remplir" if pa[2] == Armature.PANNEAU else "poutre", pa[3])
 
 
 func _section(racine: TreeItem, titre: String, cle: String) -> TreeItem:

@@ -38,6 +38,7 @@ const ModeleVaisseau = preload("res://scripts/modele_vaisseau.gd")
 const AtelierScript = preload("res://scripts/atelier/atelier.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
+const Vignettes = preload("res://scripts/atelier/vignettes.gd")
 const Objets = preload("res://scripts/lumiere/objets.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
@@ -905,6 +906,59 @@ func _tests_ecran_atelier() -> void:
 	var pieces_trouvees := feuilles.filter(func(m): return m["genre"] == "piece")
 	ok = pieces_trouvees.size() > 0 and pieces_trouvees.all(func(m): return String(m["id"]).to_lower().contains("tuyere"))
 	_resultat(ok, "Atelier : recherche dans la liste", "« tuyere » : %d pièces dans la liste" % pieces_trouvees.size())
+	# 09/12 : les pièces à poser sont des IMAGES (une par proposition), la recherche les filtre aussi
+	var images_tuyere: int = at._boutons_pieces.size()
+	at.recherche.text = ""
+	at.remplir_catalogue()
+	var toutes: int = at._boutons_pieces.size()
+	var sans_texte_liste := true
+	var itl: TreeItem = at.arbre.get_root()
+	while itl != null:
+		var ml = itl.get_metadata(0)
+		if ml is Dictionary and String(ml["genre"]) in ["modele", "modele_armature"]:
+			sans_texte_liste = false
+		itl = itl.get_next_in_tree()
+	ok = toutes == Pieces.PROPOSITIONS.size() + Armature.PROPOSITIONS.size() and images_tuyere < toutes and sans_texte_liste
+	_resultat(ok, "Atelier : pièces à poser en images", "%d images (%d pièces + %d d'armature), %d avec « tuyere » ; plus de noms dans la liste : %s" % [
+		toutes, Pieces.PROPOSITIONS.size(), Armature.PROPOSITIONS.size(), images_tuyere, sans_texte_liste])
+	# un clic sur l'image du moteur ionique moyen : sa carte (nom, poussée, masse) ; rien n'est encore posé
+	var k_moteur := -1
+	for k in Pieces.PROPOSITIONS.size():
+		if Pieces.PROPOSITIONS[k][2] == "moteur_ionique" and float(Pieces.PROPOSITIONS[k][3].get("poussee_kn", 0.0)) == 200.0:
+			k_moteur = k
+	var b_moteur: Button = at._boutons_pieces[Vignettes.cle("modele", k_moteur)][0]
+	b_moteur.button_pressed = true
+	b_moteur.pressed.emit()
+	await get_tree().process_frame
+	var carte_ok: bool = at.carte_piece.visible and at.carte_nom.text == "Moteur ionique moyen (200 kN)" \
+		and at.carte_stats.text.contains("200 kN") and at.carte_stats.text.contains("kg") and at.pose.is_empty()
+	_resultat(carte_ok, "Atelier : clic sur une image = nom et stats", "carte « %s » : %s" % [at.carte_nom.text, at.carte_stats.text.replace("\n", " / ")])
+	# 2e clic sur la même image : la carte se referme ; « Poser » commence la pose
+	b_moteur.button_pressed = false
+	b_moteur.pressed.emit()
+	var fermee: bool = not at.carte_piece.visible
+	b_moteur.button_pressed = true
+	b_moteur.pressed.emit()
+	at.carte_poser.pressed.emit()
+	await get_tree().process_frame
+	ok = fermee and not at.pose.is_empty() and String(at.pose["modele"]) == "moteur_ionique"
+	_resultat(ok, "Atelier : « Poser » depuis la carte", "carte refermée au 2e clic : %s ; pose en cours : %s" % [fermee, at.pose.get("modele", "")])
+	at.finir_pose()
+	at.fermer_carte_catalogue()
+	# chaque image a quelque chose à dessiner (le vrai dessin de la pièce, ou un bout d'armature)
+	var vides := []
+	for k in Pieces.PROPOSITIONS.size():
+		if Vignettes.formes_pieces(k).is_empty():
+			vides.append(Pieces.PROPOSITIONS[k][1])
+	for k in Armature.PROPOSITIONS.size():
+		if Vignettes.formes_armature(k).is_empty():
+			vides.append(Armature.PROPOSITIONS[k][1])
+	var cles := {}
+	for k in Pieces.PROPOSITIONS.size():
+		cles[Vignettes.cle("modele", k)] = true
+	for k in Armature.PROPOSITIONS.size():
+		cles[Vignettes.cle("modele_armature", k)] = true
+	_resultat(vides.is_empty() and cles.size() == toutes, "Atelier : chaque pièce a son image", "sans dessin : %s ; %d noms d'images différents" % [vides, cles.size()])
 	at.recherche.text = ""
 	at.remplir_catalogue()
 	# fond neutre, centre de gravité, flèches de poussée
@@ -2208,23 +2262,28 @@ func _tests_armature() -> void:
 
 
 
-## Les propositions d'armature du catalogue (la liste est refaite à chaque changement : les chercher à nouveau).
+## Les images d'armature du catalogue (09/12 : des boutons-images ; la grille est refaite à chaque changement).
 static func _propositions_armature(at) -> Array:
 	var props := []
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		var m = it.get_metadata(0)
-		if m is Dictionary and String(m["genre"]) == "modele_armature":
-			props.append(it)
-		it = it.get_next_in_tree()
+	for cle in at._boutons_pieces:
+		var e: Array = at._boutons_pieces[cle]
+		if String(e[1]) == "modele_armature" and is_instance_valid(e[0]):
+			props.append(e)
 	return props
 
 
-static func _proposition_armature(at, modele: String) -> TreeItem:
-	for i in _propositions_armature(at):
-		if Armature.PROPOSITIONS[int(i.get_metadata(0)["id"])][2] == modele:
-			return i
+static func _proposition_armature(at, modele: String) -> Button:
+	for e in _propositions_armature(at):
+		if Armature.PROPOSITIONS[int(e[2])][2] == modele:
+			return e[0]
 	return null
+
+
+## Un clic sur une image du catalogue (sa carte s'ouvre), puis sur le bouton vert de la carte.
+static func _cliquer_image_et_poser(at, b: Button) -> void:
+	b.button_pressed = true
+	b.pressed.emit()
+	at.carte_poser.pressed.emit()
 
 
 ## Un rayon (repère du monde) qui tombe d'en haut sur un point du vaisseau (repère du vaisseau).
@@ -2249,7 +2308,7 @@ func _tests_ecran_etape6() -> void:
 	at.case_symetrie.button_pressed = true
 	# 1. le catalogue propose l'armature ; un clic sur « tube carré » lance l'outil de traçage
 	var props: Array = _propositions_armature(at)
-	_proposition_armature(at, Armature.POUTRE).select(0)
+	_cliquer_image_et_poser(at, _proposition_armature(at, Armature.POUTRE))
 	await get_tree().process_frame
 	var ok: bool = props.size() == Armature.PROPOSITIONS.size() and not at.trace.is_empty() and at.trace["outil"] == "poutre" \
 		and at.fiche_titre.text == "Tracer des poutres"
@@ -2282,7 +2341,7 @@ func _tests_ecran_etape6() -> void:
 	ok = lache and at.trace.is_empty()
 	_resultat(ok, "Écran (étape 6) : Échap lâche le départ, puis arrête", "départ lâché : %s ; outil arrêté : %s" % [lache, at.trace.is_empty()])
 	# 3. remplir : la zone sous la souris s'allume, un clic y met un panneau (et sa jumelle)
-	_proposition_armature(at, Armature.PANNEAU).select(0)
+	_cliquer_image_et_poser(at, _proposition_armature(at, Armature.PANNEAU))
 	await get_tree().process_frame
 	_viser(at, Vector3(9.5, 0.0, 0.0))
 	var libre := String(at.trace["texte"])
@@ -2624,10 +2683,11 @@ func _tests_ecran_etape7() -> void:
 	at.case_symetrie.button_pressed = false
 	# 1. le catalogue a la catégorie « Pièces mobiles »
 	var textes: Array = []
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		textes.append(it.get_text(0))
-		it = it.get_next_in_tree()
+	for c in at.grille_pieces.get_children():
+		if c is Label:
+			textes.append(c.text)
+	for cle in at._boutons_pieces:
+		textes.append(at._boutons_pieces[cle][0].tooltip_text)
 	var ok: bool = textes.has("Pièces mobiles") and textes.has("Charnière motorisée (0° → 90°)") and textes.has("Jambe de train (3 t)")
 	_resultat(ok, "Écran (étape 7) : le catalogue", "« Pièces mobiles » : %s" % textes.has("Pièces mobiles"))
 	# 2. une charnière posée à la souris sur le dos du fuselage, puis une boîte posée sur son battant
