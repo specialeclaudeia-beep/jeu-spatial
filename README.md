@@ -340,6 +340,10 @@ fois plus ; à plus du double de ce qu'il supporte, il brûle), un voyant plus g
 tient mieux sa tension, un ordinateur plus gros a plus de ports de données (2 à 16, 12 appareils par port), un capteur
 plus gros mesure plus juste (le radar porte plus loin : 1 500 m à 4 kg, 3 000 m à 16 kg). Chaque appareil a ses
 **prises** : rouges pour le courant, bleues pour les données ; les fils partent de la prise et en sortent tout droit.
+Propulseurs (09/12) : cinq modèles, chacun avec ses prises et sa poussée réglable (= sa taille) : moteur ionique,
+**moteur-fusée** (tuyère en cloche cuivrée, 1,6 kg par kN), moteur de levage, propulseur d'orientation (et un « lourd »
+de 15 kN), **micro-propulseur** à gaz froid (0,02 à 1 kN). Les 29 propulseurs et moteurs du chasseur d'origine ont
+aussi leurs deux prises, à côté de leur tuyère.
 Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
 `outils/captures_appareils.gd`.
 

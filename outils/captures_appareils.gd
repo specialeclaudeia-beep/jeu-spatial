@@ -80,6 +80,8 @@ func _construire(modele: String, reglages: Dictionary) -> AABB:
 		m.albedo_color = f["couleur"]
 		m.metallic = float(f["metal"])
 		m.roughness = float(f["rugosite"])
+		if String(f.get("role", "")) == "lueur":
+			m.albedo_color = Color(0.1, 0.15, 0.3)
 		if f.has("lueur_forte"):
 			m.emission_enabled = true
 			m.emission = f["lueur_forte"]
@@ -143,7 +145,6 @@ func _parcours() -> void:
 		["bouton", {"mode": "interrupteur"}, "Interrupteur"],
 		["levier", {}, "Levier"],
 		["voyant", {"couleur": "vert"}, "Voyant"],
-		["propulseur", {}, "Propulseur"],
 	]
 	for m in Capteurs.TYPES:
 		liste.append([m, {}, String(Capteurs.TYPES[m]["nom"])])
@@ -151,6 +152,13 @@ func _parcours() -> void:
 	for x in liste:
 		imgs.append(await _image(x[0], x[1], x[2], true))
 	_planche("01-appareils", imgs, 4)
+	# 1 b. les propulseurs et moteurs (ceux du chasseur, et les nouveaux)
+	imgs.clear()
+	for x in [["moteur_ionique", {}, "Moteur ionique 200 kN"], ["moteur_fusee", {}, "Moteur-fusée 300 kN"],
+			["moteur_levage", {}, "Moteur de levage 37,5 kN"], ["propulseur", {}, "Propulseur d'orientation 6 kN"],
+			["propulseur", {"poussee_kn": 15.0}, "Propulseur lourd 15 kN"], ["micro_propulseur", {}, "Micro-propulseur 0,2 kN"]]:
+		imgs.append(await _image(x[0], x[1], x[2], not (x[0] in ["moteur_levage", "moteur_ionique", "moteur_fusee"])))
+	_planche("03-propulseurs", imgs, 3)
 	# 2. les tailles : un appareil plus gros fait plus (et ses prises grandissent avec lui)
 	imgs.clear()
 	for t in [0.5, 1.0, 2.0, 4.0]:

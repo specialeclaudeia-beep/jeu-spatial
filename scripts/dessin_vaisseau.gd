@@ -189,6 +189,12 @@ static func elements(p_plan) -> Array:
 				"partie": String(locale)})
 	for p in p_plan.pieces:
 		var id := String(p["id"])
+		# (09/12) les propulseurs et moteurs du chasseur d'origine ont aussi leurs prises (courant, données)
+		if not p.has("ajout") and int(p_plan.donnees.get("version", 0)) >= 6:
+			var pr: Array = Pieces.prises_brutes(p)
+			if not pr.is_empty():
+				sortie.append({"id": id + "/prises", "genre": "piece", "articulation": String(p.get("articulation", "")),
+					"xf": Transform3D.IDENTITY, "formes": Pieces.dessin_de_prises(pr, 0.012 if String(p["type"]) == "moteur" else 0.008), "prises": true})
 		if p.has("ajout") or ids.has(id) or not TYPES_DESSINES.has(String(p.get("type", ""))):
 			continue
 		var el := _element_brut(p)

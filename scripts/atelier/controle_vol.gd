@@ -486,6 +486,8 @@ func _pieces_devant_la_verriere(els: Array) -> Array:
 	var oeil: Vector3 = options.get("oeil", OEIL_PILOTE)
 	var boites := []
 	for el in els:
+		if el.get("prises", false):   # (09/12) les prises des propulseurs du chasseur : quelques centimètres
+			continue
 		var bb := AABB()
 		var premier := true
 		for f in el["formes"]:

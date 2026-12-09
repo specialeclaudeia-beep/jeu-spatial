@@ -42,6 +42,8 @@ const KG_PAR_KN_IONIQUE := 4.5
 const VITESSE_JET := 3000.0
 const KG_PAR_KN_PROPULSEUR := 2.0
 const KG_PAR_KN_LEVAGE := 3.0
+const KG_PAR_KN_FUSEE := 1.6      # (09/12) moteur-fusée à tuyère en cloche : léger pour sa poussée (Merlin ≈ 0,6 ; avec ses tuyaux)
+const KG_PAR_KN_MICRO := 4.0      # (09/12) micro-propulseur à gaz froid : vanne + petite buse
 const KG_PAR_M2_AILE := 27.0   # ailes du chasseur : 355 kg pour 13 m²
 
 const G0 := 9.80665              # m/s² : la charge d'une jambe de train est un poids sur la Terre
@@ -62,6 +64,14 @@ const MODELES := {
 		"description": "Moteur qui pousse vers le haut (vol vertical, décollage sur place).",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée", "unite": "kN", "min": 10.0, "max": 120.0, "pas": 2.5,
 			"defaut": 37.5, "decimales": 1}]},
+	"moteur_fusee": {"nom": "Moteur-fusée", "attache": "garde",
+		"description": "Moteur principal à tuyère en cloche (chambre, pompe, tuyère cuivrée) : plus léger que l'ionique pour la même poussée (1,6 kg par kN). Sa poussée est sa taille.",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 20.0, "max": 2000.0, "pas": 10.0,
+			"defaut": 300.0, "decimales": 0}]},
+	"micro_propulseur": {"nom": "Micro-propulseur", "attache": "y",
+		"description": "Tout petit propulseur à gaz froid (une vanne et une buse) : pour tourner doucement et se placer au centimètre près. Il souffle vers l'extérieur.",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 0.02, "max": 1.0, "pas": 0.01,
+			"defaut": 0.2, "decimales": 2}]},
 	"propulseur": {"nom": "Propulseur d'orientation", "attache": "y",
 		"description": "Petit propulseur posé sur la coque : il souffle vers l'extérieur. Son rôle (tourner, glisser) est trouvé par le calcul du couple.",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée", "unite": "kN", "min": 1.0, "max": 20.0, "pas": 0.5,
@@ -217,7 +227,11 @@ const PROPOSITIONS := [
 	["Moteurs", "Moteur ionique moyen (200 kN)", "moteur_ionique", {"poussee_kn": 200.0}],
 	["Moteurs", "Moteur ionique gros (400 kN)", "moteur_ionique", {"poussee_kn": 400.0}],
 	["Moteurs", "Moteur de levage (37,5 kN)", "moteur_levage", {}],
+	["Moteurs", "Moteur-fusée (300 kN)", "moteur_fusee", {}],
+	["Moteurs", "Moteur-fusée gros (1 000 kN)", "moteur_fusee", {"poussee_kn": 1000.0}],
 	["Petits propulseurs", "Propulseur d'orientation (6 kN)", "propulseur", {}],
+	["Petits propulseurs", "Propulseur d'orientation lourd (15 kN)", "propulseur", {"poussee_kn": 15.0}],
+	["Petits propulseurs", "Micro-propulseur à gaz froid (0,2 kN)", "micro_propulseur", {}],
 	["Ailes", "Aile (2,5 × 1,4 m)", "aile", {}],
 	["Structure", "Poutre", "poutre", {}],
 	["Structure", "Plaque de coque", "plaque", {}],
@@ -389,6 +403,17 @@ static func dimensions_ionique(poussee_kn: float) -> Vector2:
 	return Vector2(1.0 * sqrt(poussee_kn / 200.0), 2.6 * pow(poussee_kn / 200.0, 1.0 / 3.0))
 
 
+## (09/12) Moteur-fusée : diamètre de sortie de la cloche et longueur (la poussée suit la surface de sortie).
+static func dimensions_fusee(poussee_kn: float) -> Vector2:
+	var d := 0.55 * sqrt(poussee_kn / 300.0)
+	return Vector2(d, 2.1 * d)
+
+
+## (09/12) Micro-propulseur : son échelle (1 à 0,2 kN).
+static func echelle_micro(poussee_kn: float) -> float:
+	return sqrt(poussee_kn / 0.2)
+
+
 static func dimensions_levage(poussee_kn: float) -> Vector2:
 	var s := sqrt(poussee_kn / 37.5)
 	return Vector2(0.62 * s, 0.42 * sqrt(s))
@@ -535,6 +560,26 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 				{"id": "poussee", "type": "moteur", "point": _arr(Vector3(0, -dh.y * 0.5, 0)), "direction": [0.0, 1.0, 0.0],
 					"prises": _prises_contact(modele, r, Vector3(0, -dh.y * 0.5, 0)),
 					"poussee_n": p2 * 1000.0, "role": "levage", "nom": "levage " + (id_ensemble if id_ensemble != "" else "posé")},
+			]
+		"moteur_fusee":
+			var pf := _f(r, "poussee_kn")
+			var df := dimensions_fusee(pf)
+			return [
+				{"id": "corps", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(df.x, 0.0001), snappedf(df.y, 0.0001)],
+					"position": [0.0, 0.0, 0.0], "masse_kg": snappedf(KG_PAR_KN_FUSEE * pf, 0.01), "matiere": "titane"},
+				{"id": "poussee", "type": "moteur", "point": _arr(Vector3(0, 0, df.y * 0.5)), "direction": [0.0, 0.0, -1.0],
+					"prises": _prises_contact(modele, r, Vector3(0, 0, df.y * 0.5)),
+					"poussee_n": pf * 1000.0, "role": "principal", "nom": id_ensemble if id_ensemble != "" else "moteur-fusée"},
+			]
+		"micro_propulseur":
+			var pm := _f(r, "poussee_kn")
+			var sm := echelle_micro(pm)
+			return [
+				{"id": "corps", "type": "bloc", "forme": "boite", "dimensions_m": _arr(Vector3(0.07, 0.035, 0.07) * sm),
+					"position": _arr(Vector3(0, 0.0175 * sm, 0)), "masse_kg": snappedf(KG_PAR_KN_MICRO * pm, 0.001), "matiere": "titane"},
+				{"id": "poussee", "type": "propulseur", "point": _arr(Vector3(0, 0.075 * sm, 0)), "direction": [0.0, -1.0, 0.0],
+					"prises": _prises_contact(modele, r, Vector3(0, 0.075 * sm, 0)),
+					"poussee_n": pm * 1000.0, "nom": id_ensemble if id_ensemble != "" else "micro-propulseur"},
 			]
 		"propulseur":
 			var p3 := _f(r, "poussee_kn")
@@ -717,6 +762,12 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 		"moteur_levage":
 			var dh := dimensions_levage(_f(r, "poussee_kn"))
 			return AABB(Vector3(-dh.x * 0.5, -dh.y * 0.5 - 0.03, -dh.x * 0.5), Vector3(dh.x, dh.y + 0.03, dh.x))
+		"moteur_fusee":
+			var df := dimensions_fusee(_f(r, "poussee_kn"))
+			return AABB(Vector3(-df.x * 0.5, -df.x * 0.5, -df.y * 0.5), Vector3(df.x, df.x, df.y))
+		"micro_propulseur":
+			var sm := echelle_micro(_f(r, "poussee_kn"))
+			return AABB(Vector3(-0.035, 0.0, -0.035) * sm, Vector3(0.07, 0.075, 0.07) * sm)
 		"propulseur":
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
 			return AABB(Vector3(-0.12, 0.0, -0.12) * s, Vector3(0.24, 0.24, 0.24) * s)
@@ -784,7 +835,7 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 				unites.append(String(c["unite"]))
 		return "%s · %s" % [", ".join(unites), kg]
 	match modele:
-		"moteur_ionique", "moteur_levage", "propulseur":
+		"moteur_ionique", "moteur_levage", "propulseur", "moteur_fusee", "micro_propulseur":
 			return "%s kN · %s" % [_nombre(_f(r, "poussee_kn"), 1 if fmod(_f(r, "poussee_kn"), 1.0) != 0.0 else 0), kg]
 		"aile", "aile_repliable":
 			return "%s m² · %s" % [_nombre(_f(r, "envergure_m") * _f(r, "corde_m"), 1), kg]
@@ -885,6 +936,12 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("cylindre", Vector3(d * 0.47, d * 0.47, l * 0.05), Transform3D(vers_z, Vector3(0, 0, -l * 0.5 + l * 0.025)), sombre, 0.6, 0.5),
 				_forme("cylindre", Vector3(d * 0.46, d * 0.36, l * 0.28), Transform3D(vers_z, Vector3(0, 0, l * 0.36)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
 				_forme("cylindre", Vector3(d * 0.42, d * 0.42, 0.02), Transform3D(vers_z, Vector3(0, 0, l * 0.5 - 0.03)), Color.BLACK, 0.0, 1.0, "lueur"),
+				# (09/12) son modèle à lui : cerclages, grille d'accélération dorée, boîtier d'alimentation sur le dessus
+				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.025), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.025), Transform3D(vers_z, Vector3(0, 0, -l * 0.05)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.025), Transform3D(vers_z, Vector3(0, 0, l * 0.2)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.44, d * 0.44, 0.012), Transform3D(vers_z, Vector3(0, 0, l * 0.5 - 0.05)), Color(0.85, 0.65, 0.3), 0.9, 0.35),
+				_forme("boite", Vector3(d * 0.34, d * 0.1, l * 0.3), Transform3D(Basis.IDENTITY, Vector3(0, d * 0.52, -l * 0.3)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
 				_forme("panache", Vector3(d * 0.42, d * 0.08, d * 2.5), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
 		"moteur_levage":
@@ -893,13 +950,52 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("cylindre", Vector3(dh.x * 0.5, dh.x * 0.5, dh.y), Transform3D.IDENTITY, titane, 0.85, 0.35),
 				_forme("cylindre", Vector3(dh.x * 0.44, dh.x * 0.44, 0.03), Transform3D(Basis.IDENTITY, Vector3(0, -dh.y * 0.5 - 0.015, 0)), sombre, 0.6, 0.6),
 				_forme("cylindre", Vector3(dh.x * 0.4, dh.x * 0.4, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -dh.y * 0.5 - 0.035, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
+				# (09/12) son modèle à lui : bord renforcé, entrée grillagée sur le dessus, moyeu au milieu
+				_forme("cylindre", Vector3(dh.x * 0.52, dh.x * 0.52, dh.y * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.44, 0)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(dh.x * 0.12, dh.x * 0.12, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.01, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(dh.x * 0.9, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, -dh.x * 0.2)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(dh.x * 0.98, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(dh.x * 0.9, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, dh.x * 0.2)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(0.02, 0.012, dh.x * 0.98), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
 				_forme("panache", Vector3(dh.x * 0.4, dh.x * 0.1, dh.x * 2.0), Transform3D(vers_bas, Vector3(0, -dh.y * 0.5 - 0.03, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
+			]
+		"moteur_fusee":
+			# chambre de combustion (avant), col, grande cloche cuivrée (arrière), pompe et tuyau sur le côté
+			var df := dimensions_fusee(_f(r, "poussee_kn"))
+			var d := df.x
+			var l := df.y
+			var cuivre := Color(0.72, 0.45, 0.28)
+			return [
+				_forme("cylindre", Vector3(d * 0.2, d * 0.2, l * 0.06), Transform3D(vers_z, Vector3(0, 0, -l * 0.47)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.22, d * 0.22, l * 0.26), Transform3D(vers_z, Vector3(0, 0, -l * 0.31)), titane, 0.85, 0.35),
+				_forme("cylindre", Vector3(d * 0.13, d * 0.22, l * 0.12), Transform3D(vers_z, Vector3(0, 0, -l * 0.12)), titane, 0.85, 0.35),
+				_forme("cylindre", Vector3(d * 0.5, d * 0.13, l * 0.56), Transform3D(vers_z, Vector3(0, 0, l * 0.22)), cuivre, 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.505, d * 0.505, l * 0.03), Transform3D(vers_z, Vector3(0, 0, l * 0.485)), sombre, 0.6, 0.5),
+				_forme("boite", Vector3(d * 0.16, d * 0.16, l * 0.2), Transform3D(Basis.IDENTITY, Vector3(d * 0.33, 0, -l * 0.3)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.035, d * 0.035, l * 0.3), Transform3D(Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.BACK, 0.55), Vector3(d * 0.26, 0, -l * 0.08)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.46, d * 0.46, 0.01), Transform3D(vers_z, Vector3(0, 0, l * 0.5 - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("panache", Vector3(d * 0.46, d * 0.12, d * 3.0), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(1.0, 0.55, 0.15), 0.0, 1.0, "panache"),
+			]
+		"micro_propulseur":
+			# socle, vanne (bobine), petite buse
+			var sm := echelle_micro(_f(r, "poussee_kn"))
+			return [
+				_forme("boite", Vector3(0.07, 0.035, 0.07) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0175 * sm, 0)), Color(0.5, 0.51, 0.54), 0.7, 0.45),
+				_forme("cylindre", Vector3(0.014, 0.014, 0.03) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.02, 0.048, 0) * sm), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+				_forme("cylindre", Vector3(0.008, 0.008, 0.012) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.041, 0) * sm), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(0.016, 0.006, 0.026) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 0) * sm), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(0.014 * sm, 0.014 * sm, 0.002), Transform3D(Basis.IDENTITY, Vector3(0, 0.073 * sm, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("panache", Vector3(0.014, 0.003, 0.15) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.075 * sm, 0)), Color(0.75, 0.85, 1.0), 0.0, 1.0, "panache"),
 			]
 		"propulseur":
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
 			return [
 				_forme("boite", Vector3(0.24, 0.1, 0.24) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.05 * s, 0)), Color(0.5, 0.51, 0.54), 0.7, 0.45),
-				_forme("cylindre", Vector3(0.07, 0.035, 0.14) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.17 * s, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(0.07, 0.035, 0.14) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.17 * s, 0)), Color(0.56, 0.57, 0.6), 0.85, 0.35),
+				# (09/12) bride vissée, chambre et vanne
+				_forme("cylindre", Vector3(0.06, 0.06, 0.015) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.1075 * s, 0)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.03, 0.03, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.12 * s, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(0.05, 0.04, 0.05) * s, Transform3D(Basis.IDENTITY, Vector3(0.07, 0.12, -0.05) * s), Color(0.92, 0.72, 0.15), 0.2, 0.5),
 				_forme("cylindre", Vector3(0.06 * s, 0.06 * s, 0.005), Transform3D(Basis.IDENTITY, Vector3(0, 0.235 * s, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(0.06, 0.012, 0.6) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.24 * s, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
@@ -1131,6 +1227,14 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
 			ajouter.call("commande", Vector3(-0.04, 0.05, 0.12) * s, Vector3.BACK)
 			ajouter.call("bus", Vector3(0.04, 0.05, 0.12) * s, Vector3.BACK)
+		"moteur_fusee":
+			var df := dimensions_fusee(_f(r, "poussee_kn"))
+			ajouter.call("commande", Vector3(-df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
+			ajouter.call("bus", Vector3(df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
+		"micro_propulseur":
+			var sm := echelle_micro(_f(r, "poussee_kn"))
+			ajouter.call("commande", Vector3(-0.012, 0.018, 0.035) * sm, Vector3.BACK)
+			ajouter.call("bus", Vector3(0.012, 0.018, 0.035) * sm, Vector3.BACK)
 		"moteur_ionique":
 			var dl := dimensions_ionique(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dl.x * 0.15, dl.x * 0.25, -dl.y * 0.5), Vector3.FORWARD)
@@ -1139,6 +1243,61 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			var dh := dimensions_levage(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dh.x * 0.15, dh.y * 0.5, 0.0), Vector3.UP)
 			ajouter.call("bus", Vector3(dh.x * 0.15, dh.y * 0.5, 0.0), Vector3.UP)
+	return out
+
+
+## (09/12) Les prises d'un propulseur ou d'un moteur du chasseur d'origine (dessiné par le modèle Blender, sans
+## prises à lui) : deux prises (commande, données) posées à côté de sa tuyère, dans le repère du vaisseau.
+static func prises_brutes(p: Dictionary) -> Array:
+	var t := String(p.get("type", ""))
+	if not (t in ["moteur", "propulseur"]) or not p.has("point") or not p.has("direction"):
+		return []
+	var point: Vector3 = p["point"]
+	var dir: Vector3 = (p["direction"] as Vector3).normalized()     # sens de la poussée (le jet va à l'opposé)
+	var cote := dir.cross(Vector3.UP)
+	if cote.length() < 0.1:
+		cote = dir.cross(Vector3.BACK)
+	cote = cote.normalized()
+	var dessus := cote.cross(dir).normalized()
+	if dessus.y < 0.0 and absf(dir.y) < 0.9:
+		dessus = -dessus
+	var kn := float(p.get("poussee_n", 6000.0)) / 1000.0
+	var pos: Vector3
+	var sortie: Vector3
+	var ecart: float
+	if t == "propulseur":
+		# encastré dans la coque : les prises sur la coque, à côté de la buse, tournées vers dehors
+		var s := sqrt(kn / 6.0)
+		pos = point + cote * 0.1 * s
+		sortie = -dir
+		ecart = 0.025 * s
+	elif String(p.get("role", "")) == "levage":
+		var dh := dimensions_levage(kn)
+		pos = point + cote * dh.x * 0.6
+		sortie = -dir
+		ecart = 0.03
+	else:
+		# moteur principal : sur le dessus de sa tuyère, un peu en avant de la sortie
+		var d := dimensions_ionique(kn).x
+		pos = point + dir * d * 0.35 + dessus * d * 0.47
+		sortie = dessus
+		ecart = 0.03
+	var lat := cote if t != "moteur" or String(p.get("role", "")) == "levage" else cote
+	return [{"borne": "commande", "pos": pos - lat * ecart, "dir": sortie, "genre": "courant"},
+		{"borne": "bus", "pos": pos + lat * ecart, "dir": sortie, "genre": "donnees"}]
+
+
+## Le dessin de prises déjà placées (repère où sont leurs « pos ») : culot, prise rouge ou bleue, trou.
+static func dessin_de_prises(liste: Array, rp: float) -> Array:
+	var out := []
+	for q in liste:
+		var dir: Vector3 = q["dir"]
+		var base := Basis(Quaternion(Vector3.UP, dir)) if not dir.is_equal_approx(Vector3.DOWN) else Basis(Vector3.RIGHT, PI)
+		var pos: Vector3 = q["pos"]
+		var couleur: Color = COULEUR_PRISE_DONNEES if q["genre"] == "donnees" else COULEUR_PRISE_COURANT
+		out.append(_palette(_forme("cylindre", Vector3(rp * 1.35, rp * 1.35, rp * 0.6), Transform3D(base, pos + dir * rp * 0.3), Color(0.17, 0.17, 0.18), 0.6, 0.5)))
+		out.append(_palette(_forme("cylindre", Vector3(rp, rp, rp * 1.6), Transform3D(base, pos + dir * rp * 1.2), couleur, 0.3, 0.45)))
+		out.append(_palette(_forme("cylindre", Vector3(rp * 0.45, rp * 0.45, rp * 0.2), Transform3D(base, pos + dir * rp * 2.05), Color(0.17, 0.17, 0.18), 0.6, 0.5)))
 	return out
 
 
@@ -1166,7 +1325,8 @@ static func _dessin_prises(modele: String, reglages: Dictionary) -> Array:
 		var dir: Vector3 = q["dir"]
 		var base := Basis(Quaternion(Vector3.UP, dir)) if not dir.is_equal_approx(Vector3.DOWN) else Basis(Vector3.RIGHT, PI)
 		var pos: Vector3 = q["pos"]
-		var rp := minf((0.0035 if petit else 0.006) * echelle, ecart * 0.3)
+		var grand := boite(modele, r).size.length()
+		var rp := minf((0.0035 * echelle) if petit else clampf(0.012 * sqrt(grand / 0.4), 0.004, 0.03), ecart * 0.3)
 		var couleur: Color = COULEUR_PRISE_DONNEES if q["genre"] == "donnees" else COULEUR_PRISE_COURANT
 		out.append(_forme("cylindre", Vector3(rp * 1.35, rp * 1.35, rp * 0.6), Transform3D(base, pos + dir * rp * 0.3), Color(0.17, 0.17, 0.18), 0.6, 0.5))
 		out.append(_forme("cylindre", Vector3(rp, rp, rp * 1.6), Transform3D(base, pos + dir * rp * 1.2), couleur, 0.3, 0.45))

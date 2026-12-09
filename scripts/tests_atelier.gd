@@ -1836,6 +1836,8 @@ func _tests_dessin_etape5() -> void:
 	var manquent := attendus.filter(func(id): return not d.bruts.has(id) or (d.maillages_bruts[id] as Array).is_empty())
 	var types := {}
 	for id in d.bruts:
+		if String(id).ends_with("/prises"):
+			continue
 		types[String(p.pieces.filter(func(q): return q["id"] == id)[0]["type"])] = true
 	# chaque bloc, poutre ou plaque est dessiné centré sur son centre de masse (celui de la physique)
 	var ecart_max := 0.0
@@ -3668,6 +3670,32 @@ func _tests_appareils() -> void:
 		"bouton ×2 : %s → %s kg, contact %s → %s A ; voyant ×2 : %s → %s W ; levier ×2 : %s Ω ; ordinateur 40 kg : %d ports ; radar 16 kg : portée %s m" % [
 			Analyse.nombre(m1, 3), Analyse.nombre(m2, 3), b_1["calibre_a"], b_2["calibre_a"], v_1["puissance_w"], v_2["puissance_w"],
 			l_2["r_potentiometre"], int(o_40["ports"]), Capteurs.portee_radar(k16)])
+	# 3 b. les propulseurs : 5 modèles (ionique, fusée, levage, orientation, micro), chacun ses prises et sa poussée ;
+	#      les 29 propulseurs et moteurs du chasseur d'origine ont aussi leurs prises (un fil part de là)
+	var props := {}
+	for m in ["moteur_ionique", "moteur_fusee", "moteur_levage", "propulseur", "micro_propulseur"]:
+		var pou := 0.0
+		for q in Pieces.pieces(m, {}):
+			pou += float(q.get("poussee_n", 0.0))
+		props[m] = [Pieces.prises(m, {}).size(), pou / 1000.0, Pieces.masse(m, {})]
+	var chasseur_prises := 0
+	var p0 = Plan.par_defaut()
+	for q in p0.pieces:
+		if Pieces.prises_brutes(q).size() == 2:
+			chasseur_prises += 1
+	var p_rcs: Dictionary = p._prise("rcs_nez_haut", "commande")
+	var f_rcs := _fil_entre(ed, ids["poussoir"], "rcs_nez_haut")
+	var depart_rcs := Vector3.INF
+	for f in p.fils_lus:
+		if String(f["id"]) == String(f_rcs.get("id", "")):
+			depart_rcs = f["trajet"][-1] if String(f["vers"]) == "rcs_nez_haut" else f["trajet"][0]
+	ok = props.values().all(func(x): return x[0] == 2 and x[1] > 0.0) and absf(float(props["moteur_fusee"][1]) - 300.0) < 0.01 \
+		and float(props["moteur_fusee"][2]) < float(props["moteur_ionique"][2]) and chasseur_prises == 29 \
+		and not p_rcs.is_empty() and depart_rcs.distance_to(p_rcs["pos"]) < 1e-4 \
+		and Pieces.PROPOSITIONS.filter(func(x): return x[0] in ["Moteurs", "Petits propulseurs"]).size() >= 9
+	_resultat(ok, "Appareils : les propulseurs (5 modèles) et ceux du chasseur ont leurs prises",
+		"prises, kN, kg : %s ; prises sur les propulseurs du chasseur : %d / 29 ; fil poussoir → propulseur du nez arrivé à sa prise : %s" % [
+			props, chasseur_prises, not p_rcs.is_empty() and depart_rcs.distance_to(p_rcs["pos"]) < 1e-4])
 	# 4. un bouton trop petit pour ce qu'il allume : le contrôle avant le vol le dit, et en vol il brûle (ses voyants
 	#    s'éteignent et ne se rallument plus)
 	var ed3 = Edition.new(ed.donnees.duplicate(true), "")

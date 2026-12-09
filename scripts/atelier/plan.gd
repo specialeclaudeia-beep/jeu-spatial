@@ -545,7 +545,11 @@ func _prise(element: String, borne: String, rang := 0) -> Dictionary:
 	var q: Dictionary = a[0]
 	var liste = q.get("prises", null)
 	if not liste is Array:
-		return {}
+		# (09/12) propulseurs et moteurs du chasseur d'origine : prises posées à côté de leur tuyère
+		var brutes: Array = load("res://scripts/atelier/pieces_toutes_faites.gd").prises_brutes(q).filter(func(x): return String(x["borne"]) == borne)
+		if brutes.is_empty():
+			return {}
+		return {"pos": brutes[0]["pos"], "dir": brutes[0]["dir"]}
 	var bons := (liste as Array).filter(func(x): return x is Dictionary and String(x.get("borne", "")) == borne)
 	if bons.is_empty():
 		return {}
