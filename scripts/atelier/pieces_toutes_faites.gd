@@ -43,7 +43,8 @@ const VITESSE_JET := 3000.0
 const KG_PAR_KN_PROPULSEUR := 2.0
 const KG_PAR_KN_LEVAGE := 3.0
 const KG_PAR_KN_FUSEE := 1.6      # (09/12) moteur-fusée à tuyère en cloche : léger pour sa poussée (Merlin ≈ 0,6 ; avec ses tuyaux)
-const KG_PAR_KN_MICRO := 4.0      # (09/12) micro-propulseur à gaz froid : vanne + petite buse
+const KG_PAR_KN_MICRO := 4.0
+const KG_PAR_KN_ORIENTABLE := 4.0  # (09/12) moteur à tuyère orientable (dont 25 % pour la tuyère et son pivot)      # (09/12) micro-propulseur à gaz froid : vanne + petite buse
 const KG_PAR_M2_AILE := 27.0   # ailes du chasseur : 355 kg pour 13 m²
 
 const G0 := 9.80665              # m/s² : la charge d'une jambe de train est un poids sur la Terre
@@ -68,6 +69,17 @@ const MODELES := {
 		"description": "Moteur principal à tuyère en cloche (chambre, pompe, tuyère cuivrée) : plus léger que l'ionique pour la même poussée (1,6 kg par kN). Sa poussée est sa taille.",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 20.0, "max": 2000.0, "pas": 10.0,
 			"defaut": 300.0, "decimales": 0}]},
+	"moteur_orientable": {"nom": "Moteur à tuyère orientable", "attache": "garde",
+		"description": "Moteur principal dont la tuyère pivote vers le bas (comme le moteur central du chasseur) : poussée vers l'avant en vol normal, vers le haut en vol vertical. Sa poussée est sa taille.",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 30.0, "max": 400.0, "pas": 10.0,
+			"defaut": 150.0, "decimales": 0},
+			{"cle": "angle_deg", "nom": "Tuyère tournée de", "unite": "°", "min": 10.0, "max": 110.0, "pas": 5.0, "defaut": 90.0, "decimales": 0},
+			{"cle": "commande", "nom": "Commande", "choix": COMMANDES_MOBILES, "defaut": "vertical"}]},
+	"levage_escamotable": {"nom": "Moteur de levage escamotable", "attache": "garde",
+		"description": "Moteur de levage qui descend de son logement sur deux rails (comme ceux du chasseur) : il ne pousse que sorti, en vol vertical. Sa poussée est sa taille.",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 10.0, "max": 120.0, "pas": 2.5,
+			"defaut": 37.5, "decimales": 1},
+			{"cle": "course_m", "nom": "Descend de", "unite": "m", "min": 0.1, "max": 1.0, "pas": 0.02, "defaut": 0.32, "decimales": 2}]},
 	"micro_propulseur": {"nom": "Micro-propulseur", "attache": "y",
 		"description": "Tout petit propulseur à gaz froid (une vanne et une buse) : pour tourner doucement et se placer au centimètre près. Il souffle vers l'extérieur.",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 0.02, "max": 1.0, "pas": 0.01,
@@ -227,6 +239,8 @@ const PROPOSITIONS := [
 	["Moteurs", "Moteur ionique moyen (200 kN)", "moteur_ionique", {"poussee_kn": 200.0}],
 	["Moteurs", "Moteur ionique gros (400 kN)", "moteur_ionique", {"poussee_kn": 400.0}],
 	["Moteurs", "Moteur de levage (37,5 kN)", "moteur_levage", {}],
+	["Moteurs", "Moteur de levage escamotable (37,5 kN)", "levage_escamotable", {}],
+	["Moteurs", "Moteur à tuyère orientable (150 kN)", "moteur_orientable", {}],
 	["Moteurs", "Moteur-fusée (300 kN)", "moteur_fusee", {}],
 	["Moteurs", "Moteur-fusée gros (1 000 kN)", "moteur_fusee", {"poussee_kn": 1000.0}],
 	["Petits propulseurs", "Propulseur d'orientation (6 kN)", "propulseur", {}],
@@ -409,6 +423,12 @@ static func dimensions_fusee(poussee_kn: float) -> Vector2:
 	return Vector2(d, 2.1 * d)
 
 
+## (09/12) Moteur à tuyère orientable : diamètre, longueur du corps (devant le pivot), longueur de la tuyère.
+static func dimensions_orientable(poussee_kn: float) -> Vector3:
+	var d := 0.8 * sqrt(poussee_kn / 150.0)
+	return Vector3(d, 1.6 * d, 0.75 * d)
+
+
 ## (09/12) Micro-propulseur : son échelle (1 à 0,2 kN).
 static func echelle_micro(poussee_kn: float) -> float:
 	return sqrt(poussee_kn / 0.2)
@@ -510,6 +530,17 @@ static func articulations(modele: String, reglages: Dictionary) -> Array:
 		"verin":
 			return [{"id": "tige", "type": "verin", "nom": "tige", "commande": String(r["commande"]),
 				"course": [0.0, _f(r, "course_m"), 0.0], "progression_pose": 0.0}]
+		"moteur_orientable":
+			# la tuyère pivote autour de l'axe gauche-droite, au bout du corps ; en vol vertical, après les vérins (comme le chasseur)
+			var a_or := {"id": "tuyere", "type": "charniere", "nom": "tuyère", "commande": String(r["commande"]),
+				"point": [0.0, 0.0, 0.0], "axe": [1.0, 0.0, 0.0], "angle_0_deg": 0.0, "angle_1_deg": _f(r, "angle_deg"), "angle_pose_deg": 0.0}
+			if String(r["commande"]) == "vertical":
+				a_or["phase"] = [0.4, 1.0]
+			return [a_or]
+		"levage_escamotable":
+			var a_le := {"id": "rails", "type": "verin", "nom": "descente du moteur", "commande": "vertical",
+				"course": [0.0, -_f(r, "course_m"), 0.0], "progression_pose": 0.0, "phase": [0.0, 0.4]}
+			return [a_le]
 		"aile_repliable":
 			# ouverte (1) : à plat ; repliée (0) : bout de l'aile relevé de l'angle choisi, autour de l'axe avant-arrière
 			return [{"id": "pli", "type": "charniere", "nom": "pli de l'aile", "commande": "ailes",
@@ -570,6 +601,33 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 				{"id": "poussee", "type": "moteur", "point": _arr(Vector3(0, 0, df.y * 0.5)), "direction": [0.0, 0.0, -1.0],
 					"prises": _prises_contact(modele, r, Vector3(0, 0, df.y * 0.5)),
 					"poussee_n": pf * 1000.0, "role": "principal", "nom": id_ensemble if id_ensemble != "" else "moteur-fusée"},
+			]
+		"moteur_orientable":
+			var po := _f(r, "poussee_kn")
+			var dor := dimensions_orientable(po)
+			var m_or := KG_PAR_KN_ORIENTABLE * po
+			return [
+				{"id": "corps", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dor.x, 0.0001), snappedf(dor.y, 0.0001)],
+					"position": _arr(Vector3(0, 0, -dor.y * 0.5)), "masse_kg": snappedf(0.75 * m_or, 0.01), "matiere": "titane"},
+				{"id": "tuyere_bloc", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dor.x * 0.8, 0.0001), snappedf(dor.z, 0.0001)],
+					"position": _arr(Vector3(0, 0, dor.z * 0.5)), "masse_kg": snappedf(0.25 * m_or, 0.01), "matiere": "titane", "articulation": "tuyere"},
+				{"id": "poussee", "type": "moteur", "point": _arr(Vector3(0, 0, dor.z)), "direction": [0.0, 0.0, -1.0], "articulation": "tuyere",
+					"prises": _prises_contact(modele, r, Vector3(0, 0, dor.z)),
+					"poussee_n": po * 1000.0, "role": "principal", "nom": id_ensemble if id_ensemble != "" else "moteur orientable"},
+			]
+		"levage_escamotable":
+			var pl := _f(r, "poussee_kn")
+			var dle := dimensions_levage(pl)
+			var cl := _f(r, "course_m")
+			return [
+				{"id": "logement", "type": "bloc", "forme": "boite", "dimensions_m": _arr(Vector3(dle.x * 1.2, 0.04, dle.x * 1.2)),
+					"position": [0.0, -0.02, 0.0], "masse_kg": snappedf(0.15 * KG_PAR_KN_LEVAGE * pl + 4.0 * cl, 0.01), "matiere": "titane"},
+				{"id": "corps", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dle.x, 0.0001), snappedf(dle.y, 0.0001)],
+					"position": _arr(Vector3(0, -0.04 - dle.y * 0.5 + cl, 0)), "rotation_deg": [90.0, 0.0, 0.0],
+					"masse_kg": snappedf(KG_PAR_KN_LEVAGE * pl, 0.01), "matiere": "titane", "articulation": "rails"},
+				{"id": "poussee", "type": "moteur", "point": _arr(Vector3(0, -0.04 - dle.y + cl, 0)), "direction": [0.0, 1.0, 0.0], "articulation": "rails",
+					"seulement_sorti": true, "prises": _prises_contact(modele, r, Vector3(0, -0.04 - dle.y + cl, 0)),
+					"poussee_n": pl * 1000.0, "role": "levage", "nom": "levage " + (id_ensemble if id_ensemble != "" else "escamotable")},
 			]
 		"micro_propulseur":
 			var pm := _f(r, "poussee_kn")
@@ -765,6 +823,13 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 		"moteur_fusee":
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
 			return AABB(Vector3(-df.x * 0.5, -df.x * 0.5, -df.y * 0.5), Vector3(df.x, df.x, df.y))
+		"moteur_orientable":
+			var dor := dimensions_orientable(_f(r, "poussee_kn"))
+			return AABB(Vector3(-dor.x * 0.5, -dor.x * 0.5, -dor.y), Vector3(dor.x, dor.x, dor.y + dor.z))
+		"levage_escamotable":
+			var dle := dimensions_levage(_f(r, "poussee_kn"))
+			var cl := _f(r, "course_m")
+			return AABB(Vector3(-dle.x * 0.6, -0.04 - dle.y * 0.6, -dle.x * 0.6), Vector3(dle.x * 1.2, 0.04 + dle.y * 0.6 + maxf(cl, 0.02) + 0.02, dle.x * 1.2))
 		"micro_propulseur":
 			var sm := echelle_micro(_f(r, "poussee_kn"))
 			return AABB(Vector3(-0.035, 0.0, -0.035) * sm, Vector3(0.07, 0.075, 0.07) * sm)
@@ -835,7 +900,7 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 				unites.append(String(c["unite"]))
 		return "%s · %s" % [", ".join(unites), kg]
 	match modele:
-		"moteur_ionique", "moteur_levage", "propulseur", "moteur_fusee", "micro_propulseur":
+		"moteur_ionique", "moteur_levage", "propulseur", "moteur_fusee", "micro_propulseur", "moteur_orientable", "levage_escamotable":
 			return "%s kN · %s" % [_nombre(_f(r, "poussee_kn"), 1 if fmod(_f(r, "poussee_kn"), 1.0) != 0.0 else 0), kg]
 		"aile", "aile_repliable":
 			return "%s m² · %s" % [_nombre(_f(r, "envergure_m") * _f(r, "corde_m"), 1), kg]
@@ -976,6 +1041,58 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("cylindre", Vector3(d * 0.46, d * 0.46, 0.01), Transform3D(vers_z, Vector3(0, 0, l * 0.5 - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(d * 0.46, d * 0.12, d * 3.0), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(1.0, 0.55, 0.15), 0.0, 1.0, "panache"),
 			]
+		"moteur_orientable":
+			# corps fixe (cerclé), pivot visible sur les côtés, tuyère qui tourne (articulation « tuyere »)
+			var dor := dimensions_orientable(_f(r, "poussee_kn"))
+			var d := dor.x
+			var l := dor.y
+			var lt := dor.z
+			var tuy := [
+				_forme("cylindre", Vector3(d * 0.4, d * 0.4, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.125)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.42, d * 0.36, lt * 0.75), Transform3D(vers_z, Vector3(0, 0, lt * 0.625)), Color(0.72, 0.45, 0.28), 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.38, d * 0.38, 0.01), Transform3D(vers_z, Vector3(0, 0, lt - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("panache", Vector3(d * 0.38, d * 0.08, d * 2.5), Transform3D(vers_z, Vector3(0, 0, lt)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
+			]
+			for f in tuy:
+				f["articulation"] = "tuyere"
+			var fixes := [
+				_forme("cylindre", Vector3(d * 0.5, d * 0.5, l * 0.94), Transform3D(vers_z, Vector3(0, 0, -l * 0.53)), titane, 0.85, 0.35),
+				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.7)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.44, d * 0.44, l * 0.06), Transform3D(vers_z, Vector3(0, 0, -l * 0.03)), sombre, 0.6, 0.5),
+				# deux bras du pivot, de part et d'autre, et l'axe
+				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(-d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.07, d * 0.07, d * 1.06), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+			]
+			return fixes + tuy
+		"levage_escamotable":
+			# logement fixe (plaque percée et deux rails) ; moteur rangé au-dessus de la plaque (dans la coque), qui descend (articulation « rails »)
+			var dle := dimensions_levage(_f(r, "poussee_kn"))
+			var cl := _f(r, "course_m")
+			var hr := dle.y * 0.6 + cl + 0.04
+			var yr := (cl - dle.y * 0.6 - 0.04) * 0.5   # milieu des rails : du bas du moteur sorti jusqu'en haut du logement
+			var mob := [
+				_forme("cylindre", Vector3(dle.x * 0.5, dle.x * 0.5, dle.y), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y * 0.5 + cl, 0)), titane, 0.85, 0.35),
+				_forme("cylindre", Vector3(dle.x * 0.52, dle.x * 0.52, dle.y * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y * 0.06 + cl, 0)), sombre, 0.6, 0.5),
+				_forme("cylindre", Vector3(dle.x * 0.44, dle.x * 0.44, 0.03), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y - 0.015 + cl, 0)), sombre, 0.6, 0.6),
+				_forme("cylindre", Vector3(dle.x * 0.4, dle.x * 0.4, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y - 0.035 + cl, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("panache", Vector3(dle.x * 0.4, dle.x * 0.1, dle.x * 2.0), Transform3D(vers_bas, Vector3(0, -0.04 - dle.y - 0.03 + cl, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
+				# patins qui glissent dans les rails
+				_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.53, -0.04 - dle.y * 0.5 + cl, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.53, -0.04 - dle.y * 0.5 + cl, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+			]
+			for f in mob:
+				f["articulation"] = "rails"
+			return [
+				# cadre percé (le moteur passe au milieu)
+				_forme("boite", Vector3(dle.x * 1.2, 0.04, dle.x * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, -dle.x * 0.54)), sombre, 0.6, 0.5),
+				_forme("boite", Vector3(dle.x * 1.2, 0.04, dle.x * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, dle.x * 0.54)), sombre, 0.6, 0.5),
+				_forme("boite", Vector3(dle.x * 0.12, 0.04, dle.x * 0.96), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.54, -0.02, 0)), sombre, 0.6, 0.5),
+				_forme("boite", Vector3(dle.x * 0.12, 0.04, dle.x * 0.96), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.54, -0.02, 0)), sombre, 0.6, 0.5),
+				_forme("boite", Vector3(0.03, hr, 0.1), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.58, yr, 0)), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+				_forme("boite", Vector3(0.03, hr, 0.1), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.58, yr, 0)), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+			] + mob
 		"micro_propulseur":
 			# socle, vanne (bobine), petite buse
 			var sm := echelle_micro(_f(r, "poussee_kn"))
@@ -1231,6 +1348,14 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
 			ajouter.call("bus", Vector3(df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
+		"moteur_orientable":
+			var dor := dimensions_orientable(_f(r, "poussee_kn"))
+			ajouter.call("commande", Vector3(-dor.x * 0.12, dor.x * 0.15, -dor.y), Vector3.FORWARD)
+			ajouter.call("bus", Vector3(dor.x * 0.12, dor.x * 0.15, -dor.y), Vector3.FORWARD)
+		"levage_escamotable":
+			var dle := dimensions_levage(_f(r, "poussee_kn"))
+			ajouter.call("commande", Vector3(-dle.x * 0.2, -0.04, dle.x * 0.52), Vector3.DOWN)
+			ajouter.call("bus", Vector3(dle.x * 0.2, -0.04, dle.x * 0.52), Vector3.DOWN)
 		"micro_propulseur":
 			var sm := echelle_micro(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-0.012, 0.018, 0.035) * sm, Vector3.BACK)

@@ -3673,7 +3673,7 @@ func _tests_appareils() -> void:
 	# 3 b. les propulseurs : 5 modèles (ionique, fusée, levage, orientation, micro), chacun ses prises et sa poussée ;
 	#      les 29 propulseurs et moteurs du chasseur d'origine ont aussi leurs prises (un fil part de là)
 	var props := {}
-	for m in ["moteur_ionique", "moteur_fusee", "moteur_levage", "propulseur", "micro_propulseur"]:
+	for m in ["moteur_ionique", "moteur_fusee", "moteur_levage", "propulseur", "micro_propulseur", "moteur_orientable", "levage_escamotable"]:
 		var pou := 0.0
 		for q in Pieces.pieces(m, {}):
 			pou += float(q.get("poussee_n", 0.0))
@@ -3692,10 +3692,36 @@ func _tests_appareils() -> void:
 	ok = props.values().all(func(x): return x[0] == 2 and x[1] > 0.0) and absf(float(props["moteur_fusee"][1]) - 300.0) < 0.01 \
 		and float(props["moteur_fusee"][2]) < float(props["moteur_ionique"][2]) and chasseur_prises == 29 \
 		and not p_rcs.is_empty() and depart_rcs.distance_to(p_rcs["pos"]) < 1e-4 \
-		and Pieces.PROPOSITIONS.filter(func(x): return x[0] in ["Moteurs", "Petits propulseurs"]).size() >= 9
-	_resultat(ok, "Appareils : les propulseurs (5 modèles) et ceux du chasseur ont leurs prises",
+		and Pieces.PROPOSITIONS.filter(func(x): return x[0] in ["Moteurs", "Petits propulseurs"]).size() >= 11
+	_resultat(ok, "Appareils : les propulseurs (7 modèles) et ceux du chasseur ont leurs prises",
 		"prises, kN, kg : %s ; prises sur les propulseurs du chasseur : %d / 29 ; fil poussoir → propulseur du nez arrivé à sa prise : %s" % [
 			props, chasseur_prises, not p_rcs.is_empty() and depart_rcs.distance_to(p_rcs["pos"]) < 1e-4])
+	# 3 c. la tuyère orientable tourne vers le bas en vol vertical (poussée vers le haut) ; le moteur de levage
+	#      escamotable descend de sa course et ne pousse que sorti
+	var ed5 = _ed_depart()
+	var id_or := String(ed5.ajouter("moteur_orientable", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 2.0)), "Fuselage")[0])
+	var id_le := String(ed5.ajouter("levage_escamotable", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.3, -1.0)), "Fuselage")[0])
+	var v5 = VaisseauPhysique.new(ed5.plan())
+	var trouve := func(debut: String) -> Dictionary:
+		for t in v5.moteurs:
+			if String(t["id"]).begins_with(debut):
+				return t
+		return {}
+	var t_or: Dictionary = trouve.call(id_or)
+	var t_le: Dictionary = trouve.call(id_le)
+	var dir_avant: Vector3 = t_or.get("direction", Vector3.ZERO)
+	var y_rentre := float((t_le.get("position", Vector3.ZERO) as Vector3).y)
+	var max_rentre := float(t_le.get("poussee_max", -1.0))
+	v5.regler_commande("vertical", 1.0)
+	v5._placer_propulseurs()
+	var dir_vert: Vector3 = t_or.get("direction", Vector3.ZERO)
+	var y_sorti := float((t_le.get("position", Vector3.ZERO) as Vector3).y)
+	var max_sorti := float(t_le.get("poussee_max", -1.0))
+	ok = not t_or.is_empty() and not t_le.is_empty() and dir_avant.dot(Vector3.FORWARD) > 0.99 and dir_vert.dot(Vector3.UP) > 0.99 \
+		and absf((y_rentre - y_sorti) - 0.32) < 0.005 and max_rentre == 0.0 and absf(max_sorti - 37500.0) < 1.0
+	_resultat(ok, "Appareils : tuyère orientable et moteur de levage escamotable",
+		"tuyère : poussée %s en vol normal, %s en vol vertical ; levage : descend de %s m, pousse %s N rentré et %s N sorti" % [
+			Analyse.vecteur_txt(dir_avant), Analyse.vecteur_txt(dir_vert), Analyse.nombre(y_rentre - y_sorti, 2), max_rentre, max_sorti])
 	# 4. un bouton trop petit pour ce qu'il allume : le contrôle avant le vol le dit, et en vol il brûle (ses voyants
 	#    s'éteignent et ne se rallument plus)
 	var ed3 = Edition.new(ed.donnees.duplicate(true), "")

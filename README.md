@@ -342,7 +342,9 @@ plus gros mesure plus juste (le radar porte plus loin : 1 500 m à 4 kg, 3 000 m
 **prises** : rouges pour le courant, bleues pour les données ; les fils partent de la prise et en sortent tout droit.
 Propulseurs (09/12) : cinq modèles, chacun avec ses prises et sa poussée réglable (= sa taille) : moteur ionique,
 **moteur-fusée** (tuyère en cloche cuivrée, 1,6 kg par kN), moteur de levage, propulseur d'orientation (et un « lourd »
-de 15 kN), **micro-propulseur** à gaz froid (0,02 à 1 kN). Les 29 propulseurs et moteurs du chasseur d'origine ont
+de 15 kN), **micro-propulseur** à gaz froid (0,02 à 1 kN), et comme sur le chasseur : **moteur à tuyère orientable**
+(la tuyère pivote vers le bas en vol vertical, angle réglable) et **moteur de levage escamotable** (il descend de son
+logement sur deux rails et ne pousse que sorti). Les 29 propulseurs et moteurs du chasseur d'origine ont
 aussi leurs deux prises, à côté de leur tuyère.
 Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
 `outils/captures_appareils.gd`.

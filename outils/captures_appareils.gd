@@ -65,7 +65,7 @@ func _monter_scene() -> void:
 
 
 ## Construit le modèle (formes du dessin) ; renvoie sa boîte.
-func _construire(modele: String, reglages: Dictionary) -> AABB:
+func _construire(modele: String, reglages: Dictionary, sorti := false) -> AABB:
 	if objet != null:
 		objet.queue_free()
 	objet = Node3D.new()
@@ -76,6 +76,10 @@ func _construire(modele: String, reglages: Dictionary) -> AABB:
 		var mi := MeshInstance3D.new()
 		mi.mesh = DessinVaisseau.maillage_forme(f)
 		mi.transform = f["xf"]
+		if sorti and String(f.get("articulation", "")) == "tuyere":
+			mi.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(float(reglages.get("angle_deg", 90.0)))), Vector3.ZERO) * mi.transform
+		elif sorti and String(f.get("articulation", "")) == "rails":
+			mi.transform = Transform3D(Basis.IDENTITY, Vector3(0, -float(reglages.get("course_m", 0.32)), 0)) * mi.transform
 		var m := StandardMaterial3D.new()
 		m.albedo_color = f["couleur"]
 		m.metallic = float(f["metal"])
@@ -108,8 +112,8 @@ func _cadrer(b: AABB, arriere: bool) -> void:
 	camera.look_at(centre, Vector3.UP)
 
 
-func _image(modele: String, reglages: Dictionary, texte: String, arriere := true, dessous := false) -> Image:
-	var b := _construire(modele, reglages)
+func _image(modele: String, reglages: Dictionary, texte: String, arriere := true, dessous := false, sorti := false) -> Image:
+	var b := _construire(modele, reglages, sorti)
 	if dessous:
 		objet.rotation = Vector3(PI * 0.75, 0, 0)
 		b = objet.transform * b
@@ -158,7 +162,11 @@ func _parcours() -> void:
 			["moteur_levage", {}, "Moteur de levage 37,5 kN"], ["propulseur", {}, "Propulseur d'orientation 6 kN"],
 			["propulseur", {"poussee_kn": 15.0}, "Propulseur lourd 15 kN"], ["micro_propulseur", {}, "Micro-propulseur 0,2 kN"]]:
 		imgs.append(await _image(x[0], x[1], x[2], not (x[0] in ["moteur_levage", "moteur_ionique", "moteur_fusee"])))
-	_planche("03-propulseurs", imgs, 3)
+	imgs.append(await _image("moteur_orientable", {}, "Tuyère orientable : vol normal", true))
+	imgs.append(await _image("moteur_orientable", {}, "Tuyère orientable : vol vertical", true, false, true))
+	imgs.append(await _image("levage_escamotable", {}, "Levage escamotable : rentré", false))
+	imgs.append(await _image("levage_escamotable", {}, "Levage escamotable : sorti", false, false, true))
+	_planche("03-propulseurs", imgs, 4)
 	# 2. les tailles : un appareil plus gros fait plus (et ses prises grandissent avec lui)
 	imgs.clear()
 	for t in [0.5, 1.0, 2.0, 4.0]:
