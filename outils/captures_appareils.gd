@@ -166,6 +166,7 @@ func _parcours() -> void:
 	imgs.append(await _image("moteur_orientable", {}, "Tuyère orientable : vol vertical", true, false, true))
 	imgs.append(await _image("levage_escamotable", {}, "Levage escamotable : rentré", false))
 	imgs.append(await _image("levage_escamotable", {}, "Levage escamotable : sorti", false, false, true))
+	imgs.append(await _image("jambe_train", {}, "Jambe de train : prises", true))
 	_planche("03-propulseurs", imgs, 4)
 	# 2. les tailles : un appareil plus gros fait plus (et ses prises grandissent avec lui)
 	imgs.clear()

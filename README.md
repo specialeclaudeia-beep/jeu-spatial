@@ -344,7 +344,8 @@ Propulseurs (09/12) : cinq modèles, chacun avec ses prises et sa poussée régl
 **moteur-fusée** (tuyère en cloche cuivrée, 1,6 kg par kN), moteur de levage, propulseur d'orientation (et un « lourd »
 de 15 kN), **micro-propulseur** à gaz froid (0,02 à 1 kN), et comme sur le chasseur : **moteur à tuyère orientable**
 (la tuyère pivote vers le bas en vol vertical, angle réglable) et **moteur de levage escamotable** (il descend de son
-logement sur deux rails et ne pousse que sorti). Les 29 propulseurs et moteurs du chasseur d'origine ont
+logement sur deux rails et ne pousse que sorti). La **jambe de train** a aussi ses prises et un contacteur de position :
+HELIOS-9 lit `train1` (0 rentré, 1 sorti) et sa borne alarme peut allumer un voyant vert « train sorti ». Les 29 propulseurs et moteurs du chasseur d'origine ont
 aussi leurs deux prises, à côté de leur tuyère.
 Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
 `outils/captures_appareils.gd`.

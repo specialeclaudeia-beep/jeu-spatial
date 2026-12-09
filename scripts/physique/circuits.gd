@@ -52,7 +52,7 @@ const E_VIDE := 25.6
 const E_PLEINE := 28.6
 const R_INTERNE_AH := 0.5           # Ω·Ah
 ## Puissance de chaque capteur (W) : un radar émet, il consomme plus.
-const PUISSANCE_CAPTEUR := {"accelerometre": 1.5, "gyroscope": 3.0, "altimetre_radar": 12.0, "barometre": 1.0, "pitot": 8.0,
+const PUISSANCE_CAPTEUR := {"jambe_train": 0.5, "accelerometre": 1.5, "gyroscope": 3.0, "altimetre_radar": 12.0, "barometre": 1.0, "pitot": 8.0,
 	"thermometre": 0.5, "capteur_cabine": 2.0, "centrale_navigation": 25.0}
 ## Échelle de la sortie analogique (0 V → bas, 5 V → haut), par capteur et par mesure (suffixe).
 const ECHELLES := {"accelerometre": [-100.0, 100.0], "gyroscope": [-400.0, 400.0], "altimetre_radar": [0.0, 1500.0],

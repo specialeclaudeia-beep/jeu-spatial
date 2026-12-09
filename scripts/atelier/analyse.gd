@@ -549,7 +549,7 @@ func fiche_ajout(id: String) -> Dictionary:
 		else:
 			lignes.append(["Voit", "%d propulseurs (tous)" % n_prop])
 		lignes.append(["Programmes", "écran HELIOS-9 (F7)"])
-	if Capteurs.est_capteur(modele):
+	if Capteurs.mesure_quelque_chose(modele):
 		# étape 10 : ce qu'il mesure, son nom pour les programmes HELIOS-9, et ce qu'il lit au hangar
 		var lus := {}
 		var capteurs = Capteurs.new(plan.pieces)
@@ -567,7 +567,7 @@ func fiche_ajout(id: String) -> Dictionary:
 		lignes.append(["Lu par", "les ordinateurs HELIOS-9 du vaisseau (ask <nom>)"])
 		# 09/12 : sa taille (sa masse) change sa précision, et la portée de l'altimètre radar
 		for c in capteurs.liste:
-			if String(c["id"]) == id:
+			if String(c["id"]) == id and Capteurs.est_capteur(modele):
 				var k0: Dictionary = c["canaux"][0]
 				var prec := "±%s %s" % [nombre(float(k0["bruit"]), 3), String(k0["unite"])]
 				if modele == "altimetre_radar":

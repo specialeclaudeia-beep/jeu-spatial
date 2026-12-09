@@ -3227,7 +3227,7 @@ func _outils_ajout(id: String) -> void:
 			s.value_changed.connect(func(x): edition.regler(id, cle, x))
 			ligne.add_child(s)
 		fiche_outils.add_child(ligne)
-	if Pieces.electronique(modele_piece) or Capteurs.est_capteur(modele_piece):
+	if Pieces.electronique(modele_piece) or Capteurs.mesure_quelque_chose(modele_piece):
 		_outils_circuit(id, modele_piece)   # (09/12 : un capteur peut aussi donner un signal par un fil)
 	# place et orientation, à la main (repère du vaisseau, ailes ouvertes)
 	fiche_outils.add_child(Style.label("PLACE (m, repère du vaisseau, ailes ouvertes)  ·  ROTATION (°)", 11, Style.TEXTE_DOUX))

@@ -3722,6 +3722,36 @@ func _tests_appareils() -> void:
 	_resultat(ok, "Appareils : tuyère orientable et moteur de levage escamotable",
 		"tuyère : poussée %s en vol normal, %s en vol vertical ; levage : descend de %s m, pousse %s N rentré et %s N sorti" % [
 			Analyse.vecteur_txt(dir_avant), Analyse.vecteur_txt(dir_vert), Analyse.nombre(y_rentre - y_sorti, 2), max_rentre, max_sorti])
+	# 3 d. la jambe de train a ses prises et son contacteur : HELIOS-9 lit train1 (0 rentré, 1 sorti) et sa borne
+	#      alarme allume un voyant vert quand elle est sortie ; câblée d'office comme un capteur
+	var ed6 = _ed_depart()
+	var id_j := String(ed6.ajouter("jambe_train", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.4, 1.5)), "Fuselage")[0])
+	var id_vj := String(ed6.ajouter("voyant", {"couleur": "vert"}, Transform3D(Basis.IDENTITY, Vector3(0.1, 0.1, -1.2)), "Fuselage")[0])
+	ed6.relier(id_j, id_vj)
+	ed6.cabler_d_office()
+	var v6 = VaisseauPhysique.new(ed6.plan())
+	var c6 = v6.circuits
+	var prises_j: Array = Pieces.prises("jambe_train", {})
+	var cap6 = Capteurs.new(ed6.plan().pieces)
+	v6.regler_commande("train", 1.0)
+	c6.pas(0.05, v6)
+	var lu_sorti: Dictionary = cap6.lire(v6, 0.0, false)
+	var vert_sorti: float = c6.tension(id_vj, "plus")
+	v6.regler_commande("train", 0.0)
+	var lu_rentre: Dictionary = cap6.lire(v6, 0.0, false)
+	c6.pas(0.05, v6)
+	var vert_rentre: float = c6.tension(id_vj, "plus")
+	var nom_j := ""
+	for c in cap6.liste:
+		if String(c["id"]) == id_j:
+			nom_j = String(c["canaux"][0]["hel"])
+	var vu_par_ordi: bool = c6.reseau_de("ordinateur_bord")["capteurs"].has(id_j)
+	ok = prises_j.size() == 4 and nom_j == "train1" and float(lu_sorti.get(nom_j, -9.0)) == 1.0 and float(lu_rentre.get(nom_j, -9.0)) == 0.0 \
+		and c6.alimente(id_j) and vu_par_ordi and vert_sorti > 20.0 and vert_rentre < 1.0
+	_resultat(ok, "Appareils : la jambe de train a ses prises, HELIOS-9 lit sa position, voyant « train sorti »",
+		"%d prises ; nom %s : sorti %s, rentré %s ; alimentée %s ; câble de données vers l'ordinateur %s ; voyant vert %s V sorti, %s V rentré" % [
+			prises_j.size(), nom_j, lu_sorti.get(nom_j), lu_rentre.get(nom_j), c6.alimente(id_j), vu_par_ordi,
+			Analyse.nombre(vert_sorti, 1), Analyse.nombre(vert_rentre, 1)])
 	# 4. un bouton trop petit pour ce qu'il allume : le contrôle avant le vol le dit, et en vol il brûle (ses voyants
 	#    s'éteignent et ne se rallument plus)
 	var ed3 = Edition.new(ed.donnees.duplicate(true), "")

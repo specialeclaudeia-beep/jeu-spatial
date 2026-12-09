@@ -731,6 +731,9 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 			return [
 				{"id": "fixation", "type": "bloc", "forme": "boite", "dimensions_m": _arr(Vector3(2.2 * dj.x, 0.06, 2.2 * dj.x)),
 					"position": [0.0, -0.03, 0.0], "masse_kg": snappedf(ac3 * 4.84 * dj.x * dj.x * 0.06, 0.01), "matiere": "acier"},
+				# (09/12) son contacteur (position du train : alim, sortie 0-5 V, « sorti » sur sa borne alarme, données)
+				{"id": "contact", "type": "capteur", "point": [0.0, -0.03, 0.0], "modele": "jambe_train", "prises": _prises_contact(modele, r, Vector3(0.0, -0.03, 0.0)),
+					"mesure": "", "seuil": 0.99, "alarme": "au_dessus", "nom": id_ensemble if id_ensemble != "" else "jambe de train"},
 				{"id": "jambe", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(dj.x, 0.0001), h],
 					"position": _arr(Vector3(0, -h * 0.5, 0)), "rotation_deg": [90.0, 0.0, 0.0],
 					"masse_kg": snappedf(0.6 * ac3 * PI * dj.x * dj.x * 0.25 * h, 0.01), "matiere": "acier", "articulation": "pivot"},
@@ -1348,6 +1351,11 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
 			ajouter.call("bus", Vector3(df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
+		"jambe_train":
+			var dj := dimensions_jambe(r)
+			var bornes_j := ["alim", "analogique", "alarme", "bus"]
+			for k in 4:
+				ajouter.call(bornes_j[k], Vector3(dj.x * 0.32 * (k - 1.5), -0.03, 1.1 * dj.x), Vector3.BACK)
 		"moteur_orientable":
 			var dor := dimensions_orientable(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dor.x * 0.12, dor.x * 0.15, -dor.y), Vector3.FORWARD)

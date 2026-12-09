@@ -73,6 +73,14 @@ const TYPES := {
 			{"suffixe": "tangage", "nom": "tangage", "unite": "°", "bruit": 0.01, "min": -180.0, "max": 180.0, "decimales": 2},
 			{"suffixe": "roulis", "nom": "roulis", "unite": "°", "bruit": 0.01, "min": -180.0, "max": 180.0, "decimales": 2}]},
 }
+## (09/12) Le CONTACTEUR d'une jambe de train (pas une pièce à part : il est dans la jambe, pièce « jambe_train ») :
+## sa position, 0 rentrée → 1 sortie, comme les fins de course d'un vrai train. Sa sortie alarme donne 28 V quand
+## la jambe est sortie et verrouillée (un voyant vert « train sorti »).
+const TRAIN := {"prefixe": "train", "nom": "Contacteur de train", "masse_kg": 1.0,
+	"description": "Fin de course de la jambe de train : 0 rentrée, 1 sortie.",
+	"canaux": [{"suffixe": "", "nom": "position du train (0 rentré, 1 sorti)", "unite": "", "bruit": 0.0, "min": 0.0, "max": 1.0, "decimales": 2}]}
+
+
 ## Ordre du catalogue de l'atelier.
 const ORDRE := ["accelerometre", "gyroscope", "altimetre_radar", "barometre", "pitot", "thermometre", "capteur_cabine", "centrale_navigation"]
 
@@ -95,9 +103,18 @@ static func est_capteur(modele: String) -> bool:
 	return TYPES.has(modele)
 
 
+## Un appareil qui mesure : un capteur, ou une jambe de train (son contacteur).
+static func mesure_quelque_chose(modele: String) -> bool:
+	return TYPES.has(modele) or modele == "jambe_train"
+
+
+static func type_de(modele: String) -> Dictionary:
+	return TRAIN if modele == "jambe_train" else TYPES[modele]
+
+
 ## Nom HEL d'une mesure : préfixe + numéro (+ « _ » + suffixe).
 static func nom_hel(modele: String, n: int, suffixe: String) -> String:
-	var base := "%s%d" % [String(TYPES[modele]["prefixe"]), n]
+	var base := "%s%d" % [String(type_de(modele)["prefixe"]), n]
 	return base if suffixe == "" else base + "_" + suffixe
 
 
@@ -113,7 +130,7 @@ static func du_plan(pieces_plan: Array) -> Array:
 		if not p is Dictionary:
 			continue
 		var modele := String(p.get("modele_ajout", ""))
-		if not TYPES.has(modele):
+		if not mesure_quelque_chose(modele):
 			continue
 		var id := String(p.get("ajout", ""))
 		if id == "" or vus.has(id):
@@ -132,9 +149,9 @@ static func du_plan(pieces_plan: Array) -> Array:
 		pris[modele] = cle_pris
 		# (09/12, taille réglable) un capteur plus gros (plus lourd) mesure mieux : bruit ÷ √(masse ÷ masse normale) ;
 		# l'altimètre radar porte plus loin : portée × √(masse ÷ masse normale)
-		var k := qualite(modele, float(p.get("masse_kg", TYPES[modele]["masse_kg"])))
+		var k := qualite(modele, float(p.get("masse_kg", TYPES[modele]["masse_kg"]))) if TYPES.has(modele) else 1.0
 		var canaux := []
-		for c in TYPES[modele]["canaux"]:
+		for c in type_de(modele)["canaux"]:
 			var c2: Dictionary = (c as Dictionary).duplicate()
 			c2["hel"] = nom_hel(modele, n, String(c["suffixe"]))
 			c2["bruit"] = float(c["bruit"]) / sqrt(k)
@@ -152,6 +169,8 @@ static func du_plan(pieces_plan: Array) -> Array:
 
 ## Qualité d'un capteur selon sa masse (1 : la masse normale du type).
 static func qualite(modele: String, masse_kg: float) -> float:
+	if not TYPES.has(modele):
+		return 1.0
 	return clampf(masse_kg / float(TYPES[modele]["masse_kg"]), 0.05, 50.0)
 
 
@@ -191,6 +210,9 @@ func lire(v, dt := 0.0, bruit := true) -> Dictionary:
 			pos = xf * pos
 			base = (xf.basis * base).orthonormalized()
 		var mesures := mesurer(String(c["modele"]), v, pos - v.centre_gravite, base, r_monde, haut, alpha)
+		if String(c["modele"]) == "jambe_train":
+			var a_j: Dictionary = v.articulations.get(String(c["id"]) + "/pivot", {})
+			mesures = [v.progression(a_j) if not a_j.is_empty() else 1.0]
 		var canaux: Array = c["canaux"]
 		for k in canaux.size():
 			var can: Dictionary = canaux[k]
