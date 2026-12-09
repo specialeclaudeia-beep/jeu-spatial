@@ -19,8 +19,9 @@ extends RefCounted
 ##   - ÉLECTRONIQUE (étape 9) : bouton ou levier relié à rien, fil dont un bout n'existe plus, touche déjà
 ##     prise par le pilotage (ou par un autre bouton), moteurs principaux tous reliés (les gaz ne poussent
 ##     plus rien), axe de rotation perdu parce que ses propulseurs sont reliés à des boutons (avertit) ;
-##     propulseurs sortis du pilotage automatique, fil inversé qui pousse dès le départ, commande sans
-##     touche (information).
+##     appareil sans courant (pas de fil depuis la batterie, ou moins de 18 V), fil trop fin ou fusible trop
+##     petit pour son courant ; propulseurs sortis du pilotage automatique, batterie, commande sans touche
+##     (information).
 ## Étape 6, l'ARMATURE : un morceau d'armature posé à la fois sur deux pièces qui bougent l'une par rapport
 ## à l'autre (une aile et le fuselage) reste avec le fuselage, et avertit (il bloquerait l'aile dans la
 ## réalité) ; ses connecteurs (fabriqués tout seuls) ne comptent pas dans les pièces posées ; dans l'air,
@@ -748,8 +749,28 @@ func _en_vol() -> void:
 # =====================================================================
 # ÉLECTRONIQUE (étape 9)
 # =====================================================================
+## (09/12 : HELIOS-9 passe par des câbles) Les capteurs posés qu'aucun ordinateur n'atteint par un câble de données.
+func _capteurs_sans_cable(c) -> void:
+	if int(analyse.plan.donnees.get("version", 0)) < 6:
+		return
+	var vus := {}
+	if c != null:
+		for id in c.ordre:
+			if String(c.composants[id]["type"]) == "ordinateur":
+				for k in c.reseau_de(id)["capteurs"]:
+					vus[String(k)] = true
+	var seuls := []
+	for k in load("res://scripts/physique/capteurs.gd").du_plan(analyse.plan.pieces):
+		if not vus.has(String(k["id"])):
+			seuls.append({"genre": "ajout", "id": String(k["id"])})
+	if not seuls.is_empty():
+		_ajouter(INFO, "Électronique", "%s que HELIOS-9 ne voit pas" % _noms(seuls),
+			"Aucun câble de données ne va de %s vers un ordinateur : les programmes ne peuvent pas %s lire. Tire un fil vers l'ordinateur de bord (ou « Câbler d'office », page Circuits)." % [
+				"ce capteur" if seuls.size() == 1 else "ces capteurs", "le" if seuls.size() == 1 else "les"], "%d" % seuls.size(), _groupe(seuls))
+
 func _electronique() -> void:
 	var c = v.circuits
+	_capteurs_sans_cable(c)
 	if c == null:
 		return
 	var nb_avant := elements.size()

@@ -3549,7 +3549,7 @@ func remplir_catalogue() -> void:
 			var it := arbre.create_item(cat)
 			if genre == "ajout":
 				it.set_text(0, analyse.nom_element(i))
-				it.set_text(1, "%s kg" % Analyse.nombre(analyse.masse_ajout(i), 0))
+				it.set_text(1, Analyse.masse_courte(analyse.masse_ajout(i)) if analyse.masse_ajout(i) < 1.0 else "%s kg" % Analyse.nombre(analyse.masse_ajout(i), 0))
 				it.set_tooltip_text(0, "%s (%s)" % [Analyse.resume_ajout(analyse.ajouts[i]), i])
 				if flottantes.has(i):
 					it.set_custom_color(0, Style.ROUGE)

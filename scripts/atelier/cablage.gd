@@ -7,7 +7,7 @@ extends RefCounted
 ##   - l'ORDINATEUR DE BORD posé pour de vrai (4 kg, compact), s'il a des propulseurs ou des capteurs ;
 ##   - les FILS : batterie → ordinateur (alim, 1 mm², fusible 5 A) ; ordinateur → chaque moteur, chaque propulseur
 ##     et chaque capteur (câbles de données) ; batterie → chaque capteur, chaque bouton et chaque levier qui n'a pas
-##     encore de courant (0,5 mm², fusible 2 A).
+##     encore de courant (0,5 mm², fusible 2 A) ; batterie → chaque autre ordinateur posé sans courant (1 mm², 5 A).
 ## Ils sont rangés dans la baie d'avionique du vaisseau s'il en a une (la masse « avionique » du chasseur, dans le
 ## nez), sinon à son centre de gravité. Les fils suivent le faisceau (l'axe du vaisseau).
 ## Les fils de la version 5 reçoivent leurs bornes (bouton → sortie, levier → curseur, capteur → alarme) ; le seuil
@@ -17,6 +17,7 @@ extends RefCounted
 const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const NOM_ORDINATEUR_BORD := "ordinateur de bord"
 const FUSIBLE_CAPTEURS := 2.0
+const FUSIBLE_ORDINATEURS := 5.0
 
 
 ## Met à jour un plan lu (d : son dictionnaire ; plan : le même, déjà mis à plat). Vrai s'il a changé.
@@ -149,6 +150,9 @@ static func cabler_d_office(d: Dictionary, plan) -> int:
 			tirer.call(ordi, "bus", String(t), "bus", 0.35, 0.0)
 		for c in capteurs:
 			tirer.call(ordi, "bus", String(c), "bus", 0.35, 0.0)
+	for o in el.get("ordinateur", []):
+		if String(o) != ordi and not nourris.has(String(o)):
+			tirer.call(batterie, "plus", String(o), "alim", 1.0, FUSIBLE_ORDINATEURS)
 	for c in capteurs:
 		if not nourris.has(String(c)):
 			tirer.call(batterie, "plus", String(c), "alim", 0.5, FUSIBLE_CAPTEURS)

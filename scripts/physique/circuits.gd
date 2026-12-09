@@ -82,6 +82,7 @@ var _noeuds := {}          # « element|borne » → numéro
 var _cibles := {}          # id d'un moteur / propulseur relié (élément) → [ids des pièces qui poussent]
 var _absent_possible := {} # nom HEL → vrai si −1 veut dire « pas de mesure »
 var _canaux_capteur := {}  # id d'un capteur → [{"hel", "suffixe", …}]
+var _reseaux := {}         # id d'un appareil → ce que ses câbles de données atteignent (reseau_de)
 
 
 ## L'électricité d'un plan, ou null s'il n'a aucun appareil électrique relié ni commande.
@@ -307,6 +308,9 @@ func mesures_de(id_capteur: String) -> Array:
 ## Ce qu'un élément atteint par les câbles de données (de proche en proche) : {"propulseurs": [ids des pièces qui
 ## poussent], "capteurs": [ids des capteurs], "ordinateurs": [ids]}.
 func reseau_de(element: String) -> Dictionary:
+	# (les câbles de données ne changent pas en vol : calculé une fois par appareil)
+	if _reseaux.has(element):
+		return _reseaux[element]
 	var voisins := {}
 	for f in fils:
 		if f["genre"] != "donnees":
@@ -339,6 +343,7 @@ func reseau_de(element: String) -> Dictionary:
 				(out["capteurs"] as Array).append(id)
 			"ordinateur":
 				(out["ordinateurs"] as Array).append(id)
+	_reseaux[element] = out
 	return out
 
 

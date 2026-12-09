@@ -1728,6 +1728,13 @@ func ligne_circuits() -> String:
 			morceaux.append(txt)
 	if n > 6:
 		morceaux.append("… (+%d)" % (n - 6))
+	# 09/12 : le vrai courant : la batterie (tension, courant tiré, charge) et les fusibles grillés
+	var bat: Dictionary = c.batterie()
+	if not bat.is_empty():
+		morceaux.insert(0, "Batterie %.1f V %.2f A %d %%" % [float(bat["tension"]), float(bat["courant"]), int(round(float(bat["charge"]) * 100.0))])
+	var grilles: int = c.fils_grilles().size()
+	if grilles > 0:
+		morceaux.append("%d FUSIBLE%s GRILLÉ%s" % [grilles, "S" if grilles > 1 else "", "S" if grilles > 1 else ""])
 	if morceaux.is_empty():
 		return ""
 	return "CIRCUITS      " + "   ".join(morceaux)

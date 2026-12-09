@@ -817,7 +817,7 @@ func lignes_electronique(id: String, p: Dictionary) -> Array:
 				touche_txt(String(p.get("touche_moins", "")))]])
 			lignes.append(["De 0 à 1", "en %s s" % nombre(float(p.get("course_s", 2.0)), 1)])
 			if c != null:
-				lignes.append(["Courant à l'alim", "%s V (le curseur en donne une part : 0 % tiré, 100 % poussé)" % nombre(c.tension(id, "alim"), 1)])
+				lignes.append(["Courant à l'alim", "%s V (le curseur en donne une part : 0 %% tiré, 100 %% poussé)" % nombre(c.tension(id, "alim"), 1)])
 		"voyant":
 			if c != null:
 				lignes.append(["Tension reçue", "%s V (il brille pleinement à 28 V)" % nombre(c.tension(id, "plus"), 1)])

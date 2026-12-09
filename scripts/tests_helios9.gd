@@ -1109,13 +1109,14 @@ func _tests_ordinateurs_poses() -> void:
 	var base = Plan.par_defaut()
 	var ed = Edition.new(base.donnees, base.chemin)
 	ed.ajouter("ordinateur", {}, Transform3D(Basis.IDENTITY, Vector3(0.6, 0.2, 1.0)), "Fuselage", "", true)
+	ed.cabler_d_office()   # (09/12 : leur courant, depuis la batterie de bord)
 	var v = VaisseauPhysique.new(ed.plan())
 	var h = OrdinateursBord.new(v, true)
 	h.dossier = DOSSIER
 	h.brancher_catalogue("Essai posés")
 	var noms: Array = h.ordis.map(func(o): return "%s %s" % [o["nom"], o["ip"]])
 	_resultat(h.ordis.size() == 3 and String(h.ordis[1]["ip"]) == "166.016.801" and String(h.ordis[2]["ip"]) == "166.016.802"
-		and h.pose_dans_atelier(1) and not h.pose_dans_atelier(0) and h.catalogue.ordinateurs.is_empty(),
+		and h.pose_dans_atelier(1) and h.pose_dans_atelier(0) and h.catalogue.ordinateurs.is_empty(),
 		"Ordinateurs posés : ils rejoignent le réseau au début du vol",
 		"%s ; rien recopié dans le catalogue : %s." % [noms, h.catalogue.ordinateurs.is_empty()])
 
@@ -1141,7 +1142,7 @@ func _tests_ordinateurs_poses() -> void:
 	var items := choix_items(e.choix_ordi)
 	e.choisir_ordinateur(2)
 	await _attendre(1)
-	_resultat(items.size() == 4 and String(items[1]).begins_with("▣") and String(items[0]).begins_with("●")
+	_resultat(items.size() == 4 and String(items[1]).begins_with("▣") and String(items[0]).begins_with("▣")
 		and e.carte_ip.text == "166.016.802" and e.carte_role.text.begins_with("Posé dans l'atelier"),
 		"Ordinateurs posés : l'écran HELIOS-9",
 		"liste %s ; carte « %s » %s." % [items, e.carte_role.text, e.carte_ip.text])
@@ -1162,6 +1163,7 @@ func _tests_capteurs() -> void:
 	var b_radar := Basis(Vector3.RIGHT, Vector3.DOWN, Vector3.FORWARD)   # sa face (+Y) vers le bas
 	ed.ajouter("altimetre_radar", {}, Transform3D(b_radar, Vector3(0.0, -0.75, 0.5)), "Fuselage")
 	ed.ajouter("accelerometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.5)), "Fuselage")
+	ed.cabler_d_office()   # (09/12 : courant de la batterie, câble de données vers l'ordinateur de bord)
 	var v = VaisseauPhysique.new(ed.plan())
 	v.gm = 9.81 * 600000.0 * 600000.0
 	v.rayon_planete = 600000.0

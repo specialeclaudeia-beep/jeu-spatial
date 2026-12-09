@@ -94,6 +94,14 @@ func _parcours() -> void:
 	at.edition.relier(ids["inter"], ids["vert"])
 	at.edition.relier(ids["levier"], "rcs_queue_haut")
 	at.edition.relier(ids["radar"], ids["rouge"])
+	at.edition.cabler_d_office()   # (09/12 : le courant de la batterie vers les commandes et le radar)
+	# le fil du levier passe par deux points de passage (collé sous le plancher), au lieu du faisceau
+	var f_lev := ""
+	for f in at.edition.fils():
+		if String(f["de"]) == ids["levier"]:
+			f_lev = String(f["id"])
+	at.edition.ajouter_point_fil(f_lev, Vector3(0.25, -0.35, -0.9))
+	at.edition.ajouter_point_fil(f_lev, Vector3(0.3, -0.4, 3.5))
 	Input.warp_mouse(Vector2(1598, 898))
 	await _attendre(10)
 	at.avis.visible = false
@@ -116,11 +124,29 @@ func _parcours() -> void:
 	# 3. la fiche du radar : son fil vers le voyant rouge, « en dessous de 50 m »
 	at.choisir("ajout", ids["radar"])
 	await _attendre(8)
-	await _capture("03_fiche_radar_fil_et_seuil")
-	# 4. la page des circuits
+	await _capture("03_fiche_radar_reglages_alarme_courant")
+	# 4. la page des circuits (la batterie, les appareils, les fils et leur courant)
 	at.choisir("analyse", "circuits")
 	await _attendre(8)
 	await _capture("04_page_des_circuits")
+	# 4 bis. les fils dessinés en vrai (tubes de couleur), vus sous le vaisseau, et la fiche du fil du levier (son
+	#     chemin, son cuivre, sa résistance, son fusible)
+	at.camera.cadrer(at.corps.global_transform * AABB(Vector3(-2.0, -1.2, -5.5), Vector3(4.0, 2.0, 10.0)))
+	at.camera.lacet = deg_to_rad(200.0)
+	at.camera.tangage = deg_to_rad(-25.0)
+	at.camera.appliquer()
+	at.choisir("fil", f_lev)
+	at.bulle.visible = false
+	await _attendre(10)
+	await _capture("04b_fil_du_levier_son_chemin_et_sa_fiche")
+	at.deselectionner()
+	at.camera.cadrer(at.corps.global_transform * AABB(Vector3(-1.0, -0.6, -5.5), Vector3(2.0, 1.0, 3.0)))
+	at.camera.lacet = deg_to_rad(210.0)
+	at.camera.tangage = deg_to_rad(-15.0)
+	at.camera.distance *= 0.6
+	at.camera.appliquer()
+	await _attendre(8)
+	await _capture("04c_baie_avionique_batterie_ordinateur_faisceau")
 	# 5. le jeu, devant le hangar : vue cockpit, l'interrupteur enclenché (voyant vert), le radar près du sol
 	#    (voyant rouge), le poussoir tenu (le propulseur du nez pousse)
 	at.deselectionner()

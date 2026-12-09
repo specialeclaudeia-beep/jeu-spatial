@@ -96,4 +96,5 @@ static func construire(graine: int) -> Dictionary:
 		ed.ajouter("barometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.1, 1.6)), "")
 		noms.append("baro")
 	desc.append("capteurs " + ", ".join(noms))
+	ed.cabler_d_office()   # (09/12 : HELIOS-9 passe par des câbles : batterie, ordinateur de bord et fils d'office)
 	return {"plan": ed.plan(), "description": ", ".join(desc), "rcs": rcs, "capteurs": noms}

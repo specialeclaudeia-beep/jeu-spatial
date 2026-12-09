@@ -189,6 +189,7 @@ static func plan_du_banc():
 	ed.ajouter("altimetre_radar", {}, Transform3D(Basis(Vector3.RIGHT, Vector3.DOWN, Vector3.FORWARD), Vector3(0.0, -0.75, 0.5)), "Fuselage")
 	ed.ajouter("gyroscope", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.4)), "Fuselage")
 	ed.ajouter("accelerometre", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.5)), "Fuselage")
+	ed.cabler_d_office()   # (09/12 : les capteurs ont leur courant et leur câble de données vers l'ordinateur de bord)
 	return ed.plan()
 
 
