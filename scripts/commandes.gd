@@ -245,6 +245,20 @@ static func _nom_touche(k: int) -> String:
 		KEY_CTRL: return "Ctrl"
 		KEY_ALT: return "Alt"
 		KEY_TAB: return "Tab"
+		# (étape 9 : les boutons du vaisseau prennent d'office les touches du pavé numérique)
+		KEY_KP_ADD: return "Pavé +"
+		KEY_KP_SUBTRACT: return "Pavé −"
+		KEY_KP_MULTIPLY: return "Pavé ×"
+		KEY_KP_DIVIDE: return "Pavé ÷"
+		KEY_KP_PERIOD: return "Pavé ."
+		KEY_KP_ENTER: return "Pavé Entrée"
+		KEY_INSERT: return "Inser"
+		KEY_HOME: return "Début"
+		KEY_END: return "Fin"
+		KEY_PAGEUP: return "Page haut"
+		KEY_PAGEDOWN: return "Page bas"
+	if k >= KEY_KP_0 and k <= KEY_KP_9:
+		return "Pavé %d" % (k - KEY_KP_0)
 	return OS.get_keycode_string(k)
 
 

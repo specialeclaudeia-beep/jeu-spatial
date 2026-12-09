@@ -9,6 +9,7 @@ extends RefCounted
 ##    "articulations": [ … ],                                          pièces mobiles (charnières, vérins…)
 ##    "coque": {…}, "air": {…},                                        réglages d'ensemble de la coque
 ##    "vie": {…},                                                      cabine, pression, oxygène (étape 8)
+##    "circuits": {"fils": [ … ]},                                     l'électronique (étape 9)
 ##    "modules": {clé: nom lisible},                                   morceaux du vaisseau (atelier)
 ##    "pieces": [ {"id": …, "type": …, …}, … ]}
 ## Les types de pièces et d'articulations sont décrits dans scripts/atelier/catalogue.gd.
@@ -28,8 +29,15 @@ const FORMAT := "plan-vaisseau"
 ## remplis entre 3 ou 4 connecteurs : scripts/atelier/armature.gd), types « panneau », bloc en « boule »,
 ## poutres en tube. Version 4 (étape 8) : la VIE À BORD (section « vie » : cabine, parois qui tiennent la
 ## pression, réserves d'air, volumes de l'armature pressurisés : scripts/physique/vie_a_bord.gd). Un plan de
-## version 1, 2 ou 3 se lit toujours.
-const VERSION := 4
+## version 1, 2 ou 3 se lit toujours. Version 5 (étape 9) : l'ÉLECTRONIQUE. Des boutons, des leviers et des
+## voyants (pièces toutes faites) et la section « circuits » : les FILS qui les relient à ce qu'ils commandent
+## (scripts/physique/circuits.gd) :
+##   "circuits": {"fils": [{"id": "fil_1", "de": "bouton_1", "vers": "propulseur_1", "gain": 1.0, "inverse": false}]}
+## « de » : un bouton ou un levier posé ; « vers » : un moteur, un propulseur ou un voyant (pièce posée, ou pièce
+## du plan comme « rcs_nez_haut »). Chaque fil pèse (catalogue.gd, MASSE_FIL_KG_M) : il devient une pièce
+## « fil » du plan (id « circuits/fil_1 »), tirée en ligne droite d'un bout à l'autre. Un fil dont un bout
+## n'existe plus est ignoré (le contrôle avant le vol le dit) : ce n'est pas une erreur qui empêche de voler.
+const VERSION := 5
 const PLAN_PAR_DEFAUT := "res://vaisseaux/chasseur_v27.plan.json"
 
 var donnees := {}                  # le plan tel qu'il est écrit
@@ -88,6 +96,7 @@ func lire_dictionnaire(d: Dictionary) -> bool:
 		return false
 	_aplatir(d.get("pieces", []), d.get("articulations", []), Transform3D.IDENTITY, "", "", 0)
 	_poses_ecrites()
+	_aplatir_fils()
 	_verifier()
 	return erreurs.is_empty()
 
@@ -368,6 +377,67 @@ func _verifier() -> void:
 			var cab = vie.get("cabine", {})
 			if not cab is Dictionary or (not (cab as Dictionary).is_empty() and float(cab.get("volume_m3", 0.0)) <= 0.0):
 				erreurs.append("vie : volume de la cabine nul")
+
+
+# =====================================================================
+# L'ÉLECTRONIQUE (étape 9)
+# =====================================================================
+const TYPES_SOURCES := ["bouton", "levier"]              # ce qui donne un signal
+const TYPES_CIBLES := ["moteur", "propulseur", "voyant"]  # ce qu'un fil peut commander
+
+
+## Les fils écrits dans le plan (section « circuits »), tels quels.
+func fils() -> Array:
+	var c = donnees.get("circuits", {})
+	if not c is Dictionary:
+		return []
+	var f = (c as Dictionary).get("fils", [])
+	return f if f is Array else []
+
+
+## Les pièces mises à plat qui sont l'élément « id » (une pièce du plan, ou les morceaux d'une pièce posée) et
+## dont le type est dans « types ».
+func pieces_de_l_element(id: String, types: Array) -> Array:
+	var sortie := []
+	if id == "":
+		return sortie
+	for p in pieces:
+		if types.has(String(p.get("type", ""))) and (String(p["id"]) == id or String(p.get("ajout", "")) == id):
+			sortie.append(p)
+	return sortie
+
+
+## Chaque fil (dont les deux bouts existent) devient une pièce « fil » qui pèse, tirée en ligne droite.
+## Structure illisible : erreur ; bout introuvable : le fil est seulement ignoré.
+func _aplatir_fils() -> void:
+	var c = donnees.get("circuits", null)
+	if c == null:
+		return
+	if not c is Dictionary or not (c as Dictionary).get("fils", []) is Array:
+		erreurs.append("section « circuits » illisible")
+		return
+	var vus := {}
+	for f in fils():
+		if not f is Dictionary or not f.has("id") or not f.has("de") or not f.has("vers"):
+			erreurs.append("circuits : un fil sans « id », « de » ou « vers »")
+			continue
+		var id := String(f["id"])
+		if vus.has(id):
+			erreurs.append("circuits : fil « %s » en double" % id)
+			continue
+		vus[id] = true
+		var a := pieces_de_l_element(String(f["de"]), TYPES_SOURCES)
+		var b := pieces_de_l_element(String(f["vers"]), TYPES_CIBLES)
+		if a.is_empty() or b.is_empty():
+			continue
+		var depart: Vector3 = a[0]["point"]
+		var arrivee: Vector3 = b[0]["point"]
+		var q := {"id": "circuits/" + id, "type": "fil", "fil": id, "depart": depart, "arrivee": arrivee,
+			"masse_kg": Catalogue.MASSE_FIL_KG_M * depart.distance_to(arrivee), "point": (depart + arrivee) * 0.5,
+			"nom": "fil « %s »" % id, "articulation": ""}
+		q["masse_calculee"] = Catalogue.masse_piece(q)
+		q["base"] = Basis.IDENTITY
+		pieces.append(q)
 
 
 # =====================================================================

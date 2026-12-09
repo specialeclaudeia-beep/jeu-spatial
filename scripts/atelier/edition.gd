@@ -19,6 +19,12 @@ extends RefCounted
 ##
 ## Étape 8 : la VIE À BORD (section « vie » du plan) : pression de la cabine, recycleur, volumes fermés de
 ## l'armature pressurisés ou non (scripts/physique/vie_a_bord.gd).
+##
+## Étape 9 : l'ÉLECTRONIQUE (section « circuits » du plan : scripts/physique/circuits.gd). On pose des
+## boutons, des leviers et des voyants (sans jumelle : ce sont des commandes) ; chacun reçoit une touche du
+## clavier libre ; on tire des FILS d'un bouton (ou d'un levier) vers un moteur, un propulseur ou un voyant.
+## En symétrie, un fil vers une pièce qui a une jumelle va aussi vers la jumelle (le bouton fait pousser la
+## paire). Enlever une pièce enlève les fils qui y arrivent ou qui en partent.
 
 signal change
 
@@ -27,6 +33,7 @@ const Catalogue = preload("res://scripts/atelier/catalogue.gd")
 const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
+const Commandes = preload("res://scripts/commandes.gd")
 
 const DOSSIER := "user://vaisseaux/"
 const HISTOIRE_MAX := 80                          # nombre de retours en arrière possibles
@@ -263,7 +270,11 @@ func ajouter(modele: String, reglages: Dictionary, xf: Transform3D, fixe_a := ""
 		return []
 	_avant()
 	var r := Pieces.reglages_complets(modele, reglages)
-	var jumelle := symetrie and absf(xf.origin.x) > SUR_L_AXE
+	# étape 9 : un bouton (un levier) reçoit une touche libre ; il n'a pas de jumelle
+	for cle in Pieces.cles_touches(modele):
+		if String(r[cle]) == "":
+			r[cle] = touche_libre()
+	var jumelle := symetrie and absf(xf.origin.x) > SUR_L_AXE and not Pieces.electronique(modele)
 	var n := _numero_libre(modele)
 	var id := "%s_%d" % [modele, n]
 	var e := _nouvel_ensemble(id, modele, r, xf, fixe_a, articulation)
@@ -349,6 +360,8 @@ func regler(id: String, cle: String, valeur) -> void:
 	r = Pieces.reglages_complets(modele, r)
 	if r == e.get("reglages", {}):
 		return
+	if Pieces.cles_touches(modele).has(cle) and String(r[cle]) != "" and not touche_permise(String(r[cle]), id, cle).is_empty():
+		return   # étape 9 : touche déjà prise (l'atelier explique pourquoi avant de demander)
 	_avant()
 	for x in [e, element(String(e.get("symetrique", "")))]:
 		if (x as Dictionary).is_empty():
@@ -387,6 +400,8 @@ func supprimer(ids: Array) -> int:
 			continue
 		reste.append(e)
 	donnees["pieces"] = reste
+	# étape 9 : les fils qui partaient de ces pièces ou y arrivaient partent avec elles
+	_garder_fils(func(f): return not a_enlever.has(String(f.get("de", ""))) and not a_enlever.has(String(f.get("vers", ""))))
 	# une jumelle dont l'autre a disparu devient une pièce seule
 	for e in reste:
 		if e is Dictionary and e.has("symetrique") and a_enlever.has(String(e["symetrique"])):
@@ -474,6 +489,186 @@ func separer_symetrie(id: String) -> void:
 	e.erase("symetrique")
 	if not j.is_empty():
 		j.erase("symetrique")
+	_apres()
+
+
+# =====================================================================
+# L'ÉLECTRONIQUE : touches, fils (étape 9)
+# =====================================================================
+## Les touches proposées d'office aux boutons et aux leviers, dans l'ordre : toutes les lettres et les
+## chiffres servent déjà au pilotage (scripts/commandes.gd). Le pavé numérique d'abord, puis F5 à F12, puis
+## les touches de déplacement du texte. On peut toujours en choisir une autre dans la fiche.
+const TOUCHES_LIBRES := [KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9,
+	KEY_KP_0, KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_MULTIPLY, KEY_KP_DIVIDE, KEY_KP_PERIOD, KEY_KP_ENTER,
+	KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11, KEY_F12,
+	KEY_INSERT, KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN]
+## Touches que le jeu garde pour lui (Échap : quitter, Ctrl : souris…).
+const TOUCHES_GARDEES := [KEY_ESCAPE]
+
+var _commandes_jeu = null   # les touches du pilotage (scripts/commandes.gd), lues une fois
+
+
+## Les touches du jeu (pilotage) : code → titre de l'action.
+func touches_du_jeu() -> Dictionary:
+	if _commandes_jeu == null:
+		_commandes_jeu = Commandes.new()
+		_commandes_jeu.charger()
+	var d := {}
+	for nom_action in _commandes_jeu.liaisons:
+		var code := String(_commandes_jeu.liaisons[nom_action]["clavier"])
+		if code != "":
+			d[code] = Commandes.titre(nom_action)
+	return d
+
+
+## Les touches déjà données aux boutons et aux leviers du vaisseau : code → [id, clé du réglage].
+func touches_des_circuits() -> Dictionary:
+	var d := {}
+	for e in donnees["pieces"]:
+		if not (e is Dictionary and e.has("modele") and Pieces.electronique(String(e["modele"]))):
+			continue
+		for cle in Pieces.cles_touches(String(e["modele"])):
+			var code := String((e.get("reglages", {}) as Dictionary).get(cle, ""))
+			if code != "":
+				d[code] = [String(e["id"]), cle]
+	return d
+
+
+## Deux écritures de la même touche (« p:… » sa place, « l:… » ce qui est écrit dessus) : même touche ?
+static func meme_touche(a: String, b: String) -> bool:
+	if a == b:
+		return true
+	var ea := Commandes.evenement_depuis_code(a)
+	var eb := Commandes.evenement_depuis_code(b)
+	if not (ea is InputEventKey and eb is InputEventKey):
+		return false
+	var ka := ea as InputEventKey
+	var kb := eb as InputEventKey
+	var la := ka.key_label if ka.key_label != KEY_NONE else ka.physical_keycode
+	var lb := kb.key_label if kb.key_label != KEY_NONE else kb.physical_keycode
+	return la == lb
+
+
+## Peut-on donner cette touche à ce réglage (id, cle) ? "" si oui, sinon pourquoi (en français simple).
+func touche_permise(code: String, id := "", cle := "") -> String:
+	var ev := Commandes.evenement_depuis_code(code)
+	if not ev is InputEventKey:
+		return "ce n'est pas une touche du clavier"
+	var k := ev as InputEventKey
+	if TOUCHES_GARDEES.has(k.physical_keycode) or TOUCHES_GARDEES.has(k.key_label):
+		return "le jeu garde cette touche pour lui"
+	var jeu := touches_du_jeu()
+	for c in jeu:
+		if meme_touche(String(c), code):
+			return "elle sert déjà au pilotage (« %s »)" % String(jeu[c])
+	var circ := touches_des_circuits()
+	for c in circ:
+		if meme_touche(String(c), code) and not (circ[c][0] == id and circ[c][1] == cle):
+			var autre := element(String(circ[c][0]))
+			return "elle est déjà à « %s »" % String(autre.get("nom", circ[c][0]))
+	return ""
+
+
+## La première touche proposée d'office qui n'est prise par rien ("" s'il n'y en a plus).
+func touche_libre() -> String:
+	for k in TOUCHES_LIBRES:
+		var code := "p:%d" % k
+		if touche_permise(code).is_empty():
+			return code
+	return ""
+
+
+## Les fils du plan (section « circuits »).
+func fils() -> Array:
+	var c = donnees.get("circuits", {})
+	return (c.get("fils", []) as Array) if c is Dictionary and c.get("fils", []) is Array else []
+
+
+func fil(id: String) -> Dictionary:
+	for f in fils():
+		if f is Dictionary and String(f.get("id", "")) == id:
+			return f
+	return {}
+
+
+func _garder_fils(garder: Callable) -> void:
+	if not donnees.get("circuits", null) is Dictionary:
+		return
+	donnees["circuits"]["fils"] = fils().filter(garder)
+	if (donnees["circuits"]["fils"] as Array).is_empty():
+		donnees.erase("circuits")
+
+
+## Peut-on tirer un fil de « de » vers « vers » ? "" si oui, sinon pourquoi.
+func fil_possible(de: String, vers: String) -> String:
+	var p = plan()
+	if p.pieces_de_l_element(de, Plan.TYPES_SOURCES).is_empty():
+		return "un fil part d'un bouton ou d'un levier"
+	if de == vers:
+		return "un fil ne revient pas sur lui-même"
+	if p.pieces_de_l_element(vers, Plan.TYPES_CIBLES).is_empty():
+		return "un fil va vers un moteur, un propulseur ou un voyant"
+	for f in fils():
+		if String(f.get("de", "")) == de and String(f.get("vers", "")) == vers:
+			return "ce fil existe déjà"
+	return ""
+
+
+## Tire un fil (et, en symétrie, celui vers la jumelle de la cible). Renvoie les ids des fils tirés.
+func relier(de: String, vers: String, sym := false, reglages := {}) -> Array:
+	var paires := [[de, vers]]
+	if sym:
+		var v2 := nom_miroir(vers)
+		if v2 != vers:
+			paires.append([de, v2])
+	paires = paires.filter(func(pr): return fil_possible(pr[0], pr[1]).is_empty())
+	if paires.is_empty():
+		return []
+	_avant()
+	if not donnees.get("circuits", null) is Dictionary:
+		donnees["circuits"] = {}
+	if not donnees["circuits"].get("fils", null) is Array:
+		donnees["circuits"]["fils"] = []
+	var ids := []
+	for pr in paires:
+		var n := 1
+		var pris := {}
+		for f in fils():
+			pris[String(f.get("id", ""))] = true
+		while pris.has("fil_%d" % n):
+			n += 1
+		var f := {"id": "fil_%d" % n, "de": String(pr[0]), "vers": String(pr[1]),
+			"gain": clampf(float(reglages.get("gain", 1.0)), 0.0, 1.0), "inverse": bool(reglages.get("inverse", false))}
+		(donnees["circuits"]["fils"] as Array).append(f)
+		ids.append(f["id"])
+	_apres()
+	return ids
+
+
+## Enlève des fils.
+func delier(ids: Array) -> int:
+	var avant := fils().size()
+	var a_enlever := {}
+	for i in ids:
+		a_enlever[String(i)] = true
+	if not fils().any(func(f): return a_enlever.has(String(f.get("id", "")))):
+		return 0
+	_avant()
+	_garder_fils(func(f): return not a_enlever.has(String(f.get("id", ""))))
+	_apres()
+	return avant - fils().size()
+
+
+## Règle un fil : « gain » (0..1) ou « inverse » (vrai / faux).
+func regler_fil(id: String, cle: String, valeur) -> void:
+	var f := fil(id)
+	if f.is_empty() or not (cle in ["gain", "inverse"]):
+		return
+	var nouvelle = snappedf(clampf(float(valeur), 0.0, 1.0), 0.01) if cle == "gain" else bool(valeur)
+	if f.get(cle, null) != null and (is_equal_approx(float(f[cle]), float(nouvelle)) if cle == "gain" else bool(f[cle]) == nouvelle):
+		return
+	_avant()
+	fil(id)[cle] = nouvelle
 	_apres()
 
 
