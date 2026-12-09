@@ -237,6 +237,11 @@ func _construire() -> void:
 	aero.configurer(plan, centre_gravite)
 	_construire_masses()
 	placer_pieces_mobiles()
+	# étape 9 : l'électronique. Un moteur ou un propulseur relié par un fil n'obéit plus qu'à ses fils (le
+	# calcul des poussées du pilote ne s'en sert plus)
+	circuits = Circuits.pour(plan)
+	for t in moteurs + rcs:
+		t["circuit"] = circuits != null and circuits.commandes.has(String(t["id"]))
 	_trouver_roles()
 	_calculer_poussees()
 	vie = VieABord.pour(plan)
@@ -699,8 +704,8 @@ func _preparer_repartition() -> void:
 	_poussee_borne = 0.0
 	var dir_p := direction_poussee()
 	for m in moteurs:
-		if m.get("programme", false):
-			continue   # HELIOS-9 : commandé par un programme
+		if m.get("programme", false) or m.get("circuit", false):
+			continue   # HELIOS-9 (programme) ou étape 9 (fils) : il ne suit pas les gaz
 		_poussee_borne += float(m["poussee_max"]) * maxf(0.0, (m["direction"] as Vector3).dot(dir_p))
 	# rotation maximale sur chaque axe : ce que donnent les paires de propulseurs prévues pour cet axe,
 	# dans les deux sens. Chaque paire tourne sans pousser de côté : cette rotation est toujours possible.
@@ -713,7 +718,7 @@ func _preparer_repartition() -> void:
 		if k < 0:
 			continue
 		var c: float = (t["position"] as Vector3 - centre_gravite).cross(t["direction"])[k] * float(t["poussee_max"])
-		var pris: bool = t.get("programme", false)
+		var pris: bool = _hors_calcul(t)
 		if int(t["signe"]) > 0:
 			plus_tous[k] += maxf(0.0, c)
 			if not pris:
@@ -738,7 +743,7 @@ func _preparer_repartition() -> void:
 	var f_cote := INF
 	for t in _tous:
 		var d0: Vector3 = t["direction"]
-		if (absf(d0.x) > 1e-6 or absf(d0.y) > 1e-6) and float(t["poussee_max"]) > 0.0 and not t.get("programme", false):
+		if (absf(d0.x) > 1e-6 or absf(d0.y) > 1e-6) and float(t["poussee_max"]) > 0.0 and not _hors_calcul(t):
 			f_cote = minf(f_cote, float(t["poussee_max"]))
 	if f_cote == INF:
 		f_cote = maxf(_poussee_borne, 1.0)   # (un vaisseau sans aucun propulseur : échelle de 1 N)
@@ -778,8 +783,9 @@ func _preparer_repartition() -> void:
 	_niveaux.resize(_tous.size())
 	for i in _tous.size():
 		var t = _tous[i]
-		# (HELIOS-9 : un propulseur commandé par un programme ne compte pas : colonne nulle, il reste à 0 dans le calcul)
-		var f: Vector3 = Vector3.ZERO if t.get("programme", false) else (t["direction"] as Vector3) * float(t["poussee_max"])
+		# (HELIOS-9 ou étape 9 : un propulseur commandé par un programme ou par ses fils ne compte pas : colonne
+		# nulle, il reste à 0 dans le calcul)
+		var f: Vector3 = Vector3.ZERO if _hors_calcul(t) else (t["direction"] as Vector3) * float(t["poussee_max"])
 		var c2: Vector3 = (t["position"] as Vector3 - centre_gravite).cross(f)
 		# (un vaisseau de l'atelier peut n'avoir aucun propulseur pour tourner sur un axe : 1 N·m d'échelle)
 		_colonnes.append(PackedFloat64Array([
@@ -832,8 +838,8 @@ func commander(gaz: float, tangage: float, lacet: float, roulis: float, force_co
 	# les moteurs reçoivent une consigne (ils mettent un peu de temps à la suivre),
 	# les propulseurs d'orientation réagissent tout de suite
 	for i in _tous.size():
-		if _tous[i].get("programme", false):
-			continue   # HELIOS-9 : il obéit à son programme (voir _pas_corps)
+		if _hors_calcul(_tous[i]):
+			continue   # HELIOS-9 / étape 9 : il obéit à son programme ou à ses fils (voir _pas_corps)
 		var niveau := _niveaux[i]
 		if niveau < 1e-6:
 			niveau = 0.0
@@ -861,7 +867,7 @@ func _repartir(force: float, gaz: float, tangage: float, lacet: float, roulis: f
 	var prefere := PackedFloat64Array()
 	prefere.resize(n)
 	for i in n:
-		prefere[i] = 0.0 if _tous[i].get("programme", false) else clampf(gaz * profil[i], 0.0, 1.0)
+		prefere[i] = 0.0 if _hors_calcul(_tous[i]) else clampf(gaz * profil[i], 0.0, 1.0)
 		_niveaux[i] = prefere[i]
 	# écart actuel = effet des niveaux actuels − objectif
 	var ecart := PackedFloat64Array([-but[0], -but[1], -but[2], -but[3], -but[4], -but[5]])
@@ -1134,6 +1140,12 @@ var _helios_pilotes := 0     # nombre de propulseurs commandés par un programme
 var _helios_ids: Array = []  # leur liste au dernier appel de piloter_par_programme
 
 
+## Un propulseur sorti du calcul automatique des poussées : commandé par un programme HELIOS-9, ou relié par un
+## fil (étape 9). Quand les deux le commandent, le programme gagne (il est plus récent dans le vol).
+static func _hors_calcul(t: Dictionary) -> bool:
+	return t.get("programme", false) or t.get("circuit", false)
+
+
 ## Donne la liste (ids) des propulseurs commandés par un programme ; les autres reviennent au calcul automatique.
 ## Le calcul des poussées est refait seulement si la liste change.
 func piloter_par_programme(ids: Array) -> void:
@@ -1163,6 +1175,11 @@ func piloter_par_programme(ids: Array) -> void:
 		_calculer_poussees()
 
 
+
+## Atelier, étape 9 : l'électronique (scripts/physique/circuits.gd) : boutons, leviers, voyants et les fils
+## qui les relient aux propulseurs. null : le plan n'en a pas.
+const Circuits = preload("res://scripts/physique/circuits.gd")
+var circuits = null
 ## Atelier, étape 8 : la vie à bord (scripts/physique/vie_a_bord.gd) : pression et oxygène de la cabine,
 ## parois qui cèdent, fuites (l'air qui s'échappe pousse le vaisseau). null : le vaisseau n'a pas de cabine.
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
@@ -1264,7 +1281,18 @@ func _pas_un(dt: float) -> void:
 
 func _pas_corps(dt: float) -> void:
 	_placer_astres()
-	# 0. HELIOS-9 : les propulseurs commandés par un programme prennent le niveau qu'il leur donne (un moteur en
+	# 0. Étape 9 : l'électronique. Les propulseurs reliés par un fil prennent le niveau de leurs fils (un
+	#    moteur en fait sa consigne, un petit propulseur y va tout de suite)
+	if circuits != null:
+		circuits.pas(dt, self)
+		for t in _tous:
+			if t.get("circuit", false) and not t.get("programme", false):
+				var nv_c := float(circuits.niveaux.get(String(t["id"]), 0.0))
+				if t.has("consigne"):
+					t["consigne"] = nv_c
+				else:
+					t["actuel"] = nv_c
+	# 0 bis. HELIOS-9 : les propulseurs commandés par un programme prennent le niveau qu'il leur donne (un moteur en
 	#    fait sa consigne, un petit propulseur y va tout de suite)
 	if not helios_niveaux.is_empty() or _helios_pilotes > 0:
 		for t in _tous:
@@ -2552,6 +2580,11 @@ func placer_en_orbite(altitude_m: float) -> void:
 	temps_pilote = 0.0
 	if vie != null:
 		vie.remettre()   # recommencer : cabine réparée et remplie, réserves pleines
+	if circuits != null:
+		circuits.remettre()   # étape 9 : boutons relâchés, interrupteurs et leviers à 0
+		for t in rcs:
+			if t.get("circuit", false):
+				t["actuel"] = 0.0
 	orientation = Quaternion.IDENTITY   # l'avant (-Z) est déjà dans le sens de la vitesse
 	omega = Vector3.ZERO
 	au_sol = false

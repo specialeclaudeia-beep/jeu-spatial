@@ -37,6 +37,8 @@ const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
 const Catalogue = preload("res://scripts/atelier/catalogue.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
+## 09/12/2026 : les fils électriques, en vrais petits tubes le long de leur trajet (un maillage par couleur).
+const DessinFils = preload("res://scripts/atelier/dessin_fils.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const COULEUR_LUEUR_FAIBLE := [0.0, 0.25, 1.0]
@@ -172,7 +174,8 @@ static func elements(p_plan) -> Array:
 		# sous le pivot de leur articulation (« id/mouvement »)
 		var parties := {"": []}
 		for f in formes:
-			f["id_physique"] = id + "/poussee"
+			# (étape 9 : la lampe d'un bouton ou d'un voyant montre son contact, pas une poussée)
+			f["id_physique"] = id + "/" + String(f.get("sortie_physique", "poussee"))
 			var locale := String(f.get("articulation", ""))
 			if not parties.has(locale):
 				parties[locale] = []
@@ -186,6 +189,12 @@ static func elements(p_plan) -> Array:
 				"partie": String(locale)})
 	for p in p_plan.pieces:
 		var id := String(p["id"])
+		# (09/12) les propulseurs et moteurs du chasseur d'origine ont aussi leurs prises (courant, données)
+		if not p.has("ajout") and int(p_plan.donnees.get("version", 0)) >= 6:
+			var pr: Array = Pieces.prises_brutes(p)
+			if not pr.is_empty():
+				sortie.append({"id": id + "/prises", "genre": "piece", "articulation": String(p.get("articulation", "")),
+					"xf": Transform3D.IDENTITY, "formes": Pieces.dessin_de_prises(pr, 0.012 if String(p["type"]) == "moteur" else 0.008), "prises": true})
 		if p.has("ajout") or ids.has(id) or not TYPES_DESSINES.has(String(p.get("type", ""))):
 			continue
 		var el := _element_brut(p)
@@ -366,7 +375,7 @@ func construire(p_plan, v, fusion := false) -> void:
 	maillages_bruts.clear()
 	lueurs_bruts.clear()
 	var els := elements(plan)
-	if els.is_empty():
+	if els.is_empty() and plan.fils_lus.is_empty():
 		return
 	# place des charnières dans la pose de référence du plan (ailes ouvertes…) : la pièce posée y est rangée
 	var refs := _poses_reference(v)
@@ -381,10 +390,49 @@ func construire(p_plan, v, fusion := false) -> void:
 		pivots[id] = pv
 	for el in els:
 		_dessiner_element(el, refs)
+	_dessiner_fils(els, refs)
 	if v != null:
 		poser(v)
 	if fusion:
 		_fusionner()
+
+
+## Les fils : la partie posée sur une pièce mobile (aile, train…) bouge avec elle.
+func _dessiner_fils(els: Array, refs: Dictionary) -> void:
+	if plan.fils_lus.is_empty():
+		return
+	var morceaux := morceaux_fils(plan, els)
+	for art in morceaux:
+		var nf := DessinFils.noeud(morceaux[art])
+		var parent: Node3D = exterieur
+		if refs.has(art):
+			parent = refs[art][0]
+			nf.transform = (refs[art][1] as Transform3D).affine_inverse()
+		elif pivots.has(art):
+			parent = pivots[art]
+		if art != "":
+			nf.name = "Fils_" + String(art).replace("/", "_")
+		parent.add_child(nf)
+		_racines.append(nf)
+
+
+## Les fils coupés à la charnière des pièces mobiles (articulation → morceaux), pour le dessin et le compte.
+static func morceaux_fils(p_plan, els: Array) -> Dictionary:
+	var arts := {}
+	for p in p_plan.pieces:
+		if String(p.get("articulation", "")) != "":
+			arts[String(p["id"])] = String(p["articulation"])
+	for el in els:
+		if String(el["articulation"]) != "":
+			arts[String(el["id"])] = String(el["articulation"])
+	var charnieres := {}
+	for id in p_plan.articulations:
+		var a: Dictionary = p_plan.articulations[id]
+		if a.has("point"):
+			charnieres[id] = [a["point"], a.get("axe", Vector3.ZERO)]
+		elif a.has("pivot"):
+			charnieres[id] = [a["pivot"], a.get("axe", Vector3.ZERO)]
+	return DessinFils.decouper(p_plan.fils_lus, arts, charnieres)
 
 
 ## Pose le dessin comme la physique : le modèle du chasseur (ailes, train, tuyère…) et les pivots des
@@ -479,8 +527,15 @@ func _dessiner_element(el: Dictionary, refs: Dictionary) -> void:
 				mi.name = "Lueur_" + nom
 				mi.mesh = maillage_forme(f)
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var faible = COULEUR_LUEUR_FAIBLE
+				var forte = COULEUR_LUEUR_FORTE
+				if f.has("lueur_forte"):   # étape 9 : lampe de l'électronique, de sa couleur
+					var cf: Color = f["lueur_faible"]
+					var cs: Color = f["lueur_forte"]
+					faible = [cf.r, cf.g, cf.b]
+					forte = [cs.r, cs.g, cs.b]
 				mi.set_meta("extras", {"type": "lueur", "id_physique": id_phys,
-					"couleur_faible": COULEUR_LUEUR_FAIBLE, "couleur_forte": COULEUR_LUEUR_FORTE,
+					"couleur_faible": faible, "couleur_forte": forte,
 					"energie_min": 1.0, "energie_max": 4.0})
 				_poser_matiere(mi, _matiere(f["couleur"], 0.0, 1.0))
 				brillants.append(mi)
@@ -815,6 +870,13 @@ static func compter(p_plan, fusion := true) -> Dictionary:
 		if bool(m["ombre"]):
 			r["surfaces_ombre"] += int(m["surfaces"])
 			r["triangles_ombre"] += int(m["triangles"])
+	var morceaux := morceaux_fils(p_plan, elements(p_plan)) if not p_plan.fils_lus.is_empty() else {}
+	for art in morceaux:
+		var couleurs_fils := {}
+		for f in morceaux[art]:
+			couleurs_fils[String(f.get("couleur", "blanc"))] = true
+			r["triangles"] += DessinFils.triangles(f["trajet"])
+		r["surfaces"] += couleurs_fils.size()
 	var groupes := {}
 	for el in elements(p_plan):
 		r["elements"] += 1

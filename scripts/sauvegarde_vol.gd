@@ -61,12 +61,16 @@ static func etat(jeu) -> Dictionary:
 		"heure_maison": t_m, "angle_maison": r.angle_planete_maison(v, t_m),
 		"temps_univers": v.temps_univers, "temps_pilote": v.temps_pilote, "angle_planete": v.angle_planete,
 		"p": [v.px, v.py, v.pz], "u": [v.ux, v.uy, v.uz],
+		# (09/12 : les mêmes, au bit près ; la lecture d'un nombre écrit en 17 chiffres peut se tromper du dernier bit)
+		"p_exact": _exacts([v.px, v.py, v.pz]), "u_exact": _exacts([v.ux, v.uy, v.uz]),
 		"orientation": [v.orientation.x, v.orientation.y, v.orientation.z, v.orientation.w],
 		"omega": [v.omega.x, v.omega.y, v.omega.z],
 		"au_sol": v.au_sol, "altitude": v.altitude(), "vitesse": v.vitesse(),
 		"ailes": v.ailes, "ailes_consigne": v.ailes_consigne, "train": v.train, "train_consigne": v.train_consigne,
 		"vertical": v.vertical, "vertical_consigne": v.vertical_consigne,
 		"facteur_poussee": v.facteur_poussee, "temperature_nez": v.temperature_nez,
+		# 09/12 : l'électricité (interrupteurs, leviers, charge de la batterie, fusibles grillés)
+		"circuits": v.circuits.etat() if v.circuits != null else {},
 		"braquage": v.braquage, "frein_parc": v.frein_parc,
 		"gaz": jeu.gaz, "stabilisateur": jeu.stabilisateur, "vue_interieure": jeu.vue_interieure,
 		"destination_galaxie": jeu.destination_galaxie,
@@ -194,6 +198,23 @@ static func _milliers(x: float) -> String:
 	return s + out
 
 
+## Des nombres écrits au bit près (texte hexadécimal de leurs 8 octets).
+static func _exacts(xs: Array) -> Array:
+	return xs.map(func(x): return PackedFloat64Array([float(x)]).to_byte_array().hex_encode())
+
+
+static func _relire_exacts(e, sinon: Array) -> Array:
+	if not e is Array or (e as Array).size() != sinon.size():
+		return sinon
+	var out := []
+	for h in e:
+		var b := String(h).hex_decode()
+		if b.size() != 8:
+			return sinon
+		out.append(b.decode_double(0))
+	return out
+
+
 ## Remet le vol gardé dans le jeu (appelé à la fin de jeu._ready, quand tout est construit à la maison).
 ## Renvoie "" si c'est fait, sinon la raison (le vol reste alors au départ normal).
 static func appliquer(jeu, d: Dictionary) -> String:
@@ -212,8 +233,8 @@ static func appliquer(jeu, d: Dictionary) -> String:
 		j = r.ajouter_etoile_galaxie(jeu.galaxie, e)
 	elif j < 0 or j >= r.systemes.size() or String(r.systemes[j]["nom"]) != String(d.get("systeme_nom", "")):
 		return "système d'étoile inconnu"
-	var p: Array = d["p"]
-	var u: Array = d["u"]
+	var p: Array = _relire_exacts(d.get("p_exact", null), d["p"])
+	var u: Array = _relire_exacts(d.get("u_exact", null), d["u"])
 	var p64 := PackedFloat64Array([float(p[0]), float(p[1]), float(p[2])])
 	var u64 := PackedFloat64Array([float(u[0]), float(u[1]), float(u[2])])
 	# 2) l'heure et la rotation de la planète, à la maison, puis le passage dans ce repère
@@ -261,6 +282,8 @@ static func appliquer(jeu, d: Dictionary) -> String:
 	v.train_consigne = float(d.get("train_consigne", v.train))
 	v.vertical_consigne = float(d.get("vertical_consigne", v.vertical))
 	v.regler_poussee(float(d.get("facteur_poussee", 1.0)))
+	if v.circuits != null and d.get("circuits", null) is Dictionary:
+		v.circuits.reprendre(d["circuits"])
 	v.temperature_nez = float(d.get("temperature_nez", 290.0))
 	v.braquage = float(d.get("braquage", 0.0))
 	v.frein_parc = bool(d.get("frein_parc", false))

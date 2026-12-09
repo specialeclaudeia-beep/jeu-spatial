@@ -72,6 +72,17 @@ var _noms_programme := {}            # ordinateur → [version, PackedStringArra
 var capteurs = null                  # Capteurs du plan (null : vaisseau sans plan)
 var valeurs_capteurs := {}           # nom HEL → dernière mesure (au départ : celle du moment, sans bruit)
 var _t_capteurs := -1.0              # temps de la dernière mesure (−1 : aucune)
+## 09/12/2026 (choix de Gwenaël : « les ordinateurs passent obligatoirement par des câbles ») : sur un vaisseau de
+## plan version 6, un ordinateur ne voit que les propulseurs et les capteurs reliés à sa borne « bus » par des câbles
+## de données (scripts/physique/circuits.gd, reseau_de), et ne marche que si sa borne « alim » a du courant. Sans
+## courant, ses programmes sont mis en pause et ses propulseurs s'arrêtent. L'ordinateur de bord est la pièce posée
+## « ordinateur de bord » (posée d'office : scripts/atelier/cablage.gd) ; ceux ajoutés dans l'écran HELIOS-9 sont des
+## cartes de plus dans son boîtier : ils partagent ses câbles et son courant. Un vaisseau sans plan : sans câbles.
+var cables := false
+var circuits = null                  # scripts/physique/circuits.gd du vaisseau (null : aucun)
+var _piece_bord := ""                # id de la pièce « ordinateur de bord » posée
+var _id_vers_nom := {}               # id d'un propulseur → nom HEL
+var _eteints := {}                   # nom d'un ordinateur sans courant → vrai
 
 
 static func disponible() -> bool:
@@ -90,6 +101,7 @@ func _init(vaisseau, vol := true) -> void:
 	moteur.set_events_kept(false)
 	_lire_appareils(vaisseau)
 	_lire_capteurs(vaisseau)
+	_lire_cables(vaisseau)
 	machine = _creer_machine(NOM_MACHINE, IP_MACHINE)
 	_poser_ordinateurs(vaisseau)
 
@@ -100,6 +112,9 @@ func _poser_ordinateurs(vaisseau) -> void:
 		return
 	for o in Pieces.ordinateurs_du_plan(vaisseau.plan.pieces):
 		var nom := String(o["nom"]).strip_edges()
+		if nom.to_lower() == NOM_MACHINE and index_ordi(NOM_MACHINE) >= 0:
+			ordis[index_ordi(NOM_MACHINE)]["piece"] = String(o["id"])   # l'ordinateur de bord, posé pour de vrai
+			continue
 		if nom == "" or index_ordi(nom) >= 0:
 			continue
 		_creer_machine(nom, String(o["ip"]))
@@ -112,7 +127,7 @@ func pose_dans_atelier(k := -1) -> bool:
 
 
 func _creer_machine(nom: String, ip: String) -> int:
-	var m: int = moteur.add_machine({"name": nom, "ip": ip, "devices": noms_appareils(), "nominal": nominales, "sensors": valeurs_capteurs})
+	var m: int = moteur.add_machine({"name": nom, "ip": ip, "devices": appareils_de(nom), "nominal": nominales, "sensors": capteurs_de(nom)})
 	if not en_vol:
 		moteur.set_machine_online(m, false)
 	ordis.append({"nom": nom, "ip": ip, "machine": m})
@@ -160,12 +175,118 @@ func ordi(k := -1) -> Dictionary:
 	return ordis[clampi(choisi if k < 0 else k, 0, ordis.size() - 1)]
 
 
-## Les noms des appareils de l'ordinateur de bord (ordre de la table).
+## Les noms des appareils de l'ordinateur choisi (ordre de la table) : ceux que ses câbles atteignent.
 func noms_appareils() -> PackedStringArray:
+	return appareils_de(String(ordi()["nom"]))
+
+
+func _lire_cables(vaisseau) -> void:
+	cables = false
+	circuits = null
+	_piece_bord = ""
+	_id_vers_nom.clear()
+	for nom in appareils:
+		_id_vers_nom[String(appareils[nom])] = String(nom)
+	if vaisseau == null or not ("plan" in vaisseau) or vaisseau.plan == null:
+		return
+	cables = int(vaisseau.plan.donnees.get("version", 0)) >= 6
+	if "circuits" in vaisseau:
+		circuits = vaisseau.circuits
+	for o in Pieces.ordinateurs_du_plan(vaisseau.plan.pieces):
+		if String(o["nom"]).strip_edges().to_lower() == NOM_MACHINE:
+			_piece_bord = String(o["id"])
+
+
+## La pièce posée d'un ordinateur (son boîtier) : la sienne, ou celle de l'ordinateur de bord (cartes ajoutées).
+func piece_de(nom: String) -> String:
+	var k := index_ordi(nom)
+	if k >= 0 and ordis[k].has("piece"):
+		return String(ordis[k]["piece"])
+	return _piece_bord
+
+
+## Ce que les câbles de données d'un ordinateur atteignent : {"propulseurs", "capteurs"} ; null : pas de câbles à
+## suivre (tout est vu).
+func _reseau(nom: String) -> Variant:
+	if not cables:
+		return null
+	var piece := piece_de(nom)
+	if circuits == null or piece == "":
+		return {"propulseurs": [], "capteurs": []}
+	return circuits.reseau_de(piece)
+
+
+## Les propulseurs (noms HEL) qu'un ordinateur peut commander.
+func appareils_de(nom: String) -> PackedStringArray:
 	var noms := PackedStringArray()
+	var r = _reseau(nom)
 	for n in appareils:
-		noms.append(String(n))
+		if r == null or (r["propulseurs"] as Array).has(String(appareils[n])):
+			noms.append(String(n))
 	return noms
+
+
+## Les mesures (nom HEL → valeur) qu'un ordinateur peut lire : celles des capteurs reliés à lui et qui ont du courant.
+func capteurs_de(nom: String, valeurs := {}) -> Dictionary:
+	var tout: Dictionary = valeurs if not valeurs.is_empty() else valeurs_capteurs
+	var r = _reseau(nom)
+	if r == null:
+		return tout
+	var out := {}
+	for id in r["capteurs"]:
+		if not circuits.alimente(String(id)):
+			continue
+		for hel in circuits.mesures_de(String(id)):
+			if tout.has(hel):
+				out[hel] = tout[hel]
+	return out
+
+
+## Un ordinateur a-t-il du courant ? (sans câbles à suivre : toujours)
+func a_du_courant(nom: String) -> bool:
+	if not cables:
+		return true
+	var piece := piece_de(nom)
+	return circuits != null and piece != "" and circuits.alimente(piece)
+
+
+## Pourquoi un ordinateur ne voit pas tout (pour l'écran HELIOS-9) : "" si rien à dire.
+func etat_cables(nom: String) -> String:
+	if not cables:
+		return ""
+	if piece_de(nom) == "":
+		return "pas d'ordinateur de bord posé dans l'atelier : aucun câble (atelier, page Circuits : « Câbler d'office »)"
+	if not a_du_courant(nom):
+		return "sans courant (borne alim : relier la batterie, vérifier les fusibles)"
+	var n := appareils_de(nom).size()
+	if n < appareils.size():
+		return "%d propulseurs sur %d reliés par câble" % [n, appareils.size()]
+	return ""
+
+
+## Allume ou éteint les ordinateurs selon leur courant : sans courant, leurs programmes sont en pause.
+func _suivre_courant() -> void:
+	if not cables:
+		return
+	var vus := {}
+	for o in ordis:
+		var nom := String(o["nom"])
+		var on := a_du_courant(nom)
+		vus[nom] = true
+		if on == not _eteints.has(nom):
+			continue
+		if on:
+			_eteints.erase(nom)
+		else:
+			_eteints[nom] = true
+		moteur.set_machine_online(int(o["machine"]), on and en_vol)
+		for p in programmes:
+			if String(p.get("poste", NOM_MACHINE)) != nom or bool(p.get("rendu", false)):
+				continue
+			if on:
+				moteur.resume(int(p["ordinateur"]))
+			else:
+				moteur.pause(int(p["ordinateur"]))
 
 
 ## La table des appareils : chaque propulseur (moteurs et petits propulseurs) sous le nom donné dans l'atelier.
@@ -855,13 +976,21 @@ func avancer(dt: float, vaisseau) -> void:
 	var dus := int(floor(temps * TICKS_PAR_SECONDE + 1e-9)) - ticks
 	if dus <= 0:
 		return
+	_suivre_courant()
 	var entrees_jeu := {"joystick": joystick, "keys": touches}
 	if capteurs != null:
 		# mesures du moment, avec leur bruit (le temps depuis la dernière mesure sert à l'accélération angulaire)
 		valeurs_capteurs = capteurs.lire(vaisseau, temps - _t_capteurs if _t_capteurs >= 0.0 else 0.0)
 		_t_capteurs = temps
 		entrees_jeu["sensors"] = valeurs_capteurs
-	moteur.update_inputs(0, entrees_jeu)
+	if cables:
+		# chaque programme ne lit que les capteurs reliés à son ordinateur (et qui ont du courant)
+		for p in programmes:
+			var e := entrees_jeu.duplicate()
+			e["sensors"] = capteurs_de(String(p.get("poste", NOM_MACHINE)))
+			moteur.update_inputs(int(p["ordinateur"]), e)
+	else:
+		moteur.update_inputs(0, entrees_jeu)
 	moteur.tick(dus)
 	ticks += dus
 	for p in programmes:
@@ -915,6 +1044,7 @@ func _mettre_a_jour_pilotes() -> void:
 			cache = [int(p["version"]), garde]
 			_noms_programme[id_ordi] = cache
 		var noms: PackedStringArray = cache[1]
+		var sans_courant := _eteints.has(String(p.get("poste", NOM_MACHINE)))
 		var etats: PackedFloat64Array = moteur.device_states(id_ordi, noms)   # [allumé, puissance (−1 : pas réglée)] par nom
 		for k in noms.size():
 			var nom := noms[k]
@@ -923,7 +1053,7 @@ func _mettre_a_jour_pilotes() -> void:
 				conflits.append(nom)   # deux programmes : le dernier lancé l'emporte (règle provisoire, à trancher)
 			pilotes[id] = nom
 			var niveau := 0.0
-			if etats[2 * k] > 0.5:
+			if etats[2 * k] > 0.5 and not sans_courant:
 				var nominale := float(nominales[nom])
 				var w: float = nominale if etats[2 * k + 1] < 0.0 else etats[2 * k + 1]
 				niveau = clampf(w / nominale, 0.0, 1.0) if nominale > 0.0 else 0.0

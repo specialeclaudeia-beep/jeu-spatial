@@ -1673,7 +1673,8 @@ func _tests_v25() -> void:
 		var ancien := Vector3(ip["x_tangage"], ip["y_lacet"], ip["z_roulis"])
 		var e_i := Vector3(v.inertie.x / ancien.x - 1.0, v.inertie.y / ancien.y - 1.0, v.inertie.z / ancien.z - 1.0)
 		var mp: Dictionary = v.plan.proprietes_masse()
-		ok_a = absf(v.masse - float(j["masse_totale_kg"])) < 1.0 and e_cg < 0.01 and absf(e_i.x) < 0.15 and absf(e_i.y) < 0.15 \
+		# (09/12 : + les fils de cuivre posés d'office, environ 1,5 kg, que Blender ne comptait pas)
+		ok_a = absf(v.masse - float(j["masse_totale_kg"])) < 3.0 and e_cg < 0.01 and absf(e_i.x) < 0.15 and absf(e_i.y) < 0.15 \
 			and absf(e_i.z) < 0.15 and v.masse == float(mp["masse"]) and v.centre_gravite == mp["centre"]
 		det_a = "Masse %.1f kg (Blender %.1f), centre de gravité à %.4f m derrière l'origine (écart %.4f m), inertie %.0f / %.0f / %.0f kg·m² (écarts %+.1f %%, %+.1f %%, %+.1f %%)." % [
 			v.masse, float(j["masse_totale_kg"]), v.centre_gravite.z, e_cg, v.inertie.x, v.inertie.y, v.inertie.z,

@@ -15,7 +15,13 @@ extends RefCounted
 ##   - EN VOL : moteurs, décollage, rotation possible sur chaque axe, poussée réduite par un couple ;
 ##   - CABINE (étape 8) : parois qui cassent dans le vide (avertit), marge sous ×2 (information), fuites (une
 ##     paroi enlevée, une matière qui laisse passer l'air), système de survie enlevé ;
-##   - SYMÉTRIE : centre de gravité sur le côté, pièces sans jumelle (pour information).
+##   - SYMÉTRIE : centre de gravité sur le côté, pièces sans jumelle (pour information) ;
+##   - ÉLECTRONIQUE (étape 9) : bouton ou levier relié à rien, fil dont un bout n'existe plus, touche déjà
+##     prise par le pilotage (ou par un autre bouton), moteurs principaux tous reliés (les gaz ne poussent
+##     plus rien), axe de rotation perdu parce que ses propulseurs sont reliés à des boutons (avertit) ;
+##     appareil sans courant (pas de fil depuis la batterie, ou moins de 18 V), fil trop fin ou fusible trop
+##     petit pour son courant ; propulseurs sortis du pilotage automatique, batterie, commande sans touche
+##     (information).
 ## Étape 6, l'ARMATURE : un morceau d'armature posé à la fois sur deux pièces qui bougent l'une par rapport
 ## à l'autre (une aile et le fuselage) reste avec le fuselage, et avertit (il bloquerait l'aile dans la
 ## réalité) ; ses connecteurs (fabriqués tout seuls) ne comptent pas dans les pièces posées ; dans l'air,
@@ -50,7 +56,7 @@ const AVERTIT := "avertit"
 const INFO := "info"
 const OK := "ok"
 const ORDRE_NIVEAUX := [BLOQUE, AVERTIT, INFO, OK]
-const CATEGORIES := ["Plan", "Vitesse du PC", "Lumière", "Au sol", "En vol", "Cabine", "Pièces mobiles", "Symétrie"]
+const CATEGORIES := ["Plan", "Vitesse du PC", "Lumière", "Au sol", "En vol", "Cabine", "Pièces mobiles", "Électronique", "Symétrie"]
 ## Étape 7 : le centre de gravité qui bouge de plus que ça quand une pièce mobile bouge avertit.
 const CG_MOBILE_AVERTIT := 0.3       # m
 const CG_MOBILE_INFO := 0.05         # m
@@ -115,6 +121,7 @@ func _init(p_plan, p_analyse = null, p_options := {}) -> void:
 	_en_vol()
 	_cabine()
 	_pieces_mobiles()
+	_electronique()
 	_symetrie()
 	elements.sort_custom(func(a, b): return ORDRE_NIVEAUX.find(a["niveau"]) < ORDRE_NIVEAUX.find(b["niveau"]))
 
@@ -424,12 +431,15 @@ func _lumiere() -> void:
 	var trop_sombre := []
 	var vitres := 0
 	var moteurs_poses := 0
+	var lampes := 0
 	for el in els:
 		var elt := {"genre": el["genre"], "id": el["id"]}
 		var a_lueur := false
 		for f in el["formes"]:
 			var role := String(f["role"])
-			if role == "lueur":
+			if role == "lueur" and f.has("lueur_forte"):
+				lampes += 1   # étape 9 : la lampe d'un bouton, d'un levier ou d'un voyant
+			elif role == "lueur":
 				a_lueur = true
 			if role != "":
 				continue
@@ -463,6 +473,9 @@ func _lumiere() -> void:
 	if moteurs_poses > 0:
 		_ajouter(INFO, "Lumière", "Lueurs de %s" % _pluriel(moteurs_poses, "moteur posé", "moteurs posés"),
 			"Leurs sorties brillent selon leur vraie poussée, mais n'éclairent pas la coque : le système de lumière a deux lampes (le projecteur du nez, touche J, et la lampe du cockpit).", "%d" % moteurs_poses)
+	if lampes > 0:
+		_ajouter(INFO, "Lumière", "%s du tableau de bord" % _pluriel(lampes, "lampe"),
+			"Les lampes des boutons, des leviers et des voyants s'allument avec leur signal, mais n'éclairent pas le cockpit (comme les lueurs des moteurs).", "%d" % lampes)
 	if trop_clair.is_empty() and trop_sombre.is_empty() and caches.is_empty():
 		_ajouter(OK, "Lumière", "Lumière : couleurs possibles, vue du pilote dégagée",
 			"Toutes les couleurs existent sous une vraie lumière, et rien ne cache la verrière.")
@@ -473,6 +486,8 @@ func _pieces_devant_la_verriere(els: Array) -> Array:
 	var oeil: Vector3 = options.get("oeil", OEIL_PILOTE)
 	var boites := []
 	for el in els:
+		if el.get("prises", false):   # (09/12) les prises des propulseurs du chasseur : quelques centimètres
+			continue
 		var bb := AABB()
 		var premier := true
 		for f in el["formes"]:
@@ -731,6 +746,204 @@ func _en_vol() -> void:
 			"Poussée / poids : %s ; à la verticale : %s fois son poids ; il tourne sur les trois axes." % [
 				Analyse.nombre(float(t["poussee_poids"]), 1), Analyse.nombre(float(t["rapport_vertical"]), 2)],
 			"%s" % Analyse.nombre(float(t["poussee_poids"]), 1))
+
+
+# =====================================================================
+# ÉLECTRONIQUE (étape 9)
+# =====================================================================
+## (09/12 : HELIOS-9 passe par des câbles) Les capteurs posés qu'aucun ordinateur n'atteint par un câble de données.
+func _capteurs_sans_cable(c) -> void:
+	if int(analyse.plan.donnees.get("version", 0)) < 6:
+		return
+	var vus := {}
+	if c != null:
+		for id in c.ordre:
+			if String(c.composants[id]["type"]) == "ordinateur":
+				for k in c.reseau_de(id)["capteurs"]:
+					vus[String(k)] = true
+	var seuls := []
+	for k in load("res://scripts/physique/capteurs.gd").du_plan(analyse.plan.pieces):
+		if not vus.has(String(k["id"])):
+			seuls.append({"genre": "ajout", "id": String(k["id"])})
+	if not seuls.is_empty():
+		_ajouter(INFO, "Électronique", "%s que HELIOS-9 ne voit pas" % _noms(seuls),
+			"Aucun câble de données ne va de %s vers un ordinateur : les programmes ne peuvent pas %s lire. Tire un fil vers l'ordinateur de bord (ou « Câbler d'office », page Circuits)." % [
+				"ce capteur" if seuls.size() == 1 else "ces capteurs", "le" if seuls.size() == 1 else "les"], "%d" % seuls.size(), _groupe(seuls))
+
+func _electronique() -> void:
+	var c = v.circuits
+	_capteurs_sans_cable(c)
+	if c == null:
+		return
+	var nb_avant := elements.size()
+	# une commande reliée à rien ne fait rien ; une commande sans courant non plus (09/12 : vrai courant)
+	var seuls := []
+	var sans_courant := []
+	var sans_touche := []
+	for id in c.ordre:
+		var comp: Dictionary = c.composants[id]
+		var t_c := String(comp["type"])
+		if not (t_c in ["bouton", "levier"]):
+			continue
+		var sortie_b := "sortie" if t_c == "bouton" else "curseur"
+		var entree_b := "entree" if t_c == "bouton" else "alim"
+		var touche_fils: Array = c.fils_de_l_element(id)
+		if not touche_fils.any(func(f): return (f["de"] == id and f["borne_de"] == sortie_b) or (f["vers"] == id and f["borne_vers"] == sortie_b)):
+			seuls.append({"genre": "ajout", "id": id})
+		elif c.tension(id, entree_b) < 18.0:
+			sans_courant.append({"genre": "ajout", "id": id})
+		var t: Array = c.touches().filter(func(x): return x[0] == id)
+		if t.is_empty():
+			sans_touche.append({"genre": "ajout", "id": id})
+	if not seuls.is_empty():
+		_ajouter(AVERTIT, "Électronique", "%s relié%s à rien" % [_noms(seuls), "" if seuls.size() == 1 else "s"],
+			"Aucun fil ne part de sa sortie : %s ne fera rien dans le jeu. Choisis-le, puis « Tirer un fil » vers un propulseur ou un voyant." % (
+				"il" if seuls.size() == 1 else "ils"), "%d" % seuls.size(), _groupe(seuls))
+	if not sans_courant.is_empty():
+		_ajouter(AVERTIT, "Électronique", "%s sans courant" % _noms(sans_courant),
+			"Rien n'arrive sur %s borne d'entrée : tire un fil de la batterie vers %s (ou « Câbler d'office », page Circuits)." % [
+				"sa" if sans_courant.size() == 1 else "leur", "lui" if sans_courant.size() == 1 else "eux"], "%d" % sans_courant.size(), _groupe(sans_courant))
+	for id in c.ordre:
+		var comp2: Dictionary = c.composants[id]
+		if String(comp2["type"]) in ["capteur", "ordinateur"] and not c.fils_de_l_element(id).filter(func(f): return f["genre"] == "courant").is_empty() \
+				and not c.alimente(id):
+			_ajouter(AVERTIT, "Électronique", "%s sans courant" % analyse.nom_element(id),
+				"Il lui faut au moins 18 V sur sa borne alim : relie-la à la batterie.", "", {"genre": "ajout", "id": id})
+	_capacites(c)
+	# fils trop fins, fusibles trop petits (courants au repos, tout éteint)
+	for f in c.fils:
+		var i := absf(float(f["courant"]))
+		var max_a := 15.0 * float(f["section_mm2"]) if float(f["section_mm2"]) < 1.0 else 13.0 * float(f["section_mm2"])
+		if i > max_a:
+			_ajouter(AVERTIT, "Électronique", "Fil %s trop fin" % String(f["id"]),
+				"Il porte %s A pour %s mm² : il chaufferait. Prends une section plus grosse dans sa fiche." % [Analyse.nombre(i, 1), Analyse.nombre(float(f["section_mm2"]), 2)],
+				"", {"genre": "fil", "id": String(f["id"])})
+		if float(f["fusible_a"]) > 0.0 and i > float(f["fusible_a"]):
+			_ajouter(AVERTIT, "Électronique", "Fusible du fil %s trop petit" % String(f["id"]),
+				"Il porte %s A, son fusible est de %s A : il grillera dès le départ." % [Analyse.nombre(i, 1), Analyse.nombre(float(f["fusible_a"]), 1)],
+				"", {"genre": "fil", "id": String(f["id"])})
+	for x in c.fils_ignores:
+		_ajouter(AVERTIT, "Électronique", "Fil %s ignoré" % String(x["id"]),
+			"Ce fil ne mène nulle part : %s. Enlève-le (page Circuits du vaisseau)." % String(x["raison"]), "", {"genre": "fil", "id": String(x["id"])})
+	# la batterie : ce qu'elle donne au repos, et combien de temps
+	var bat: Dictionary = c.batterie()
+	if not bat.is_empty():
+		var i_bat := float(bat["courant"])
+		_ajouter(INFO, "Électronique", "Batterie : %s V, %s A au repos" % [Analyse.nombre(float(bat["tension"]), 1), Analyse.nombre(i_bat, 2)],
+			("Elle tiendrait environ %s h sans recharge." % Analyse.nombre(float(bat["capacite_ah"]) / i_bat, 0)) if i_bat > 0.001 else "Rien ne lui tire de courant au repos.",
+			"%s V" % Analyse.nombre(float(bat["tension"]), 1))
+	# touches : prises par le pilotage, ou par deux commandes à la fois
+	var jeu: Dictionary = _touches_du_jeu()
+	var vues := {}
+	for t in c.touches():
+		var code := String(t[2])
+		var choix := {"genre": "ajout", "id": String(t[0])}
+		for cj in jeu:
+			if Edition.meme_touche(String(cj), code):
+				_ajouter(AVERTIT, "Électronique", "Touche %s prise deux fois" % Analyse.touche_txt(code),
+					"%s utilise la touche %s, qui sert aussi au pilotage (« %s ») : un appui fera les deux. Choisis une autre touche dans sa fiche." % [
+						String(c.composants[t[0]]["nom"]), Analyse.touche_txt(code), String(jeu[cj])], "", choix)
+		for autre in vues:
+			if Edition.meme_touche(String(autre), code) and vues[autre] != t[0]:
+				_ajouter(AVERTIT, "Électronique", "Touche %s prise deux fois" % Analyse.touche_txt(code),
+					"%s et %s ont la même touche : un appui fera les deux." % [String(c.composants[vues[autre]]["nom"]),
+						String(c.composants[t[0]]["nom"])], "", choix)
+		vues[code] = t[0]
+	# les gaz ne commandent plus aucun moteur principal
+	var principaux: Array = v.moteurs.filter(func(m): return m["role"] != "levage")
+	if not principaux.is_empty() and principaux.all(func(m): return m.get("circuit", false)):
+		_ajouter(AVERTIT, "Électronique", "Les gaz ne poussent plus aucun moteur",
+			"Tous les moteurs principaux sont reliés à des boutons ou à des leviers : ils n'obéissent plus qu'à eux (ni les gaz, ni le pilote automatique ne s'en servent).",
+			"%d" % principaux.size())
+	# un axe de rotation perdu parce que ses propulseurs sont reliés
+	var sans_fils := _couple_max_sans_fils()
+	var perdus := []
+	for k in 3:
+		if v.couple_max[k] < 1.0 and sans_fils[k] >= 1.0:
+			perdus.append(["le tangage", "le lacet", "le roulis"][k])
+	if not perdus.is_empty():
+		_ajouter(AVERTIT, "Électronique", "Le stabilisateur perd %s" % " et ".join(perdus),
+			"Les propulseurs qui tournaient le vaisseau sur cet axe sont reliés à des boutons : le pilotage (manche, stabilisateur, pilote automatique) ne peut plus s'en servir.",
+			", ".join(perdus))
+	# pour information : les propulseurs sortis du pilotage automatique, les fils inversés, sans touche
+	var commandes := []
+	for t in v.moteurs + v.rcs:
+		if t.get("circuit", false):
+			commandes.append(t)
+	if not commandes.is_empty():
+		var noms := commandes.map(func(t): return String(t.get("nom_ajout", t["nom"])))
+		_ajouter(INFO, "Électronique", "%s commandé%s par des fils" % [_pluriel(commandes.size(), "propulseur"), "" if commandes.size() == 1 else "s"],
+			"%s n'obéi%s plus qu'à leurs boutons : le calcul des poussées du pilote ne s'en sert plus." % [", ".join(noms.slice(0, 5)) + ("…" if noms.size() > 5 else ""),
+				"t" if commandes.size() == 1 else "ssent"], "%d" % commandes.size())
+	if not sans_touche.is_empty():
+		_ajouter(INFO, "Électronique", "%s sans touche" % _noms(sans_touche),
+			"Dans le jeu, on clique dessus depuis le cockpit (vue intérieure, touche V).", "%d" % sans_touche.size(), _groupe(sans_touche))
+	if elements.slice(nb_avant).all(func(e): return e["niveau"] == INFO or e["niveau"] == OK):
+		_ajouter(OK, "Électronique", "Électronique : %s, %s, tout est relié" % [_pluriel(c.ordre.size(), "commande"), _pluriel(c.fils.size(), "fil")],
+			"Chaque bouton et chaque levier a du courant et commande quelque chose, et aucune touche n'est prise deux fois.", "%d" % c.fils.size())
+
+
+## (09/12) Ce que la taille d'un appareil permet : un bouton trop petit pour ce qu'il allume, un ordinateur qui a
+## plus d'appareils que ses ports n'en acceptent.
+func _capacites(c) -> void:
+	for id in c.ordre:
+		var comp: Dictionary = c.composants[id]
+		match String(comp["type"]):
+			"bouton":
+				# on le ferme pour de faux, sur une copie des circuits, et on mesure ce qui passe
+				var essai = load("res://scripts/physique/circuits.gd").pour(analyse.plan)
+				if essai == null or not essai.composants.has(id):
+					continue
+				var b: Dictionary = essai.composants[id]
+				b["appuye"] = String(b["mode"]) != "poussoir_coupe"
+				b["enclenche"] = true
+				essai._calculer()
+				var i := float(b["courant"])
+				if i > float(comp["calibre_a"]):
+					_ajouter(AVERTIT, "Électronique", "%s trop petit" % analyse.nom_element(id),
+						"Fermé, il laisserait passer %s A pour %s A permis%s. Agrandis-le dans sa fiche (réglage Taille)." % [
+							Analyse.nombre(i, 1), Analyse.nombre(float(comp["calibre_a"]), 1),
+							" : il brûlerait" if i > 2.0 * float(comp["calibre_a"]) else " : il chaufferait"], "", {"genre": "ajout", "id": id})
+			"ordinateur":
+				var p: Dictionary = analyse.piece(id + "/contact")
+				if p.is_empty():
+					continue
+				var ports := int(p.get("ports", 2))
+				var r: Dictionary = c.reseau_de(id)
+				var n := (r["propulseurs"] as Array).size() + (r["capteurs"] as Array).size()
+				if n > ports * Pieces.APPAREILS_PAR_PORT:
+					_ajouter(AVERTIT, "Électronique", "%s débordé" % analyse.nom_element(id),
+						"Ses câbles de données mènent à %d appareils, mais ses %d ports n'en acceptent que %d. Agrandis-le (réglage Taille) ou ajoute un autre ordinateur." % [
+							n, ports, ports * Pieces.APPAREILS_PAR_PORT], "%d" % n, {"genre": "ajout", "id": id})
+
+
+## « Bouton 1 », « 3 commandes ».
+func _noms(liste: Array) -> String:
+	if liste.size() == 1:
+		return analyse.nom_element(String(liste[0]["id"]))
+	return _pluriel(liste.size(), "commande")
+
+
+func _touches_du_jeu() -> Dictionary:
+	var ed = Edition.new({}, "")
+	return ed.touches_du_jeu()
+
+
+## La rotation maximale sur chaque axe si aucun propulseur n'était relié par un fil (même calcul que la
+## physique : scripts/physique/vaisseau_physique.gd, _preparer_repartition).
+func _couple_max_sans_fils() -> Vector3:
+	var plus := Vector3.ZERO
+	var moins := Vector3.ZERO
+	for t in v.rcs:
+		var k: int = t["axe"]
+		if k < 0:
+			continue
+		var cpl: float = (t["position"] as Vector3 - v.centre_gravite).cross(t["direction"])[k] * float(t["poussee_max"])
+		if int(t["signe"]) > 0:
+			plus[k] += maxf(0.0, cpl)
+		else:
+			moins[k] += maxf(0.0, -cpl)
+	return Vector3(minf(plus.x, moins.x), minf(plus.y, moins.y), minf(plus.z, moins.z))
 
 
 # =====================================================================

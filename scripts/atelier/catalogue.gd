@@ -50,6 +50,12 @@ const MATIERES := {
 		"resistance_mpa": 1, "module_gpa": 0.5, "poisson": 0.2, "etanche": false},
 }
 
+## Étape 9 : masse d'un fil de l'électronique, par mètre. Un signal (bouton, levier, voyant) passe dans un
+## câble à deux conducteurs (aller et retour) de 0,35 mm² (calibre AWG 22 des avions) : 2 × 0,35 mm² de
+## cuivre à 8 960 kg/m³ = 6,3 g/m, plus la gaine (environ 4 g/m) : 10 g par mètre. Le fil est compté en
+## ligne droite d'un bout à l'autre (le vrai trajet, le long des poutres, viendra plus tard).
+const MASSE_FIL_KG_M := 0.010
+
 ## Types de pièces. « champs » : réglages obligatoires ; « facultatifs » : réglages possibles (toute pièce
 ## peut aussi avoir un « nom » lisible et une « note »).
 ## Toutes les positions sont en mètres dans le repère du vaisseau (−Z = avant, +Y = haut, +X = droite),
@@ -98,6 +104,28 @@ const TYPES := {
 		"description": "Plaque mince qui porte et freine dans l'air (bande d'aile, dérive).",
 		"champs": ["point", "normale", "surface_m2", "allongement"],
 		"facultatifs": ["corde_m", "biplan", "groupe", "articulation", "note"]},
+	# --- étape 9 : l'électronique (scripts/physique/circuits.gd) : des commandes reliées par des fils ---
+	"bouton": {"nom": "bouton", "pese": false,
+		"description": "Bouton du tableau de bord (poussoir : marche tant qu'on appuie ; interrupteur : un appui allume, un autre éteint). Ce qu'il commande est relié par des fils (section « circuits » du plan).",
+		"champs": ["point"], "facultatifs": ["mode", "touche", "nom", "articulation", "note"]},
+	"levier": {"nom": "levier", "pese": false,
+		"description": "Levier qu'on pousse ou qu'on tire : il donne un signal de 0 à 1 qui reste où on l'a mis (comme la manette des gaz).",
+		"champs": ["point"], "facultatifs": ["touche_plus", "touche_moins", "course_s", "nom", "articulation", "note"]},
+	"voyant": {"nom": "voyant", "pese": false,
+		"description": "Petite lampe du tableau de bord : elle s'allume quand le fil qui y arrive porte un signal.",
+		"champs": ["point"], "facultatifs": ["couleur", "nom", "articulation", "note"]},
+	"capteur": {"nom": "prise de capteur", "pese": false,
+		"description": "Prise d'un capteur (étape 10) : ses bornes alim (son courant), analogique (0 à 5 V selon la mesure), alarme (le + de son alim quand la mesure passe le seuil) et bus (données vers un ordinateur).",
+		"champs": ["point"], "facultatifs": ["modele", "mesure", "seuil", "alarme", "nom", "articulation", "note"]},
+	"batterie": {"nom": "bornes de batterie", "pese": false,
+		"description": "Borne + d'une batterie 28 V (la − est vissée sur la structure du vaisseau : la masse).",
+		"champs": ["point"], "facultatifs": ["capacite_ah", "nom", "articulation", "note"]},
+	"ordinateur": {"nom": "prise d'ordinateur", "pese": false,
+		"description": "Prise d'un ordinateur HELIOS-9 : sa borne alim (son courant) et sa borne bus (données).",
+		"champs": ["point"], "facultatifs": ["puissance_w", "nom", "articulation", "note"]},
+	"fil": {"nom": "fil électrique", "pese": true,
+		"description": "Câble en cuivre entre deux bornes, le long de son trajet (lissé) : sa masse suit sa longueur et sa section (plan.gd, kg_par_m).",
+		"champs": ["depart", "arrivee", "masse_kg"], "facultatifs": ["trajet", "fil", "nom", "note"]},
 	"ensemble": {"nom": "ensemble", "pese": true,
 		"description": "Un petit plan dans le plan : ses pièces bougent ensemble.",
 		"champs": [], "facultatifs": ["pieces", "plan", "articulations", "position", "rotation_deg", "miroir_x",
@@ -198,6 +226,18 @@ static func masse_piece(p: Dictionary) -> Dictionary:
 					Vector3(0, 0, m / 12.0 * (a * a + b * b)))
 			var rb := rotation(p.get("rotation_deg", [0.0, 0.0, 0.0]))
 			return {"masse": m, "centre": vecteur(p["position"]), "inertie": de_basis(rb * local * rb.transposed())}
+		"fil":
+			if p.get("trajet", null) is PackedVector3Array and (p["trajet"] as PackedVector3Array).size() > 2:
+				return _masse_trajet(p["trajet"], float(p["masse_kg"]))
+			# tige mince entre ses deux bouts : I = m·L²/12 · (1 − d·dᵀ), d = direction du fil
+			var a2 := vecteur(p["depart"])
+			var b2 := vecteur(p["arrivee"])
+			var mf := float(p["masse_kg"])
+			var lf := (b2 - a2).length()
+			var df := (b2 - a2) / lf if lf > 0.0 else Vector3.ZERO
+			var kf := mf * lf * lf / 12.0
+			return {"masse": mf, "centre": (a2 + b2) * 0.5, "inertie": [kf * (1.0 - df.x * df.x), kf * (1.0 - df.y * df.y),
+				kf * (1.0 - df.z * df.z), -kf * df.x * df.y, -kf * df.x * df.z, -kf * df.y * df.z]}
 	if p.has("masse_kg") and p.has("centre"):
 		return {"masse": float(p["masse_kg"]), "centre": vecteur(p["centre"]), "inertie": zero}
 	return {"masse": 0.0, "centre": Vector3.ZERO, "inertie": zero}
@@ -342,3 +382,31 @@ static func vers_basis(i: Array) -> Basis:
 
 static func de_basis(b: Basis) -> Array:
 	return [b.x.x, b.y.y, b.z.z, b.x.y, b.x.z, b.y.z]
+
+
+## Un fil courbé (09/12/2026) : sa masse répartie le long de son trajet, chaque tronçon compté comme une tige mince.
+static func _masse_trajet(t: PackedVector3Array, m: float) -> Dictionary:
+	var l := 0.0
+	for k in range(1, t.size()):
+		l += t[k - 1].distance_to(t[k])
+	if l <= 0.0:
+		return {"masse": m, "centre": t[0], "inertie": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+	var c := Vector3.ZERO
+	for k in range(1, t.size()):
+		c += (t[k - 1] + t[k]) * 0.5 * (t[k - 1].distance_to(t[k]) / l)
+	var i6 := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	for k in range(1, t.size()):
+		var lk := t[k - 1].distance_to(t[k])
+		if lk <= 0.0:
+			continue
+		var mk := m * lk / l
+		var d := (t[k] - t[k - 1]) / lk
+		var kk := mk * lk * lk / 12.0
+		var r := (t[k - 1] + t[k]) * 0.5 - c
+		i6[0] += kk * (1.0 - d.x * d.x) + mk * (r.y * r.y + r.z * r.z)
+		i6[1] += kk * (1.0 - d.y * d.y) + mk * (r.x * r.x + r.z * r.z)
+		i6[2] += kk * (1.0 - d.z * d.z) + mk * (r.x * r.x + r.y * r.y)
+		i6[3] += -kk * d.x * d.y - mk * r.x * r.y
+		i6[4] += -kk * d.x * d.z - mk * r.x * r.z
+		i6[5] += -kk * d.y * d.z - mk * r.y * r.z
+	return {"masse": m, "centre": c, "inertie": i6}

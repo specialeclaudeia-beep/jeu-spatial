@@ -53,6 +53,8 @@ const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
+const Commandes = preload("res://scripts/commandes.gd")
+const Capteurs = preload("res://scripts/physique/capteurs.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const MODELE_COCKPIT := "res://modeles/vaisseau/cockpit.glb"
@@ -71,6 +73,9 @@ const AIDE_POUTRE := "Clic : départ, clic : arrivée (les poutres s'enchaînent
 const AIDE_REMPLIR := "Clic sur une zone verte : la remplir (une zone déjà remplie prend ces réglages)   ·   M : symétrie   ·   Échap ou clic droit : arrêter"
 const AIDE_DEPLACER := "Clic : poser le connecteur là   ·   Ctrl : sans la grille   ·   Maj : le long d'un axe   ·   Échap ou clic droit : annuler"
 const AIDE := "Molette (ou Alt + clic) : tourner   ·   Maj + molette : déplacer   ·   Roulette : zoom   ·   Clic : choisir (Ctrl : plusieurs)   ·   I : salle à part   ·   G : déplacer la pièce   ·   Maj + D : dupliquer   ·   Suppr : enlever   ·   Ctrl + Z / Ctrl + Y : annuler / refaire   ·   M : symétrie   ·   Ctrl + S : enregistrer"
+const AIDE_FIL := "Clic sur un point bleu (batterie, bouton, levier, voyant, capteur, ordinateur, propulseur) : tirer le fil   ·   M : symétrie (le fil va aussi à la jumelle)   ·   Échap ou clic droit : arrêter"
+const AIDE_CHEMIN := "Clic sur une paroi (ou à l'intérieur) : le fil passe par là   ·   Retour arrière : enlever le dernier point   ·   Échap ou clic droit : fini"
+const AIDE_DRONE := "DRONE : Z Q S D pour voler, A / E pour descendre / monter, Maj : plus vite, molette : avancer, clic molette en glissant : regarder   ·   menu Caméra ▾ : quitter le drone"
 const AIDE_POSE := "Clic : poser (Maj + clic : en poser d'autres)   ·   R / T / E : tourner de 15° (Maj : dans l'autre sens)   ·   Ctrl : sans la grille de 10 cm   ·   M : symétrie   ·   Échap ou clic droit : annuler"
 
 var plan
@@ -163,6 +168,14 @@ var case_cg: CheckBox
 var case_poussees: CheckBox
 var case_neutre: CheckBox
 var case_parois: CheckBox                # étape 8 : parois sous pression en couleur
+var case_fils: CheckBox                  # étape 9 : les fils de l'électronique (traits jaunes)
+var _fils_visuel: Node3D                 # étape 9 : les fils, vus à travers la coque
+var _cibles_visuel: Node3D               # étape 9 : pendant « Tirer un fil », ce qu'on peut relier (points bleus)
+var _fleches_essai: Node3D               # étape 9 : « Essayer » un bouton : les poussées de ce qu'il commande
+var fil_en_cours := {}                   # étape 9 : outil « Tirer un fil » : {"de": id, "survol": id} ; vide : aucun
+var chemin_fil := {}                     # 09/12 : outil « Tracer son chemin » : {"id": fil} ; vide : aucun
+var capture_touche := {}                 # étape 9 : {"id", "cle"} : la prochaine touche appuyée devient celle-là
+var essai_circuit := ""                  # étape 9 : le bouton (ou levier) qu'on essaie dans le hangar
 var _materiaux_parois := {}              # couleur → matériau
 var curseur_vitesse: HSlider
 var texte_vitesse: Label
@@ -289,8 +302,18 @@ func _creer_vaisseau() -> void:
 	_fleche_couple.name = "Fleche_couple"
 	_fleche_couple.visible = false
 	corps.add_child(_fleche_couple)
+	_fils_visuel = Node3D.new()
+	_fils_visuel.name = "Fils"
+	corps.add_child(_fils_visuel)
+	_cibles_visuel = Node3D.new()
+	_cibles_visuel.name = "Cibles_fil"
+	corps.add_child(_cibles_visuel)
+	_fleches_essai = Node3D.new()
+	_fleches_essai.name = "Fleches_essai_circuit"
+	corps.add_child(_fleches_essai)
 	_dessiner()
 	_refaire_fleches_poussee()
+	_refaire_fils()
 
 
 ## Même physique que le jeu, sur la même planète (sol lisse) : le vaisseau se pose sur ses roues et ses
@@ -397,6 +420,14 @@ func boite_vaisseau() -> AABB:
 		if not m.is_visible_in_tree() or m.mesh == null:
 			continue
 		var bm: AABB = m.global_transform * m.get_aabb()
+		if m.has_meta("fils"):
+			# fils : leurs vrais points (la boîte d'un fil penché, tournée avec l'aile, déborderait beaucoup)
+			var pts := m.global_transform * (m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			if pts.is_empty():
+				continue
+			bm = AABB(pts[0], Vector3.ZERO)
+			for q in pts:
+				bm = bm.expand(q)
 		b = bm if premiere else b.merge(bm)
 		premiere = false
 	return b
@@ -431,6 +462,15 @@ func _rafraichir() -> void:
 	if not salle.is_empty():
 		_appliquer_salle()
 	_refaire_fleches_poussee()
+	_refaire_fils()
+	if not fil_en_cours.is_empty():
+		if analyse.ajouts.has(String(fil_en_cours["de"])):
+			_maj_cibles()
+		else:
+			finir_fil()
+	if essai_circuit != "" and not analyse.ajouts.has(essai_circuit):
+		essai_circuit = ""
+	_refaire_essai()
 	_remplir_tableau()
 	_maj_barre_haut()
 	remplir_catalogue()
@@ -479,7 +519,9 @@ func _element_existe(e: Dictionary) -> bool:
 		"categorie", "type", "matiere":
 			return true
 		"analyse":
-			return id in ["masses", "poussees", "symetrie", "mobiles"]
+			return id in ["masses", "poussees", "symetrie", "mobiles", "circuits"]
+		"fil":
+			return not analyse.fil_ecrit(id).is_empty()
 	return false
 
 
@@ -684,7 +726,7 @@ static func _point(position: Vector3, rayon: float, couleur: Color) -> MeshInsta
 
 ## Repère d'une pièce qui n'a pas de dessin à elle (moteur, propulseur, roue, surface d'air, point de
 ## coque, masse ponctuelle). Coordonnées du plan (pose de référence).
-func _repere_piece(p: Dictionary) -> Node3D:
+func _repere_piece(p: Dictionary, echelle := 1.0) -> Node3D:
 	var t := String(p["type"])
 	var n: Node3D = null
 	match t:
@@ -694,7 +736,7 @@ func _repere_piece(p: Dictionary) -> Node3D:
 			var r := float(p.get("rayon_m", 0.18))
 			n = _point((p["point"] as Vector3) + Vector3(0, r, 0), r, Color(0.35, 0.8, 1.0, 0.8))
 		"contact_coque":
-			n = _point(p["point"], 0.12, Color(1.0, 0.35, 0.3, 0.9))
+			n = _point(p["point"], 0.12 * echelle, Color(1.0, 0.35, 0.3, 0.9))
 		"surface_air":
 			var s := float(p["surface_m2"])
 			var corde := float(p.get("corde_m", sqrt(s)))
@@ -740,6 +782,8 @@ func choisir(genre: String, id: String, garder_pose := false) -> void:
 		finir_pose()
 	if not garder_pose and not trace.is_empty():
 		finir_trace()
+	if not garder_pose and not fil_en_cours.is_empty() and not (genre == "ajout" and id == String(fil_en_cours["de"])):
+		finir_fil()
 	selection = {"genre": genre, "id": id}
 	var ids := _montrer_choix()
 	match genre:
@@ -764,8 +808,13 @@ func choisir(genre: String, id: String, garder_pose := false) -> void:
 			_afficher_fiche(_avec_analyse(analyse.fiche_matiere(id), ids))
 		"categorie":
 			_afficher_fiche(_avec_analyse(fiche_categorie(id), ids))
+		"fil":
+			_afficher_fiche(analyse.fiche_fil(id))
+			_outils_fil(id)
 		"analyse":
 			match id:
+				"circuits":
+					_afficher_fiche(analyse.fiche_circuits())
 				"masses":
 					_afficher_fiche(analyse.fiche_masses())
 				"poussees":
@@ -781,9 +830,10 @@ func choisir(genre: String, id: String, garder_pose := false) -> void:
 					if controle == null:
 						controle = controle_vol()
 					_afficher_fiche(controle.fiche())
-	if genre != "analyse":
+	if genre != "analyse" and genre != "fil":
 		_bouton_salle(ids)
 	_selectionner_dans_liste()
+	_refaire_fils()   # (étape 9 : les fils de ce qui est choisi en orange)
 
 
 ## Choisir plusieurs choses à la fois (Ctrl + clic) : la fiche analyse la sélection entière.
@@ -850,10 +900,13 @@ func _montrer_choix() -> Array:
 	for c in _repere_selection.get_children():
 		_repere_selection.remove_child(c)
 		c.queue_free()
+	# (09/12/2026 : repères d'une petite pièce, un bouton de 45 g, à sa taille : ils ne cachent plus le tableau)
+	var m_choix := float(analyse._masse_de(ids)[0])
+	var echelle := clampf(pow(m_choix / 100.0, 1.0 / 3.0), 0.1, 1.0) if m_choix > 0.0 else 1.0
 	for i in ids:
 		var p: Dictionary = analyse.piece(i)
 		if not maillages.has(i) and not p.is_empty():
-			var r := _repere_piece(p)
+			var r := _repere_piece(p, echelle)
 			if r != null:
 				_repere_selection.add_child(r)
 	var genre := String(selection.get("genre", ""))
@@ -861,6 +914,8 @@ func _montrer_choix() -> Array:
 	_cg_selection.visible = genre != "analyse" and m > 0.0 and (ids.size() > 1 or genre != "piece") and salle.is_empty()
 	if _cg_selection.visible:
 		_cg_selection.position = centre_affiche(ids)
+		# (09/12/2026 : une petite pièce, un bouton de 45 g, a une petite boule : elle ne cache plus le tableau)
+		_cg_selection.scale = Vector3.ONE * clampf(pow(m / 100.0, 1.0 / 3.0), 0.1, 1.0)
 	return ids
 
 
@@ -1106,6 +1161,8 @@ func nom_choix(e: Dictionary) -> String:
 			return Analyse._majuscule(String(Catalogue.TYPES[id]["nom"])) if Catalogue.TYPES.has(id) else id
 		"matiere":
 			return Analyse._majuscule(String(Catalogue.MATIERES[id]["nom"])) if Catalogue.MATIERES.has(id) else id
+		"fil":
+			return String(analyse.fiche_fil(id)["titre"])
 	return id
 
 
@@ -1180,6 +1237,8 @@ func _pieces_de(e: Dictionary) -> Array:
 				ok = p["type"] == id
 			"matiere":
 				ok = p.get("matiere", null) != null and String(p["matiere"]) == id
+			"fil":
+				ok = String(p.get("fil", "")) == id
 		if ok:
 			ids.append(p["id"])
 	return ids
@@ -1261,6 +1320,11 @@ func piece_sous(pos_ecran: Vector2) -> String:
 func _unhandled_input(e: InputEvent) -> void:
 	if chargement != null and chargement.visible:
 		return
+	# étape 9 : on attend la touche d'un bouton (elle passe avant tout, même les touches de la caméra)
+	if not capture_touche.is_empty() and e is InputEventKey and e.pressed and not e.echo:
+		capturer_touche(e as InputEventKey)
+		get_viewport().set_input_as_handled()
+		return
 	var h := get_viewport().get_visible_rect().size.y
 	if camera.traiter(e, h):
 		get_viewport().set_input_as_handled()
@@ -1282,6 +1346,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif b.button_index == MOUSE_BUTTON_RIGHT and b.pressed and not trace.is_empty():
 			lacher_trace()
 			get_viewport().set_input_as_handled()
+		elif b.button_index == MOUSE_BUTTON_RIGHT and b.pressed and not fil_en_cours.is_empty():
+			finir_fil()
+			get_viewport().set_input_as_handled()
+		elif b.button_index == MOUSE_BUTTON_RIGHT and b.pressed and not chemin_fil.is_empty():
+			finir_chemin()
+			get_viewport().set_input_as_handled()
 	elif e is InputEventMouseMotion:
 		_souris = (e as InputEventMouseMotion).position
 		_demande_survol = _souris
@@ -1299,6 +1369,10 @@ func _unhandled_input(e: InputEvent) -> void:
 					lacher_trace()
 				elif not pose.is_empty():
 					finir_pose()
+				elif not fil_en_cours.is_empty():
+					finir_fil()
+				elif not chemin_fil.is_empty():
+					finir_chemin()
 				elif selection.is_empty() and not salle.is_empty():
 					sortir_salle()
 				else:
@@ -1325,7 +1399,11 @@ func _unhandled_input(e: InputEvent) -> void:
 				if ctrl:
 					enregistrer()
 			KEY_DELETE, KEY_BACKSPACE:
-				supprimer_selection()
+				if not chemin_fil.is_empty():
+					if k.keycode == KEY_BACKSPACE:
+						edition.enlever_point_fil(String(chemin_fil["id"]))
+				else:
+					supprimer_selection()
 			KEY_G:
 				deplacer_selection()
 			KEY_D:
@@ -1363,6 +1441,10 @@ func _physics_process(_delta: float) -> void:
 		elif not trace.is_empty():
 			calculer_trace(pos)
 			valider_trace()
+		elif not fil_en_cours.is_empty():
+			cliquer_fil(pos)
+		elif not chemin_fil.is_empty():
+			cliquer_chemin(pos)
 		else:
 			var id := piece_sous(pos)
 			var genre := "ajout" if analyse.ajouts.has(id) else "piece"
@@ -1386,6 +1468,14 @@ func _physics_process(_delta: float) -> void:
 			bulle.text = String(trace["texte"])
 			bulle.visible = bulle.text != "" and not camera.glisse_en_cours()
 			bulle.position = pos + Vector2(16, 14)
+		elif not fil_en_cours.is_empty():
+			var cible := "" if camera.glisse_en_cours() else cible_sous(pos)
+			fil_en_cours["survol"] = cible
+			bulle.visible = cible != ""
+			if cible != "":
+				var refus: String = edition.fil_possible(String(fil_en_cours["de"]), cible)
+				bulle.text = ("→ %s   (clic : relier)" % analyse.nom_bout(cible)) if refus == "" else ("%s : %s" % [analyse.nom_bout(cible), refus])
+				bulle.position = pos + Vector2(16, 14)
 		else:
 			var id := "" if camera.glisse_en_cours() else piece_sous(pos)
 			_survoler(id, pos)
@@ -2260,6 +2350,10 @@ func supprimer_selection() -> void:
 			finir_pose()
 			edition.supprimer([id])
 			selection = {}
+		"fil":
+			edition.delier([id])
+			selection = {}
+			montrer_avis("Fil enlevé (Ctrl + Z pour le remettre).")
 		"module":
 			if Edition.MODULES_INDISPENSABLES.has(id):
 				montrer_avis("Le cockpit ne peut pas être enlevé : le pilote est dedans.")
@@ -2389,6 +2483,9 @@ func verifier_flottantes() -> void:
 ## Ce que touche une pièce posée (ids des pièces du chasseur ou des autres pièces posées).
 func contacts_de(id: String, espace: PhysicsDirectSpaceState3D) -> Array:
 	var e: Dictionary = analyse.ajouts[id]
+	# (09/12 : rangée d'office dans la baie d'avionique, fixée à elle)
+	if bool(e.get("dedans", false)) and String(e.get("fixe_a", "")) != "" and analyse.a_piece(String(e["fixe_a"])):
+		return [String(e["fixe_a"])]
 	var bb := Analyse.boite_ajout(e)
 	var xf: Transform3D = corps.global_transform * vaisseau_pose.transformation_articulation(String(e.get("articulation", ""))) * Edition.xf_de(e)
 	var centre := xf * bb.get_center()
@@ -2838,6 +2935,9 @@ func _barre_vue() -> Control:
 	case_parois = _case("Parois", false, func(_on): _surligner(pieces_choisies()); _sauver_reglages())
 	case_parois.tooltip_text = "Colore les parois qui tiennent la pression de la cabine : vert (marge ×2 ou plus), orange (×1 à ×2), rouge (elles cassent dans le vide)"
 	h.add_child(case_parois)
+	case_fils = _case("Fils", true, func(on): _fils_visuel.visible = on; _sauver_reglages())
+	case_fils.tooltip_text = "Montre les fils de l'électronique (en jaune, vus à travers la coque ; ceux de ce qui est choisi en orange)"
+	h.add_child(case_fils)
 	return p
 
 
@@ -3083,7 +3183,15 @@ func _outils_ajout(id: String) -> void:
 		var nom := Style.label(String(d["nom"]), 13, Style.TEXTE)
 		nom.custom_minimum_size = Vector2(130, 0)
 		ligne.add_child(nom)
-		if d.has("choix"):
+		if bool(d.get("touche", false)):
+			# étape 9 : une touche du clavier ; clic, puis appuyer sur la touche voulue
+			var bt := Style.bouton(_texte_touche(id, cle, String(r[cle])), 13)
+			bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bt.focus_mode = Control.FOCUS_NONE
+			bt.tooltip_text = "Clic, puis appuie sur la touche voulue (Échap : annuler, Suppr : aucune touche)"
+			bt.pressed.connect(func(): commencer_capture(id, cle))
+			ligne.add_child(bt)
+		elif d.has("choix"):
 			var o := OptionButton.new()
 			o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			o.focus_mode = Control.FOCUS_NONE
@@ -3119,6 +3227,8 @@ func _outils_ajout(id: String) -> void:
 			s.value_changed.connect(func(x): edition.regler(id, cle, x))
 			ligne.add_child(s)
 		fiche_outils.add_child(ligne)
+	if Pieces.electronique(modele_piece) or Capteurs.mesure_quelque_chose(modele_piece):
+		_outils_circuit(id, modele_piece)   # (09/12 : un capteur peut aussi donner un signal par un fil)
 	# place et orientation, à la main (repère du vaisseau, ailes ouvertes)
 	fiche_outils.add_child(Style.label("PLACE (m, repère du vaisseau, ailes ouvertes)  ·  ROTATION (°)", 11, Style.TEXTE_DOUX))
 	if Pieces.mobile(modele_piece):
@@ -3209,8 +3319,13 @@ func remettre_pose_hangar() -> void:
 
 
 func _process(delta: float) -> void:
+	if camera != null and camera.drone:
+		camera.voler(delta)   # étape 9 : la caméra drone
+	elif aide != null and aide.text == AIDE_DRONE:
+		aide.text = AIDE      # (« Tout voir » a quitté le drone)
 	if _essai.is_empty():
-		set_process(false)
+		if camera == null or not camera.drone:
+			set_process(false)
 		return
 	_avancer_essai(delta)
 
@@ -3434,7 +3549,7 @@ func remplir_catalogue() -> void:
 			var it := arbre.create_item(cat)
 			if genre == "ajout":
 				it.set_text(0, analyse.nom_element(i))
-				it.set_text(1, "%s kg" % Analyse.nombre(analyse.masse_ajout(i), 0))
+				it.set_text(1, Analyse.masse_courte(analyse.masse_ajout(i)) if analyse.masse_ajout(i) < 1.0 else "%s kg" % Analyse.nombre(analyse.masse_ajout(i), 0))
 				it.set_tooltip_text(0, "%s (%s)" % [Analyse.resume_ajout(analyse.ajouts[i]), i])
 				if flottantes.has(i):
 					it.set_custom_color(0, Style.ROUGE)
@@ -3450,6 +3565,37 @@ func remplir_catalogue() -> void:
 	section.set_text(1, str(total))
 	if total == 0:
 		section.free()
+	# 1 bis. étape 9 : l'électronique (la page des circuits, et chaque fil)
+	var elec := _section(racine, "ÉLECTRONIQUE", "electronique")
+	var n_elec := 0
+	if not cherche or Analyse.correspond_texte("circuits électronique fils boutons", r):
+		var ic := arbre.create_item(elec)
+		ic.set_text(0, "Les circuits du vaisseau")
+		ic.set_text(1, "%d fil%s" % [analyse.fils().size(), "s" if analyse.fils().size() > 1 else ""])
+		ic.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
+		ic.set_custom_color(1, Style.TEXTE_DOUX)
+		ic.set_metadata(0, {"genre": "analyse", "id": "circuits"})
+		ic.set_tooltip_text(0, "Les boutons, leviers et voyants, et les fils qui les relient à ce qu'ils commandent.")
+		n_elec += 1
+	for f in plan.fils():
+		if not f is Dictionary or not f.has("id"):
+			continue
+		var titre := "Fil : %s → %s" % [analyse.nom_bout(String(f.get("de", ""))), analyse.nom_bout(String(f.get("vers", "")))]
+		if cherche and not Analyse.correspond_texte(titre + " fil", r):
+			continue
+		var it_f := arbre.create_item(elec)
+		it_f.set_text(0, titre)
+		var pf: Dictionary = analyse.piece("circuits/" + String(f["id"]))
+		it_f.set_text(1, Analyse.masse_courte(float(pf["masse_calculee"]["masse"])) if not pf.is_empty() else "ignoré")
+		it_f.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
+		it_f.set_custom_color(1, Style.TEXTE_DOUX)
+		if pf.is_empty():
+			it_f.set_custom_color(0, Style.ROUGE)
+		it_f.set_metadata(0, {"genre": "fil", "id": String(f["id"])})
+		n_elec += 1
+	elec.set_text(1, str(n_elec))
+	if n_elec == 0:
+		elec.free()
 	# 2. les modules du chasseur (on les enlève d'un bloc)
 	var mods := _section(racine, "MODULES DU CHASSEUR", "modules")
 	var n_mods := 0
@@ -3629,6 +3775,13 @@ func _ouvrir_menu_camera(bouton: Button) -> void:
 	var proj := _case("Vue en plan (sans perspective, pavé 5)", camera.projection == Camera3D.PROJECTION_ORTHOGONAL,
 		func(_on): camera.basculer_projection())
 	v.add_child(proj)
+	# étape 9 : la caméra « drone », qui vole partout (jusque dans le cockpit, pour poser les boutons)
+	v.add_child(Style.label("DRONE (VOLER DANS LE VAISSEAU)", 12, Style.TEXTE_DOUX))
+	var dr := _case("Caméra drone : Z Q S D pour voler, A / E pour descendre / monter", camera.drone, func(on): passer_drone(on))
+	v.add_child(dr)
+	var place := Style.bouton("Place du pilote (regarder le tableau de bord)", 13)
+	place.pressed.connect(func(): place_du_pilote(); pp.hide())
+	v.add_child(place)
 	regler_vitesse(camera.vitesse)
 	ui.add_child(pp)
 	pp.popup_hide.connect(pp.queue_free)
@@ -3652,6 +3805,8 @@ func _lire_reglages() -> void:
 	case_poussees.button_pressed = bool(f.get_value("vue", "poussees", false))
 	case_neutre.button_pressed = bool(f.get_value("vue", "fond_neutre", false))
 	case_parois.button_pressed = bool(f.get_value("vue", "parois", false))
+	if case_fils != null:
+		case_fils.button_pressed = bool(f.get_value("vue", "fils", true))
 	case_symetrie.button_pressed = bool(f.get_value("pose", "symetrie", true))
 
 
@@ -3665,6 +3820,8 @@ func _sauver_reglages() -> void:
 	f.set_value("vue", "fond_neutre", case_neutre.button_pressed)
 	if case_parois != null:
 		f.set_value("vue", "parois", case_parois.button_pressed)
+	if case_fils != null:
+		f.set_value("vue", "fils", case_fils.button_pressed)
 	f.set_value("pose", "symetrie", case_symetrie.button_pressed)
 	f.save(REGLAGES)
 
@@ -3733,3 +3890,438 @@ func fermer_fenetre_controle() -> void:
 	if fenetre_controle != null and is_instance_valid(fenetre_controle):
 		fenetre_controle.queue_free()
 	fenetre_controle = null
+
+
+# =====================================================================
+# ÉTAPE 9 : L'ÉLECTRONIQUE (boutons, leviers, voyants, fils)
+# =====================================================================
+const COULEUR_FIL := Color(1.0, 0.85, 0.2)
+const COULEUR_FIL_CHOISI := Color(1.0, 0.45, 0.1)
+const RAYON_FIL := 0.006               # m : le tube du fil choisi (vu de loin ; le vrai fait 1 à 3 mm)
+const DessinFils = preload("res://scripts/atelier/dessin_fils.gd")
+const PIXELS_CIBLE := 28.0             # un clic à moins de 28 pixels d'un point bleu le choisit
+
+## Point d'une pièce du plan (point de poussée, contact) là où on la voit : la pièce mobile qui la porte
+## est dans sa pose du hangar (ailes repliées…). Repère du plan.
+func _point_affiche(p: Dictionary) -> Vector3:
+	return vaisseau_pose.transformation_articulation(String(p.get("articulation", ""))) * Catalogue.vecteur(p["point"])
+
+
+## Ce qu'un fil peut relier : {id de l'élément → point (repère du plan)} (tous les appareils électriques).
+func cibles_possibles() -> Dictionary:
+	var d := {}
+	for p in plan.pieces:
+		if Plan.TYPES_ELECTRIQUES.has(String(p.get("type", ""))):
+			var id := String(p.get("ajout", p["id"]))
+			if not d.has(id):
+				d[id] = _point_affiche(p)
+	return d
+
+
+## Les fils : leurs vrais tubes sont dans le dessin du vaisseau ; ici, un trait fin qui suit chacun, vu à travers la
+## coque (orange : ceux de ce qui est choisi), et les points de passage du fil choisi.
+func _refaire_fils() -> void:
+	if _fils_visuel == null or analyse == null:
+		return
+	for c in _fils_visuel.get_children():
+		_fils_visuel.remove_child(c)
+		c.queue_free()
+	if case_fils != null:
+		_fils_visuel.visible = case_fils.button_pressed
+	var choisi := String(selection.get("id", ""))
+	var genre := String(selection.get("genre", ""))
+	for f in plan.fils_lus:
+		var orange := (genre == "fil" and choisi == String(f["id"])) or (genre == "ajout" and (choisi == String(f["de"]) or choisi == String(f["vers"]))) \
+			or (not chemin_fil.is_empty() and String(chemin_fil["id"]) == String(f["id"]))
+		var c: Color = COULEUR_FIL_CHOISI if orange else (Plan.COULEURS_FIL.get(String(f["couleur"]), COULEUR_FIL) as Color)
+		if not orange:
+			c.a = 0.45
+		_fils_visuel.add_child(DessinFils.trait_a_travers(f["trajet"], c))
+		if orange:
+			# le tube, assez gros pour être vu de loin
+			var nf := DessinFils.noeud([f], RAYON_FIL)
+			for mi in nf.get_children():
+				(mi as MeshInstance3D).material_override = _matiere_fil_choisi()
+			_fils_visuel.add_child(nf)
+		if genre == "fil" and choisi == String(f["id"]) or (not chemin_fil.is_empty() and String(chemin_fil["id"]) == String(f["id"])):
+			var pts: PackedVector3Array = f["points"]
+			for k in range(1, pts.size() - 1):
+				if bool(f["auto"]):
+					break
+				var b := _boule_cg(0.018, Color(1.0, 0.9, 0.3))
+				b.position = pts[k]
+				_fils_visuel.add_child(b)
+
+
+func _matiere_fil_choisi() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = COULEUR_FIL_CHOISI
+	m.no_depth_test = true
+	m.render_priority = 2
+	return m
+
+
+static func _trait(a: Vector3, b: Vector3, couleur: Color, rayon: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var l := maxf(a.distance_to(b), 0.001)
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = rayon
+	cyl.bottom_radius = rayon
+	cyl.height = l
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	mi.mesh = cyl
+	var d := (b - a) / l
+	var autre := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var x := autre.cross(d).normalized()
+	mi.transform = Transform3D(Basis(x, d, x.cross(d)), (a + b) * 0.5)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = couleur
+	m.no_depth_test = true
+	m.render_priority = 2
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## La touche d'un réglage, telle qu'on l'écrit dans la fiche.
+func _texte_touche(id: String, cle: String, code: String) -> String:
+	if capture_touche.get("id", "") == id and capture_touche.get("cle", "") == cle:
+		return "Appuie sur une touche…  (Échap : annuler)"
+	return "%s   ·   changer" % (Analyse.nom_touche_court(code) if code != "" else "aucune")
+
+
+func commencer_capture(id: String, cle: String) -> void:
+	capture_touche = {"id": id, "cle": cle}
+	montrer_avis("Appuie sur la touche voulue pour « %s » (Échap : annuler, Suppr : aucune touche, on clique alors sur le bouton depuis le cockpit)." % analyse.nom_element(id), 10.0)
+	choisir("ajout", id, true)
+
+
+## La touche appuyée devient celle du bouton, si elle est libre (sinon on dit pourquoi).
+func capturer_touche(k: InputEventKey) -> void:
+	var id := String(capture_touche["id"])
+	var cle := String(capture_touche["cle"])
+	capture_touche = {}
+	if k.keycode == KEY_ESCAPE:
+		montrer_avis("Touche inchangée.")
+		choisir("ajout", id, true)
+		return
+	var code := ""
+	if k.keycode != KEY_DELETE and k.keycode != KEY_BACKSPACE:
+		# lettres et chiffres : ce qui est écrit dessus (comme le pilotage) ; les autres : leur place
+		code = ("p:%d" % k.physical_keycode) if k.physical_keycode >= KEY_SPECIAL else Commandes.code_depuis_evenement(k)
+		var refus: String = edition.touche_permise(code, id, cle)
+		if refus != "":
+			montrer_avis("Touche %s refusée : %s. Choisis-en une autre (le pavé numérique est libre)." % [Analyse.nom_touche_court(code), refus], 8.0)
+			choisir("ajout", id, true)
+			return
+	edition.regler(id, cle, code)
+	montrer_avis("Touche de « %s » : %s." % [analyse.nom_element(id), Analyse.nom_touche_court(code) if code != "" else "aucune (clic dessus depuis le cockpit)"])
+
+
+## La partie « fils » de la fiche d'un appareil électrique (bouton, levier, voyant, batterie, capteur, ordinateur).
+func _outils_circuit(id: String, modele_piece: String) -> void:
+	fiche_outils.add_child(Style.label("FILS", 11, Style.TEXTE_DOUX))
+	var c = analyse.v.circuits
+	var touche: Array = c.fils_de_l_element(id) if c != null else []
+	if touche.is_empty():
+		var l := Style.label("Aucun fil : « Tirer un fil » puis clique sur ce qu'il faut relier (la batterie lui donne du courant ; sa sortie va vers un propulseur ou un voyant).", 13, Style.TEXTE_DOUX)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fiche_outils.add_child(l)
+	for f in touche:
+		_ligne_fil(f, analyse._bouts_txt(f))
+	var boutons := HBoxContainer.new()
+	boutons.add_theme_constant_override("separation", 4)
+	fiche_outils.add_child(boutons)
+	_bouton_fiche("Tirer un fil (clic sur l'autre bout)", func(): commencer_fil(id), boutons)
+	# relier sans viser : la liste de tout ce qu'on peut relier (les propulseurs du chasseur n'ont pas de dessin)
+	var menu := MenuButton.new()
+	menu.text = "Relier à ▾"
+	menu.flat = false
+	menu.focus_mode = Control.FOCUS_NONE
+	menu.add_theme_font_size_override("font_size", 13)
+	var pm := menu.get_popup()
+	var cibles := []
+	for cid in cibles_possibles():
+		if edition.fil_possible(id, cid) == "":
+			cibles.append([analyse.nom_bout(cid), cid])
+	cibles.sort_custom(func(a, b): return String(a[0]) < String(b[0]))
+	for k in cibles.size():
+		pm.add_item(String(cibles[k][0]), k)
+	pm.id_pressed.connect(func(k): relier_a(id, String(cibles[k][1])))
+	menu.disabled = cibles.is_empty()
+	boutons.add_child(menu)
+	if modele_piece in ["bouton", "levier"] and not touche.is_empty():
+		var essai := Style.bouton("■  Arrêter l'essai" if essai_circuit == id else "▶  Essayer (ce qu'il fait à fond)", 13)
+		essai.pressed.connect(func(): essayer_circuit("" if essai_circuit == id else id))
+		fiche_outils.add_child(essai)
+
+
+## Une ligne de fil dans la fiche : ses deux bouts, le courant qui y passe, et l'enlever.
+func _ligne_fil(f: Dictionary, texte: String) -> void:
+	var ligne := HBoxContainer.new()
+	ligne.add_theme_constant_override("separation", 4)
+	var b := Style.bouton(texte, 13)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
+	b.custom_minimum_size = Vector2(110, 0)
+	b.tooltip_text = texte + " : clic pour le choisir (trajet, section, fusible)"
+	var fid := String(f["id"])
+	b.pressed.connect(func(): choisir("fil", fid))
+	ligne.add_child(b)
+	var l := Style.label("données" if f["genre"] == "donnees" else "%s A" % Analyse.nombre(absf(float(f["courant"])), 2), 12, Style.TEXTE_DOUX)
+	ligne.add_child(l)
+	var x := Style.bouton("✕", 13)
+	x.tooltip_text = "Enlever ce fil"
+	x.pressed.connect(func(): edition.delier([fid]))
+	ligne.add_child(x)
+	fiche_outils.add_child(ligne)
+
+
+## La fiche d'un fil : son chemin, sa section, son fusible, sa couleur, et l'enlever.
+func _outils_fil(id: String) -> void:
+	var f: Dictionary = analyse.fil(id)
+	if not f.is_empty():
+		fiche_outils.add_child(Style.label("SON CHEMIN", 11, Style.TEXTE_DOUX))
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		fiche_outils.add_child(h)
+		if chemin_fil.is_empty() or String(chemin_fil["id"]) != id:
+			_bouton_fiche("Tracer son chemin (clic sur les parois)", func(): commencer_chemin(id), h)
+		else:
+			_bouton_fiche("■  Fini (Échap)", finir_chemin, h)
+		if not bool(f["auto"]):
+			_bouton_fiche("Le remettre dans le faisceau", func(): edition.enlever_point_fil(id, true), h)
+		fiche_outils.add_child(Style.label("RÉGLAGES DU FIL", 11, Style.TEXTE_DOUX))
+		var g := GridContainer.new()
+		g.columns = 2
+		fiche_outils.add_child(g)
+		g.add_child(Style.label("Section", 13))
+		var os := OptionButton.new()
+		os.focus_mode = Control.FOCUS_NONE
+		for k in Plan.SECTIONS.size():
+			os.add_item("%s mm²" % Analyse.nombre(float(Plan.SECTIONS[k]), 2), k)
+		os.selected = maxi(Plan.SECTIONS.find(float(f["section_mm2"])), 0)
+		os.item_selected.connect(func(k): edition.regler_fil(id, "section_mm2", float(Plan.SECTIONS[k])))
+		g.add_child(os)
+		if f["genre"] == "courant":
+			g.add_child(Style.label("Fusible", 13))
+			var sf := SpinBox.new()
+			sf.min_value = 0.0
+			sf.max_value = 50.0
+			sf.step = 0.5
+			sf.value = float(f["fusible_a"])
+			sf.suffix = "A"
+			sf.tooltip_text = "0 : pas de fusible. Il grille quand le courant le dépasse trop longtemps (et protège le fil)."
+			sf.value_changed.connect(func(x): edition.regler_fil(id, "fusible_a", x))
+			g.add_child(sf)
+			for bout in [["borne_de", "de", "Borne de départ"], ["borne_vers", "vers", "Borne d'arrivée"]]:
+				var t: String = plan.type_electrique(String(f[bout[1]]))
+				var bornes: Array = Plan.BORNES.get(t, [])
+				if bornes.size() <= 1:
+					continue
+				g.add_child(Style.label(String(bout[2]), 13))
+				var ob := OptionButton.new()
+				ob.focus_mode = Control.FOCUS_NONE
+				for k in bornes.size():
+					ob.add_item(String(Analyse.NOMS_BORNES.get(String(bornes[k]), bornes[k])), k)
+				ob.selected = maxi(bornes.find(String(f[bout[0]])), 0)
+				var cle := String(bout[0])
+				ob.item_selected.connect(func(k): edition.regler_fil(id, cle, String(bornes[k])))
+				g.add_child(ob)
+		g.add_child(Style.label("Couleur de la gaine", 13))
+		var oc := OptionButton.new()
+		oc.focus_mode = Control.FOCUS_NONE
+		var couleurs: Array = Plan.COULEURS_FIL.keys()
+		for k in couleurs.size():
+			oc.add_item(String(couleurs[k]), k)
+		oc.selected = maxi(couleurs.find(String(f["couleur"])), 0)
+		oc.item_selected.connect(func(k): edition.regler_fil(id, "couleur", String(couleurs[k])))
+		g.add_child(oc)
+		var b := _bouton_fiche("Choisir le départ (%s)" % analyse.nom_bout(String(f["de"])), func(): choisir("ajout" if analyse.ajouts.has(String(f["de"])) else "piece", String(f["de"])))
+		b.clip_text = true
+	_bouton_fiche("Enlever ce fil   (Suppr)", supprimer_selection)
+
+
+## L'outil « Tracer son chemin » d'un fil : chaque clic sur une paroi (ou dans le vide, à la profondeur du point
+## d'avant) ajoute un point de passage ; Retour arrière enlève le dernier ; Échap ou clic droit : fini.
+func commencer_chemin(id: String) -> void:
+	finir_pose()
+	finir_trace()
+	finir_fil()
+	chemin_fil = {"id": id}
+	aide.text = AIDE_CHEMIN
+	choisir("fil", id, true)
+	montrer_avis("Tracer le chemin du fil : clique sur les parois du vaisseau (ou à l'intérieur) pour le faire passer par là. Retour arrière : enlever le dernier point. Échap : fini.", 10.0)
+
+
+func finir_chemin() -> void:
+	if chemin_fil.is_empty():
+		return
+	var id := String(chemin_fil["id"])
+	chemin_fil = {}
+	if aide != null:
+		aide.text = AIDE_DRONE if camera != null and camera.drone else AIDE
+	if analyse.fils().any(func(f): return f["id"] == id):
+		choisir("fil", id, true)
+
+
+## Le point de passage sous la souris (repère du plan) : sur une paroi, décollé de la moitié du fil ; sinon dans le
+## vide, à la profondeur du dernier point.
+func point_de_chemin(pos: Vector2) -> Variant:
+	var f: Dictionary = analyse.fil(String(chemin_fil.get("id", "")))
+	if f.is_empty():
+		return null
+	var inv := corps.global_transform.affine_inverse()
+	var r := _rayon(pos)
+	if not r.is_empty():
+		var n: Vector3 = (inv.basis * (r["normal"] as Vector3)).normalized()
+		return inv * (r["position"] as Vector3) + n * (float(f["diametre"]) * 0.5 + 0.002)
+	var pts: PackedVector3Array = f["points"]
+	var dernier: Vector3 = corps.global_transform * pts[pts.size() - 2]
+	var o := camera.project_ray_origin(pos)
+	var d := camera.project_ray_normal(pos)
+	return inv * (o + d * maxf((dernier - o).dot(d), 0.3))
+
+
+func cliquer_chemin(pos: Vector2) -> void:
+	var p = point_de_chemin(pos)
+	if p == null:
+		finir_chemin()
+		return
+	edition.ajouter_point_fil(String(chemin_fil["id"]), p)
+
+
+func relier_a(de: String, vers: String) -> void:
+	var refus: String = edition.fil_possible(de, vers)
+	if refus != "":
+		montrer_avis("Impossible : %s." % refus)
+		return
+	var ids: Array = edition.relier(de, vers, symetrie)
+	montrer_avis("%s relié à %s%s (Ctrl + Z pour annuler)." % [analyse.nom_bout(de), analyse.nom_bout(vers),
+		" et à sa jumelle" if ids.size() > 1 else ""])
+
+
+## L'outil « Tirer un fil » : il part de ce bouton ; chaque clic sur un point bleu tire un fil.
+func commencer_fil(de: String) -> void:
+	finir_pose()
+	finir_trace()
+	fil_en_cours = {"de": de, "survol": ""}
+	aide.text = AIDE_FIL
+	_maj_cibles()
+	montrer_avis("Tirer un fil depuis « %s » : clique sur un point bleu (ce qu'il faut relier). Échap pour arrêter." % analyse.nom_bout(de), 8.0)
+
+
+func finir_fil() -> void:
+	fil_en_cours = {}
+	if aide != null:
+		aide.text = AIDE_DRONE if camera != null and camera.drone else AIDE
+	if _cibles_visuel != null:
+		for c in _cibles_visuel.get_children():
+			_cibles_visuel.remove_child(c)
+			c.queue_free()
+
+
+## Les points bleus : tout ce qu'on peut encore relier à ce bouton (gris : déjà relié).
+func _maj_cibles() -> void:
+	for c in _cibles_visuel.get_children():
+		_cibles_visuel.remove_child(c)
+		c.queue_free()
+	if fil_en_cours.is_empty():
+		return
+	var de := String(fil_en_cours["de"])
+	var d := cibles_possibles()
+	for cid in d:
+		var libre: bool = edition.fil_possible(de, cid) == ""
+		var b := _boule_cg(0.05 if libre else 0.035, Color(0.3, 0.7, 1.0) if libre else Color(0.45, 0.47, 0.5))
+		b.position = d[cid]
+		b.set_meta("cible", cid)
+		_cibles_visuel.add_child(b)
+
+
+## Ce qui est sous la souris pendant « Tirer un fil » : une pièce posée qui peut être reliée, ou le point
+## bleu le plus proche (à moins de 28 pixels).
+func cible_sous(pos: Vector2) -> String:
+	var d := cibles_possibles()
+	var id := piece_sous(pos)
+	if d.has(id):
+		return id
+	var meilleur := ""
+	var dmin := PIXELS_CIBLE
+	for cid in d:
+		var w: Vector3 = corps.global_transform * (d[cid] as Vector3)
+		if camera.is_position_behind(w):
+			continue
+		var e := camera.unproject_position(w).distance_to(pos)
+		if e < dmin:
+			dmin = e
+			meilleur = cid
+	return meilleur
+
+
+func cliquer_fil(pos: Vector2) -> void:
+	var cible := cible_sous(pos)
+	if cible == "":
+		montrer_avis("Clique sur un point bleu (un appareil électrique), ou Échap pour arrêter.")
+		return
+	relier_a(String(fil_en_cours["de"]), cible)
+
+
+## « Essayer » un bouton dans le hangar : les flèches de ce qu'il fait pousser (rouge), la force qui en
+## résulte au centre de gravité (vert) et la rotation qu'elle donne (flèche courbe violette).
+func essayer_circuit(id: String) -> void:
+	essai_circuit = id
+	_refaire_essai()
+	if id != "":
+		var e: Array = analyse.effet_composant(id)
+		montrer_avis("À fond, %s %s." % [analyse.nom_element(id), Analyse.effet_txt(e[0], e[1])], 10.0)
+		choisir("ajout", id, true)
+	elif String(selection.get("genre", "")) == "ajout":
+		choisir("ajout", String(selection["id"]), true)
+
+
+func _refaire_essai() -> void:
+	if _fleches_essai == null:
+		return
+	for c in _fleches_essai.get_children():
+		_fleches_essai.remove_child(c)
+		c.queue_free()
+	if essai_circuit == "" or analyse.v.circuits == null:
+		return
+	var v = analyse.v
+	for f in v.circuits.fils_de_l_element(essai_circuit):
+		for cible in analyse._cibles_commande(f):
+			for t in v.moteurs + v.rcs:
+				if String(t["id"]) != cible:
+					continue
+				var xf: Transform3D = vaisseau_pose.transformation_articulation(String(t["articulation"]))
+				var n: float = float(t["poussee_max"])
+				_fleches_essai.add_child(fleche(xf * (t["pos_ref"] as Vector3), xf.basis * (t["dir_ref"] as Vector3), longueur_force(n),
+					Color(1.0, 0.3, 0.25), 1.0, true))
+	var e: Array = analyse.effet_composant(essai_circuit)
+	var force: Vector3 = e[0]
+	var couple: Vector3 = e[1]
+	if force.length() > 0.5:
+		_fleches_essai.add_child(fleche(v.centre_gravite, force.normalized(), longueur_force(force.length()), Color(0.3, 1.0, 0.45), 1.6))
+	if couple.length() > 1.0:
+		_fleches_essai.add_child(fleche_couple(v.centre_gravite, couple, Color(0.78, 0.45, 1.0)))
+
+
+## La caméra drone (vole partout, jusque dans le cockpit).
+func passer_drone(oui: bool) -> void:
+	camera.passer_drone(oui)
+	if aide != null and pose.is_empty() and trace.is_empty() and fil_en_cours.is_empty():
+		aide.text = AIDE_DRONE if oui else AIDE
+	set_process(true)
+
+
+## La caméra à la place des yeux du pilote, en drone, tournée vers le tableau de bord.
+func place_du_pilote() -> void:
+	var oeil: Vector3 = corps.global_transform * ControleVol.OEIL_PILOTE
+	var regard: Vector3 = corps.global_transform.basis * Vector3(0.0, -0.45, -1.0).normalized()
+	camera.placer_regard(oeil, regard)
+	if aide != null and pose.is_empty() and trace.is_empty() and fil_en_cours.is_empty():
+		aide.text = AIDE_DRONE
+	set_process(true)

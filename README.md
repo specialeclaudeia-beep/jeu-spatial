@@ -296,7 +296,59 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
   dernière mesure, et dans `appareils.txt`. Le TEST de l'écran utilise ce qu'ils mesurent en ce moment.
 - Pas encore : l'électricité (les capteurs marchent sans courant), les blocs logiques (un programme HELIOS-9
   fait ce travail), le capteur de pression de chaque soute.
+
+### L'électronique : boutons, leviers, voyants, fils (étape 9, 09/12/2026)
+- Catalogue **Électronique** : **bouton poussoir** (marche tant qu'on appuie), **interrupteur** (un appui :
+  marche, un autre : arrêt), **levier** (de 0 à 1, deux touches pour pousser et tirer, il reste où on le met),
+  **voyant** (vert, orange, rouge, bleu). Vraies masses (45 g, 450 g, 15 g). Chaque bouton ou levier reçoit
+  d'office une touche libre du **pavé numérique** ; on la change dans sa fiche (clic, puis la touche).
+- **Vrai courant** (09/12, plan version 6, `scripts/physique/circuits.gd`) : une **batterie** 28 V (catalogue
+  Électronique, 25 Ah d'office, 0,4 kg par Ah) ; chaque appareil a ses **bornes** (bouton entrée/sortie, levier
+  alim/curseur, voyant +, capteur alim/analogique/alarme/données, ordinateur alim/données, propulseur
+  commande/données). Le retour passe par la structure (la masse, 0 V). Les tensions sont calculées avec les lois de
+  Kirchhoff : bouton = vrai contact, levier = potentiomètre, voyant = lampe 28 V / 1,2 W, commande d'un propulseur
+  10 kΩ (poussée = (U − 2 V) ÷ 22 V), capteur et ordinateur éteints sous 18 V. Chaque fil est en cuivre
+  (R = ρ·L/S), a une section (0,35 à 2,5 mm²), un **fusible** qui grille vraiment (I²t) et une couleur.
+- **Fils** : choisir un appareil, « Tirer un fil », clic sur un point bleu, ou « Relier à ▾ » ; les bornes sont
+  choisies d'office. Sans chemin, un fil suit le **faisceau** (le long de l'axe du vaisseau) ; « Tracer son
+  chemin » : clic sur les parois (ou dans le vaisseau) pour chaque point de passage, Retour arrière pour enlever,
+  clic droit ou Échap pour finir. Le fil est une **courbe lisse** dessinée en vrai tube de couleur ; la part posée
+  sur une aile suit l'aile quand elle bouge. Il pèse son cuivre et sa gaine sur toute sa longueur.
+- **HELIOS-9 passe par les câbles** (choix de Gwenaël) : un ordinateur ne voit que les propulseurs et les capteurs
+  que ses **câbles de données** atteignent, et s'arrête sans courant. Les vaisseaux existants reçoivent d'office une
+  batterie et l'**ordinateur de bord** posé dans la baie d'avionique, avec tous leurs fils (bouton « Câbler
+  d'office » de la page Circuits pour un vaisseau neuf).
+- Un **capteur** a une sortie **alarme** (le + de son alim quand la mesure passe son seuil, réglé dans sa fiche :
+  d'office altimètre radar en dessous de 50 m…) et une sortie **analogique** 0-5 V. Exemple : alarme du radar sous
+  le ventre → voyant rouge « sol proche ». Lus 20 fois par seconde, seulement s'ils ont du courant.
+- Un propulseur dont la commande est reliée n'obéit plus qu'à elle (il sort du calcul des gaz) ; un programme
+  HELIOS-9 qui le prend passe avant.
+- Dans le jeu : la touche de chaque bouton et levier (liste en bas de l'aide), ou un **clic** sur un bouton
+  depuis le cockpit ; les lampes s'allument avec leur signal ; ligne **CIRCUITS** du tableau.
+- Page « Les circuits du vaisseau » (liste ÉLECTRONIQUE), contrôle avant le vol (bouton relié à rien, touche
+  prise deux fois…), caméra « drone » et « Place du pilote » (menu Caméra) pour poser sur le tableau de bord.
+- Captures : `xvfb-run godot --rendering-driver opengl3 --path . -s outils/captures_electronique.gd -- <dossier>`.
+- Dans le jeu, la ligne CIRCUITS dit la batterie (tension, courant, charge) et les fusibles grillés ; la sauvegarde
+  du vol garde interrupteurs, leviers, charge et fusibles.
 Le visuel (hangar, menus, couleurs, formes des pièces) est provisoire ; la physique est la vraie.
+
+
+**Chaque appareil a son modèle et sa taille (09/12/2026).** Ordinateur, batterie, bouton, interrupteur, levier,
+voyant et chaque capteur ont leur propre dessin. Leur taille se règle (Taille ×0,5 à ×4 pour les commandes ; la masse
+pour les ordinateurs et les capteurs) et change ce qu'ils font : un bouton plus gros supporte plus de courant (×2 → 4
+fois plus ; à plus du double de ce qu'il supporte, il brûle), un voyant plus gros éclaire plus fort, un levier plus gros
+tient mieux sa tension, un ordinateur plus gros a plus de ports de données (2 à 16, 12 appareils par port), un capteur
+plus gros mesure plus juste (le radar porte plus loin : 1 500 m à 4 kg, 3 000 m à 16 kg). Chaque appareil a ses
+**prises** : rouges pour le courant, bleues pour les données ; les fils partent de la prise et en sortent tout droit.
+Propulseurs (09/12) : cinq modèles, chacun avec ses prises et sa poussée réglable (= sa taille) : moteur ionique,
+**moteur-fusée** (tuyère en cloche cuivrée, 1,6 kg par kN), moteur de levage, propulseur d'orientation (et un « lourd »
+de 15 kN), **micro-propulseur** à gaz froid (0,02 à 1 kN), et comme sur le chasseur : **moteur à tuyère orientable**
+(la tuyère pivote vers le bas en vol vertical, angle réglable) et **moteur de levage escamotable** (il descend de son
+logement sur deux rails et ne pousse que sorti). La **jambe de train** a aussi ses prises et un contacteur de position :
+HELIOS-9 lit `train1` (0 rentré, 1 sorti) et sa borne alarme peut allumer un voyant vert « train sorti ». Les 29 propulseurs et moteurs du chasseur d'origine ont
+aussi leurs deux prises, à côté de leur tuyère.
+Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
+`outils/captures_appareils.gd`.
 
 ## Commandes
 Toutes les commandes se changent dans le jeu : **F2** (ou **Options** sur la manette) ouvre l'écran
