@@ -751,6 +751,10 @@ de l'étoile (naine rouge… géante, naine blanche, étoile à neutrons, trou n
   dans 350 m, refaits sur un fil de calcul tous les 60 m, rien au-dessus de 1 500 m. Physique
   (`vaisseau_physique._forces_arbres`) : les troncs sont durs (écrasé au-delà de la limite de la coque) ; un arbre
   dans lequel `poser_au_sol` place le vaisseau est ignoré. Captures : `outils/captures_arbres.gd`.
+- Crevasses (étape 7 des planètes) : sur les glaciers (gel toute l'année et assez de neige), la glace qui coule vers
+  le bas se fend en rangs de crevasses en travers de l'écoulement (`crevasses_planete.inl`) : 0,5 à 4 m de large,
+  10 à 30 m de profond, plus nombreuses quand la pente augmente ; parois de glace bleue. Creusées dans le vrai sol
+  (dessin, physique, roues). Captures : `outils/captures_crevasses.gd`.
 - Captures : `xvfb-run godot --rendering-driver opengl3 --path . --script res://outils/captures_galaxie.gd -- <dossier>`.
 - Tests : `godot --headless --path . res://scenes/tests_galaxie.tscn`.
 

@@ -139,6 +139,7 @@ struct EauLieu {
 	float glace = 0;         // 1 : eau gelée (on marche dessus)
 	float sel = 0;           // 1 : lac à sec, croûte de sel
 	float debit = 0;         // m³/s de la rivière la plus proche
+	float crevasse = 0;      // 0 → 1 : dans une crevasse de glacier (glace bleue)
 };
 
 // Un triangle de l'arbre, calculé et gardé en mémoire (cache).
@@ -230,6 +231,7 @@ public:
 			float albedo[3]) const;
 	// Part de forêt (0-1) et genre d'arbres (0 conifères, 1 feuillus, 2 tropicaux) : pour l'étape 6.
 	double foret(const lumiere::Vec3d &d, double h, double cos_pente, int *genre) const;
+	double crevasse(const lumiere::Vec3d &d, int c, double h, double flou, float &bleu) const;
 
 	// Hauteur des plaques (grande forme : continents, fonds, chaînes, fosses, arcs d'îles, points chauds) et
 	// rugosité (force des détails : forte dans les montagnes, faible au fond des mers).

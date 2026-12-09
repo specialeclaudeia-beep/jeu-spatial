@@ -2101,3 +2101,4 @@ void ArbreLumiere::_bind_methods() {
 
 #include "climat_planete.inl"
 #include "arbres_planete.inl"
+#include "crevasses_planete.inl"
