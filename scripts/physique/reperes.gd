@@ -458,6 +458,7 @@ func _regler_gravite(v, t_m: float) -> void:
 			v.gm = _maison["gm"]
 			v.rayon_planete = _maison["rayon_planete"]
 			v.relief = _maison["relief"]
+			v.eau_locale = Callable()
 			v.omega_planete = _maison["omega_planete"]
 			v.atmosphere = _maison.get("atmosphere")
 			v.autres_astres = _maison["autres_astres"]
@@ -468,6 +469,7 @@ func _regler_gravite(v, t_m: float) -> void:
 	v.gm = etoiles[0]["gm"]
 	v.rayon_planete = 0.0
 	v.relief = Callable()
+	v.eau_locale = Callable()
 	v.omega_planete = 0.0
 	v.atmosphere = null
 	v.angle_planete = 0.0
@@ -1076,6 +1078,7 @@ func entrer_lune(v) -> void:
 	v.gm = lune_gm
 	v.rayon_planete = lune_rayon
 	v.atmosphere = null   # la lune n'a pas d'air
+	v.eau_locale = Callable()
 	v.omega_planete = lune_orbite.vitesse_angulaire()
 	v.angle_planete = fposmod(lune_orbite.angle(t), TAU)
 	if lune_relief.is_valid():
@@ -1119,6 +1122,7 @@ var changements_planete := 0
 ## Hauteur du sol de la planète visitée, (x, y, z) dans son repère tournant (branché par le jeu sur le relief
 ## dessiné). Vide : sol lisse.
 var relief_planete := Callable()
+var eau_planete := Callable()          # étape 5 : surface de l'eau (mer, lac, rivière) sous un point
 var rayon_entree_planete := 0.0
 var _avant_planete := {}
 var _qx := PackedFloat64Array([1.0, 0.0, 0.0])   # axes de la planète (colonnes, dans les axes du système)
@@ -1274,6 +1278,7 @@ func entrer_planete(v, k: int) -> void:
 	v.niveau_mer = float(p["niveau_mer"]) if bool(p.get("mer_liquide", false)) else -1.0e30
 	v.atmosphere = AirPlanete.depuis_planete(p, r, om).activer_vent(Planetes.graine_relief(p)) if float(p.get("pression", 0.0)) != 0.0 else null
 	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
+	v.eau_locale = eau_planete if eau_planete.is_valid() and bool(p["sol"]) else Callable()
 	# les étoiles et les lunes, vues de la planète (elles bougent)
 	var autres := []
 	var ets: Array = systemes[courant]["etoiles"]
@@ -1317,6 +1322,7 @@ func sortir_planete(v) -> void:
 	v.acceleration_repere = Callable()
 	v.sol_solide = true
 	v.niveau_mer = -1.0e30
+	v.eau_locale = Callable()
 
 
 ## À chaque pas : entrer dans la sphère d'influence d'une planète du système, ou en sortir.

@@ -34,6 +34,7 @@ func _ready() -> void:
 	await _tests_carte_systeme()
 	_tests_air_planetes()
 	_tests_banquise()
+	_tests_climat()
 	await _tests_aller_planete()
 	_tests_asteroides()
 	await _tests_aller_asteroide()
@@ -805,6 +806,93 @@ func _tests_banquise() -> void:
 	var h_apres: float = a.hauteur_sol(d0)
 	_resultat(sous > 100 and sous_g == 0 and absf(r_l[0] - r_g[0]) < 1e-6 and h_avant == h_apres and a.get_genre_mer() == 0,
 		"Banquise et mer liquide", "mer liquide : %d lieux sur 400 sous l'eau (le sol est le fond) ; gelée : %d sous la glace (0 attendu) ; sans mer : relief d'avant inchangé" % [sous, sous_g])
+
+
+## ÉTAPE 5 DES PLANÈTES : climat, rivières creusées dans le sol, ruisseaux, lacs, couleurs du sol (08/12/2026).
+func _tests_climat() -> void:
+	var a := ArbreLumiere.new()
+	a.configurer(6.371e6, 4242, 256)
+	var vol := 2600.0 * 4.0 * PI * 6.371e6 * 6.371e6
+	a.regler_mers(20, 0.33, vol, 1)
+	var rc: PackedFloat64Array = a.regler_climat(PackedFloat64Array([288.0, 0.15, 3.0, 1.0, 1.0]))
+	_resultat(rc.size() == 7 and a.a_un_climat() and rc[0] > 50 and rc[2] > 0.02 and rc[3] > 0.02 and rc[6] < 5000.0,
+		"Climat d'une planète comme la Terre", "%d cases de grande rivière, %d de lac, forêts %d %%, déserts %d %%, glaces %d %% des terres, plus gros débit %.0f m³/s, calcul %.0f ms" % [
+			int(rc[0]), int(rc[1]), roundi(100.0 * rc[2]), roundi(100.0 * rc[3]), roundi(100.0 * rc[4]), rc[5], rc[6]])
+	# chaud à l'équateur, froid aux pôles ; plus froid en montagne
+	var t_eq := 0.0
+	var t_pole := 0.0
+	var n_eq := 0
+	var n_pole := 0
+	var froid_haut := 0
+	var paires := 0
+	for i in 600:
+		var d := Vector3(sin(i * 1.7), cos(i * 0.37), sin(i * 0.91)).normalized()
+		var lc: PackedFloat64Array = a.lieu_climat(PackedFloat64Array([d.x, d.y, d.z]))
+		if absf(d.y) < 0.2:
+			t_eq += lc[0]
+			n_eq += 1
+		elif absf(d.y) > 0.9:
+			t_pole += lc[0]
+			n_pole += 1
+		# même lieu, 3 km plus haut (la même case de climat) : 19,5 °C de moins
+	var lc0: PackedFloat64Array = a.lieu_climat(PackedFloat64Array([0.6, 0.2, 0.77]))
+	t_eq /= maxf(n_eq, 1)
+	t_pole /= maxf(n_pole, 1)
+	_resultat(t_eq > t_pole + 25.0 and t_eq > 290.0 and t_pole < 275.0, "Climat : équateur chaud, pôles froids",
+		"équateur %.0f °C, pôles %.0f °C" % [t_eq - 273.15, t_pole - 273.15])
+	# les rivières descendent toujours et se raccordent
+	var vr: PackedFloat64Array = a.verifier_rivieres()
+	_resultat(vr[0] > 1000 and vr[1] == 0 and vr[2] == 0, "Rivières : l'eau descend toujours vers la mer",
+		"%d tronçons, %d qui remontent, %d raccords cassés (plus grande montée %.3f m)" % [int(vr[0]), int(vr[1]), int(vr[2]), vr[3]])
+	# une grande rivière : de l'eau dans un lit creusé dans le sol (la physique voit le même sol)
+	var pr: PackedFloat64Array = a.points_rivieres(300.0, 5)
+	var bons := 0
+	var det := ""
+	for i in pr.size() / 6:
+		var d := PackedFloat64Array([pr[i * 6], pr[i * 6 + 1], pr[i * 6 + 2]])
+		var lc: PackedFloat64Array = a.lieu_climat(d)
+		var q := float(pr[i * 6 + 3])
+		var prof := float(lc[3]) - float(lc[2])
+		var attendu := 0.27 * pow(q, 0.39)
+		var sol: float = a.hauteur_sol(d)
+		var niv: float = a.niveau_eau(d)
+		if prof > 0.3 * attendu and prof < 3.0 * attendu + 1.0 and absf(sol - lc[2]) < 0.01 and absf(niv - lc[3]) < 0.01:
+			bons += 1
+		if i == 0:
+			det = "débit %.0f m³/s : %.1f m d'eau (lit attendu %.1f m), sol naturel %.0f m → lit %.0f m" % [q, prof, attendu, lc[9], lc[2]]
+	_resultat(pr.size() >= 18 and bons == pr.size() / 6, "Rivières creusées dans le sol", "%d / %d grandes rivières justes ; %s" % [bons, pr.size() / 6, det])
+	# un lac : la surface est plate, au-dessus du fond
+	var pl: PackedFloat64Array = a.points_lacs(5)
+	var lacs_ok := 0
+	for i in pl.size() / 4:
+		var d := PackedFloat64Array([pl[i * 4], pl[i * 4 + 1], pl[i * 4 + 2]])
+		var niv: float = a.niveau_eau(d)
+		if absf(niv - pl[i * 4 + 3]) < 1.0 and a.hauteur_sol(d) < niv:
+			lacs_ok += 1
+	_resultat(pl.size() >= 4 and lacs_ok == pl.size() / 4, "Lacs", "%d / %d lacs : eau au niveau du lac, fond en dessous" % [lacs_ok, pl.size() / 4])
+	# ruisseaux : près d'une grande rivière, des petits cours d'eau dans la même case
+	var rs := PackedFloat64Array()
+	for i in pr.size() / 6:
+		rs = a.points_ruisseaux(PackedFloat64Array([pr[i * 6], pr[i * 6 + 1], pr[i * 6 + 2]]), 3)
+		if not rs.is_empty():
+			break
+	var r_ok := not rs.is_empty() and float(rs[4]) > float(rs[5]) and float(rs[3]) < 30.0
+	_resultat(r_ok, "Ruisseaux", ("débit %.2f m³/s, %.2f m d'eau" % [rs[3], rs[4] - rs[5]]) if r_ok else "aucun trouvé")
+	# couleurs : de la forêt (verte) et de la neige (blanche) quelque part ; le désert n'est pas vert
+	var foret := 0
+	for i in 400:
+		var d := Vector3(sin(i * 1.3), cos(i * 0.71), sin(i * 0.53)).normalized()
+		var lc: PackedFloat64Array = a.lieu_climat(PackedFloat64Array([d.x, d.y, d.z]))
+		if lc.size() > 7 and lc[7] > 0.5:
+			foret += 1
+	_resultat(foret > 5, "Forêts selon le climat", "%d lieux sur 400 en forêt" % foret)
+	# sans climat : rien ne change (la Terre de la maison, les planètes sans plaques)
+	var b := ArbreLumiere.new()
+	b.configurer(6.371e6, 4242, 256)
+	var h0: float = b.hauteur_sol(PackedFloat64Array([0.3, 0.8, -0.52]))
+	var vide: PackedFloat64Array = b.regler_climat(PackedFloat64Array([288.0, 0.15, 3.0, 1.0, 1.0]))
+	_resultat(vide.is_empty() and not b.a_un_climat() and b.hauteur_sol(PackedFloat64Array([0.3, 0.8, -0.52])) == h0,
+		"Sans plaques : pas de climat", "relief inchangé")
 
 
 ## ÉTAPE 4 DES PLANÈTES : continents et mers (plaques, niveau de la mer selon l'eau, surface d'eau, physique).

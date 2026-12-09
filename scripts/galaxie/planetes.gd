@@ -652,6 +652,22 @@ static func mers(p: Dictionary) -> Dictionary:
 	return {"plaques": nb, "continents": cont, "volume": volume, "genre": 2 if type == GELEE else 1}
 
 
+## ÉTAPE 5 : CLIMAT, RIVIÈRES, LACS, COULEURS DU SOL (08/12/2026). Réglages pour ArbreLumiere.regler_climat :
+## [température moyenne (K), écart de température équateur-pôle (fraction de T), cellules de vent par moitié de
+## planète, vie (1 : plantes, là où l'eau est liquide), pression (bar)]. L'écart et les cellules viennent du même
+## calcul que le vent (vent.gd, Held et Hou) : les pluies suivent les alizés et les vents d'ouest. Vide : pas de
+## climat (pas de plaques, donc pas de terres dessinées par l'étape 4).
+static func climat(p: Dictionary) -> PackedFloat64Array:
+	if mers(p).is_empty() or float(p.get("pression", 0.0)) <= 0.0:
+		return PackedFloat64Array()
+	var air = load("res://scripts/physique/air_planete.gd").depuis_planete(p, rayon_m(p), omega(p))
+	air.activer_vent(graine_relief(p))
+	var m = air.meteo
+	var vie := 1.0 if bool(p.get("eau_liquide", false)) else 0.0
+	return PackedFloat64Array([float(p["temperature"]), float(m.delta), float(m.n_cellules), vie,
+		float(p["pression"])])
+
+
 ## L'aspect du sol pour le dessin : [facteur du relief, 8 couleurs] (voir ArbreLumiere.regler_aspect).
 ## Les montagnes : plus hautes là où la gravité est faible (la roche porte son propre poids jusqu'à une hauteur
 ## qui va comme 1/g : 9 km sur Terre, 22 km sur Mars). Une géante n'a pas de sol : boule lisse (son niveau de

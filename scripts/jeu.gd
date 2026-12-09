@@ -512,6 +512,7 @@ func _brancher_lumiere() -> void:
 	# le sol de la physique suit le relief de la planète dessinée
 	vaisseau.relief = lumiere.hauteur_sol_planete   # (la physique fait elle-même la rotation de la planète)
 	reperes.relief_planete = lumiere.hauteur_sol_planete   # étape 3 : même chose sur les planètes des autres étoiles
+	reperes.eau_planete = lumiere.niveau_eau_planete   # étape 5 : lacs et rivières où l'on flotte
 	# la petite lune attire aussi le vaisseau (elle bouge : sa position est recalculée à chaque pas)
 	if lumiere.lune:
 		vaisseau.ajouter_astre_mobile("lune", lumiere.gm_lune(), lumiere.position_lune, LumiereJeu.RAYON_LUNE)

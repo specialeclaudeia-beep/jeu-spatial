@@ -137,7 +137,7 @@ double ArbreLumiere::amplitude(int n) const {
 // Hauteur (m) au-dessus du rayon de la planète. « octaves » = nombre de détails superposés,
 // du plus grand (400 km) au plus fin. Plus un coin apparaît tard dans l'arbre, plus il en a :
 // un coin garde donc toujours la même hauteur, quel que soit le morceau qui le calcule.
-double ArbreLumiere::hauteur(const Vec3d &dir, int octaves) const {
+double ArbreLumiere::hauteur_nue(const Vec3d &dir, int octaves) const {
 	double h = 0;
 	Vec3d p = dir * rayon;
 	if (plaques.empty()) {
@@ -341,6 +341,13 @@ double ArbreLumiere::continent(const Vec3d &d, double *rugueux) const {
 }
 
 PackedFloat64Array ArbreLumiere::regler_mers(int p_nb, double p_part, double p_volume, int p_genre) {
+	// étape 5 : le climat dépend des plaques et de la mer : à recalculer (regler_climat) après
+	climat_actif = false;
+	cases.clear();
+	{
+		std::lock_guard<std::mutex> l(verrou_sous);
+		sous_reseaux.clear();
+	}
 	plaques.clear();
 	points_chauds.clear();
 	genre_mer = 0;
@@ -978,6 +985,18 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 		g1[n] = (o[0] - o[1]) / (2.0 * e);
 		g2[n] = (o[2] - o[3]) / (2.0 * e);
 	}
+	// Étape 5 des planètes : rivières (lit, vallée, berges), lacs, glace. Le coin les voit selon sa finesse
+	// (« flou » = écart des coins : un ruisseau de 2 m n'est pas dessiné par des coins espacés de 1 km).
+	EauLieu e0;
+	e0.sol = h0;
+	if (climat_actif) {
+		e0 = eau_lieu(d, h0, e);
+		h0 = e0.sol;
+		for (int j = 0; j < 4; j++) {
+			EauLieu ej = eau_lieu(u_pts[j], hp[j], e);
+			hp[j] = std::max(ej.sol, ej.eau);
+		}
+	}
 	// La mer est plate : la surface vue est celle de l'eau là où le sol est plus bas.
 	const bool mer = genre_mer > 0;
 	if (mer) {
@@ -1011,6 +1030,9 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 	direction[0] = (float)(n.x * longueur);
 	direction[1] = (float)(n.y * longueur);
 	direction[2] = (float)(n.z * longueur);
+	if (climat_actif) {
+		couleur_climat(d, h0, n.dot(d), e0, albedo);
+	}
 
 	// Étape 7 : l'horizon. On marche vers l'est, le nord, l'ouest et le sud, à des distances qui doublent
 	// (2, 4, 8, 16 fois l'écart des coins) puis quadruplent, jusqu'à 60 km (planète d'essai). À chaque pas,
@@ -1059,6 +1081,21 @@ double ArbreLumiere::lumiere_coin(const Vec3d &d, int nais, float albedo[3], flo
 			D *= pas < 3 ? 2.0 : 4.0;
 		}
 		horizon[j] = (float)meilleur;
+	}
+	if (climat_actif && e0.eau > h0 && !(mer && niveau_mer >= e0.eau)) {
+		// Lac, étang, rivière : la même eau que la mer (le rouge absorbé d'abord), vue d'au-dessus.
+		double prof = e0.eau - h0;
+		const double k[3] = { 0.35, 0.06, 0.02 };
+		const double fond_eau[3] = { 0.003, 0.010, 0.018 };
+		for (int i = 0; i < 3; i++) {
+			double t = std::exp(-2.0 * k[i] * prof);
+			albedo[i] = (float)(fond_eau[i] + ((double)albedo[i] - fond_eau[i]) * t);
+		}
+		direction[0] = (float)d.x;
+		direction[1] = (float)d.y;
+		direction[2] = (float)d.z;
+		if (eau) *eau = 1.0f;
+		return e0.eau;
 	}
 	if (mer) {
 		double prof = niveau_mer - h0;
@@ -2007,6 +2044,14 @@ void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_niveau_mer"), &ArbreLumiere::get_niveau_mer);
 	ClassDB::bind_method(D_METHOD("get_genre_mer"), &ArbreLumiere::get_genre_mer);
 	ClassDB::bind_method(D_METHOD("lieu_plaques", "direction"), &ArbreLumiere::lieu_plaques);
+	ClassDB::bind_method(D_METHOD("regler_climat", "reglages"), &ArbreLumiere::regler_climat);
+	ClassDB::bind_method(D_METHOD("a_un_climat"), &ArbreLumiere::a_un_climat);
+	ClassDB::bind_method(D_METHOD("niveau_eau", "direction"), &ArbreLumiere::niveau_eau);
+	ClassDB::bind_method(D_METHOD("lieu_climat", "direction"), &ArbreLumiere::lieu_climat);
+	ClassDB::bind_method(D_METHOD("points_rivieres", "debit_min", "nombre"), &ArbreLumiere::points_rivieres);
+	ClassDB::bind_method(D_METHOD("points_lacs", "nombre"), &ArbreLumiere::points_lacs);
+	ClassDB::bind_method(D_METHOD("verifier_rivieres"), &ArbreLumiere::verifier_rivieres);
+	ClassDB::bind_method(D_METHOD("points_ruisseaux", "direction", "nombre"), &ArbreLumiere::points_ruisseaux);
 	ClassDB::bind_method(D_METHOD("regler_forme", "forme"), &ArbreLumiere::regler_forme);
 	ClassDB::bind_method(D_METHOD("get_rayon"), &ArbreLumiere::get_rayon);
 	ClassDB::bind_method(D_METHOD("get_relief_max"), &ArbreLumiere::get_relief_max);
@@ -2052,3 +2097,5 @@ void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("horizon_point", "direction", "naissance"), &ArbreLumiere::horizon_point);
 	ClassDB::bind_method(D_METHOD("part_horizon", "direction", "naissance", "etoile", "rayon_angle"), &ArbreLumiere::part_horizon);
 }
+
+#include "climat_planete.inl"

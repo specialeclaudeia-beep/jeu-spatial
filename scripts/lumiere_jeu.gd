@@ -233,6 +233,13 @@ func visiter(p: Dictionary) -> void:
 		p["mer_liquide"] = mer_liquide
 		p["part_mer"] = res[1]
 		_h_relief += 12000.0 * float(asp[0])
+		# étape 5 : climat, rivières creusées dans le sol, lacs, couleurs (neige, forêts, prairies, déserts)
+		var cl := Planetes.climat(p)
+		if not cl.is_empty() and pv.arbre.has_method("regler_climat"):
+			var rc: PackedFloat64Array = pv.arbre.regler_climat(cl)
+			if rc.size() >= 7:
+				p["climat"] = {"rivieres": int(rc[0]), "lacs": int(rc[1]), "foret": rc[2], "desert": rc[3],
+					"glace": rc[4], "debit_max": rc[5], "ms": rc[6]}
 	add_child(pv)
 	pv.layers = COUCHE_PLANETE
 	_planete_maison.visible = false
@@ -441,6 +448,14 @@ func hauteur_sol(x: float, y: float, z: float) -> float:
 	var c := cos(angle_planete)
 	var s := sin(angle_planete)
 	return planete.hauteur_sol(PackedFloat64Array([c * x - s * z, y, s * x + c * z]))
+
+
+## Étape 5 des planètes : surface de l'eau liquide sous la direction (x, y, z) (repère de la planète) : la mer,
+## un lac, une rivière, un étang ; -1e30 s'il n'y en a pas (la physique s'en sert pour flotter).
+func niveau_eau_planete(x: float, y: float, z: float) -> float:
+	if not avec_planete or visite.is_empty() or not planete.arbre.has_method("niveau_eau"):
+		return niveau_mer if mer_liquide else -1.0e30
+	return float(planete.arbre.niveau_eau(PackedFloat64Array([x, y, z])))
 
 
 ## Même chose, (x, y, z) donné dans le repère de la planète (pour la physique, qui fait elle-même la rotation).
