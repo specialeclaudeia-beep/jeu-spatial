@@ -753,25 +753,61 @@ func _electronique() -> void:
 	if c == null:
 		return
 	var nb_avant := elements.size()
-	# une commande reliée à rien ne fait rien
+	# une commande reliée à rien ne fait rien ; une commande sans courant non plus (09/12 : vrai courant)
 	var seuls := []
+	var sans_courant := []
 	var sans_touche := []
 	for id in c.ordre:
 		var comp: Dictionary = c.composants[id]
-		if comp["type"] == "voyant" or comp["type"] == "capteur":
-			continue   # (un capteur n'y est que si un fil en part, et n'a pas de touche)
-		if c.fils_de(id).is_empty():
+		var t_c := String(comp["type"])
+		if not (t_c in ["bouton", "levier"]):
+			continue
+		var sortie_b := "sortie" if t_c == "bouton" else "curseur"
+		var entree_b := "entree" if t_c == "bouton" else "alim"
+		var touche_fils: Array = c.fils_de_l_element(id)
+		if not touche_fils.any(func(f): return (f["de"] == id and f["borne_de"] == sortie_b) or (f["vers"] == id and f["borne_vers"] == sortie_b)):
 			seuls.append({"genre": "ajout", "id": id})
+		elif c.tension(id, entree_b) < 18.0:
+			sans_courant.append({"genre": "ajout", "id": id})
 		var t: Array = c.touches().filter(func(x): return x[0] == id)
 		if t.is_empty():
 			sans_touche.append({"genre": "ajout", "id": id})
 	if not seuls.is_empty():
 		_ajouter(AVERTIT, "Électronique", "%s relié%s à rien" % [_noms(seuls), "" if seuls.size() == 1 else "s"],
-			"Aucun fil n'en part : %s ne fera rien dans le jeu. Choisis-le, puis « Tirer un fil » vers un propulseur ou un voyant." % (
+			"Aucun fil ne part de sa sortie : %s ne fera rien dans le jeu. Choisis-le, puis « Tirer un fil » vers un propulseur ou un voyant." % (
 				"il" if seuls.size() == 1 else "ils"), "%d" % seuls.size(), _groupe(seuls))
+	if not sans_courant.is_empty():
+		_ajouter(AVERTIT, "Électronique", "%s sans courant" % _noms(sans_courant),
+			"Rien n'arrive sur %s borne d'entrée : tire un fil de la batterie vers %s (ou « Câbler d'office », page Circuits)." % [
+				"sa" if sans_courant.size() == 1 else "leur", "lui" if sans_courant.size() == 1 else "eux"], "%d" % sans_courant.size(), _groupe(sans_courant))
+	for id in c.ordre:
+		var comp2: Dictionary = c.composants[id]
+		if String(comp2["type"]) in ["capteur", "ordinateur"] and not c.fils_de_l_element(id).filter(func(f): return f["genre"] == "courant").is_empty() \
+				and not c.alimente(id):
+			_ajouter(AVERTIT, "Électronique", "%s sans courant" % analyse.nom_element(id),
+				"Il lui faut au moins 18 V sur sa borne alim : relie-la à la batterie.", "", {"genre": "ajout", "id": id})
+	# fils trop fins, fusibles trop petits (courants au repos, tout éteint)
+	for f in c.fils:
+		var i := absf(float(f["courant"]))
+		var max_a := 15.0 * float(f["section_mm2"]) if float(f["section_mm2"]) < 1.0 else 13.0 * float(f["section_mm2"])
+		if i > max_a:
+			_ajouter(AVERTIT, "Électronique", "Fil %s trop fin" % String(f["id"]),
+				"Il porte %s A pour %s mm² : il chaufferait. Prends une section plus grosse dans sa fiche." % [Analyse.nombre(i, 1), Analyse.nombre(float(f["section_mm2"]), 2)],
+				"", {"genre": "fil", "id": String(f["id"])})
+		if float(f["fusible_a"]) > 0.0 and i > float(f["fusible_a"]):
+			_ajouter(AVERTIT, "Électronique", "Fusible du fil %s trop petit" % String(f["id"]),
+				"Il porte %s A, son fusible est de %s A : il grillera dès le départ." % [Analyse.nombre(i, 1), Analyse.nombre(float(f["fusible_a"]), 1)],
+				"", {"genre": "fil", "id": String(f["id"])})
 	for x in c.fils_ignores:
 		_ajouter(AVERTIT, "Électronique", "Fil %s ignoré" % String(x["id"]),
 			"Ce fil ne mène nulle part : %s. Enlève-le (page Circuits du vaisseau)." % String(x["raison"]), "", {"genre": "fil", "id": String(x["id"])})
+	# la batterie : ce qu'elle donne au repos, et combien de temps
+	var bat: Dictionary = c.batterie()
+	if not bat.is_empty():
+		var i_bat := float(bat["courant"])
+		_ajouter(INFO, "Électronique", "Batterie : %s V, %s A au repos" % [Analyse.nombre(float(bat["tension"]), 1), Analyse.nombre(i_bat, 2)],
+			("Elle tiendrait environ %s h sans recharge." % Analyse.nombre(float(bat["capacite_ah"]) / i_bat, 0)) if i_bat > 0.001 else "Rien ne lui tire de courant au repos.",
+			"%s V" % Analyse.nombre(float(bat["tension"]), 1))
 	# touches : prises par le pilotage, ou par deux commandes à la fois
 	var jeu: Dictionary = _touches_du_jeu()
 	var vues := {}
@@ -815,17 +851,12 @@ func _electronique() -> void:
 		_ajouter(INFO, "Électronique", "%s commandé%s par des fils" % [_pluriel(commandes.size(), "propulseur"), "" if commandes.size() == 1 else "s"],
 			"%s n'obéi%s plus qu'à leurs boutons : le calcul des poussées du pilote ne s'en sert plus." % [", ".join(noms.slice(0, 5)) + ("…" if noms.size() > 5 else ""),
 				"t" if commandes.size() == 1 else "ssent"], "%d" % commandes.size())
-	for f in c.fils:
-		if bool(f["inverse"]):
-			_ajouter(INFO, "Électronique", "Fil inversé : %s pousse dès le départ" % analyse.nom_bout(String(f["vers"])),
-				"Le fil %s → %s est inversé : il pousse quand on n'appuie pas, et s'arrête quand on appuie." % [
-					analyse.nom_bout(String(f["de"])), analyse.nom_bout(String(f["vers"]))], "", {"genre": "fil", "id": String(f["id"])})
 	if not sans_touche.is_empty():
 		_ajouter(INFO, "Électronique", "%s sans touche" % _noms(sans_touche),
 			"Dans le jeu, on clique dessus depuis le cockpit (vue intérieure, touche V).", "%d" % sans_touche.size(), _groupe(sans_touche))
 	if elements.slice(nb_avant).all(func(e): return e["niveau"] == INFO or e["niveau"] == OK):
 		_ajouter(OK, "Électronique", "Électronique : %s, %s, tout est relié" % [_pluriel(c.ordre.size(), "commande"), _pluriel(c.fils.size(), "fil")],
-			"Chaque bouton et chaque levier commande quelque chose, et aucune touche n'est prise deux fois.", "%d" % c.fils.size())
+			"Chaque bouton et chaque levier a du courant et commande quelque chose, et aucune touche n'est prise deux fois.", "%d" % c.fils.size())
 
 
 ## « Bouton 1 », « 3 commandes ».

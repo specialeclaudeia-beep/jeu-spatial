@@ -115,11 +115,17 @@ const TYPES := {
 		"description": "Petite lampe du tableau de bord : elle s'allume quand le fil qui y arrive porte un signal.",
 		"champs": ["point"], "facultatifs": ["couleur", "nom", "articulation", "note"]},
 	"capteur": {"nom": "prise de capteur", "pese": false,
-		"description": "Prise d'un capteur (étape 10) : un fil peut en partir. Il porte un signal quand la mesure choisie passe au-dessus ou en dessous d'un seuil.",
-		"champs": ["point"], "facultatifs": ["modele", "nom", "articulation", "note"]},
+		"description": "Prise d'un capteur (étape 10) : ses bornes alim (son courant), analogique (0 à 5 V selon la mesure), alarme (le + de son alim quand la mesure passe le seuil) et bus (données vers un ordinateur).",
+		"champs": ["point"], "facultatifs": ["modele", "mesure", "seuil", "alarme", "nom", "articulation", "note"]},
+	"batterie": {"nom": "bornes de batterie", "pese": false,
+		"description": "Borne + d'une batterie 28 V (la − est vissée sur la structure du vaisseau : la masse).",
+		"champs": ["point"], "facultatifs": ["capacite_ah", "nom", "articulation", "note"]},
+	"ordinateur": {"nom": "prise d'ordinateur", "pese": false,
+		"description": "Prise d'un ordinateur HELIOS-9 : sa borne alim (son courant) et sa borne bus (données).",
+		"champs": ["point"], "facultatifs": ["puissance_w", "nom", "articulation", "note"]},
 	"fil": {"nom": "fil électrique", "pese": true,
-		"description": "Câble entre deux pièces de l'électronique (tiré en ligne droite pour l'instant) : il pèse 10 g par mètre (MASSE_FIL_KG_M).",
-		"champs": ["depart", "arrivee", "masse_kg"], "facultatifs": ["fil", "nom", "note"]},
+		"description": "Câble en cuivre entre deux bornes, le long de son trajet (lissé) : sa masse suit sa longueur et sa section (plan.gd, kg_par_m).",
+		"champs": ["depart", "arrivee", "masse_kg"], "facultatifs": ["trajet", "fil", "nom", "note"]},
 	"ensemble": {"nom": "ensemble", "pese": true,
 		"description": "Un petit plan dans le plan : ses pièces bougent ensemble.",
 		"champs": [], "facultatifs": ["pieces", "plan", "articulations", "position", "rotation_deg", "miroir_x",
@@ -221,6 +227,8 @@ static func masse_piece(p: Dictionary) -> Dictionary:
 			var rb := rotation(p.get("rotation_deg", [0.0, 0.0, 0.0]))
 			return {"masse": m, "centre": vecteur(p["position"]), "inertie": de_basis(rb * local * rb.transposed())}
 		"fil":
+			if p.get("trajet", null) is PackedVector3Array and (p["trajet"] as PackedVector3Array).size() > 2:
+				return _masse_trajet(p["trajet"], float(p["masse_kg"]))
 			# tige mince entre ses deux bouts : I = m·L²/12 · (1 − d·dᵀ), d = direction du fil
 			var a2 := vecteur(p["depart"])
 			var b2 := vecteur(p["arrivee"])
@@ -374,3 +382,31 @@ static func vers_basis(i: Array) -> Basis:
 
 static func de_basis(b: Basis) -> Array:
 	return [b.x.x, b.y.y, b.z.z, b.x.y, b.x.z, b.y.z]
+
+
+## Un fil courbé (09/12/2026) : sa masse répartie le long de son trajet, chaque tronçon compté comme une tige mince.
+static func _masse_trajet(t: PackedVector3Array, m: float) -> Dictionary:
+	var l := 0.0
+	for k in range(1, t.size()):
+		l += t[k - 1].distance_to(t[k])
+	if l <= 0.0:
+		return {"masse": m, "centre": t[0], "inertie": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+	var c := Vector3.ZERO
+	for k in range(1, t.size()):
+		c += (t[k - 1] + t[k]) * 0.5 * (t[k - 1].distance_to(t[k]) / l)
+	var i6 := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	for k in range(1, t.size()):
+		var lk := t[k - 1].distance_to(t[k])
+		if lk <= 0.0:
+			continue
+		var mk := m * lk / l
+		var d := (t[k] - t[k - 1]) / lk
+		var kk := mk * lk * lk / 12.0
+		var r := (t[k - 1] + t[k]) * 0.5 - c
+		i6[0] += kk * (1.0 - d.x * d.x) + mk * (r.y * r.y + r.z * r.z)
+		i6[1] += kk * (1.0 - d.y * d.y) + mk * (r.x * r.x + r.z * r.z)
+		i6[2] += kk * (1.0 - d.z * d.z) + mk * (r.x * r.x + r.y * r.y)
+		i6[3] += -kk * d.x * d.y - mk * r.x * r.y
+		i6[4] += -kk * d.x * d.z - mk * r.x * r.z
+		i6[5] += -kk * d.y * d.z - mk * r.y * r.z
+	return {"masse": m, "centre": c, "inertie": i6}

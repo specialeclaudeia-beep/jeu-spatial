@@ -145,13 +145,26 @@ static func _v(a) -> Vector3:
 # =====================================================================
 # 1. LE PLAN DU CHASSEUR
 # =====================================================================
+## La masse du chasseur de départ : 8 534,6 kg, plus ses fils posés d'office (09/12 : 1,2 kg ; la batterie et
+## l'ordinateur de bord sont sortis de la masse d'avionique, qui les comptait déjà).
+const MASSE_CHASSEUR := 8535.8
+## Les pièces posées d'office sur le chasseur (09/12) : la batterie de bord et l'ordinateur de bord.
+const AJOUTS_DEPART := 2
+
+
+## Les pièces posées à la main (sans celles posées d'office dans la baie d'avionique).
+static func _poses(ed) -> Array:
+	return ed.ajouts().filter(func(e): return not bool(e.get("dedans", false)))
+
+
 func _tests_plan() -> void:
 	var p = Plan.new()
 	var lu: bool = p.charger(Plan.PLAN_PAR_DEFAUT)
 	var compte := {}
 	for q in p.pieces:
 		compte[q["type"]] = int(compte.get(q["type"], 0)) + 1
-	var ok: bool = lu and p.valide() and p.pieces.size() == 128 and compte.get("moteur", 0) == 7 and compte.get("propulseur", 0) == 22 \
+	var ok: bool = lu and p.valide() and p.pieces.size() == 162 and compte.get("batterie", 0) == 1 and compte.get("ordinateur", 0) == 1 and compte.get("fil", 0) == 30 \
+		and int(p.donnees["version"]) == 6 and compte.get("moteur", 0) == 7 and compte.get("propulseur", 0) == 22 \
 		and compte.get("roue", 0) == 3 and compte.get("contact_coque", 0) == 6 and compte.get("surface_air", 0) == 14 \
 		and p.articulations.size() == 7
 	_resultat(ok, "Le plan du chasseur se lit",
@@ -164,21 +177,23 @@ func _tests_plan() -> void:
 	var sx := 0.0
 	var sy := 0.0
 	var sz := 0.0
+	# (09/12 : avec la batterie, l'ordinateur de bord et les fils posés d'office : leur masse est dans masse_calculee)
 	for q in p.pieces:
-		var mi := float(q.get("masse_kg", 0.0))
-		if q["type"] in ["structure", "masse"]:
-			m += mi
-			var c := _v(q["centre"])
-			sx += mi * c.x
-			sy += mi * c.y
-			sz += mi * c.z
+		var mi := float(q.get("masse_kg", 0.0)) if q["type"] in ["structure", "masse"] else float(q["masse_calculee"]["masse"])
+		var c := _v(q["centre"]) if q["type"] in ["structure", "masse"] else (q["masse_calculee"]["centre"] as Vector3)
+		m += mi
+		sx += mi * c.x
+		sy += mi * c.y
+		sz += mi * c.z
 	var g := Vector3(sx / m, sy / m, sz / m)
 	var izz := 0.0
 	for q in p.pieces:
-		if q["type"] in ["structure", "masse"]:
-			var c := _v(q["centre"]) - g
-			var propre: Array = q.get("inertie_propre", [0, 0, 0, 0, 0, 0])
-			izz += float(propre[2]) + float(q["masse_kg"]) * (c.x * c.x + c.y * c.y)
+		var mi2 := float(q.get("masse_kg", 0.0)) if q["type"] in ["structure", "masse"] else float(q["masse_calculee"]["masse"])
+		if mi2 <= 0.0:
+			continue
+		var c := (_v(q["centre"]) if q["type"] in ["structure", "masse"] else (q["masse_calculee"]["centre"] as Vector3)) - g
+		var propre: Array = q.get("inertie_propre", [0, 0, 0, 0, 0, 0]) if q["type"] in ["structure", "masse"] else q["masse_calculee"]["inertie"]
+		izz += float(propre[2]) + mi2 * (c.x * c.x + c.y * c.y)
 	var ib: Basis = mp["inertie"]
 	var sym := absf(ib.x.y - ib.y.x) < 1e-6 and absf(ib.x.z - ib.z.x) < 1e-6 and absf(ib.y.z - ib.z.y) < 1e-6
 	# tenseur « défini positif » (toute rotation coûte de l'énergie) : mineurs principaux positifs
@@ -187,7 +202,7 @@ func _tests_plan() -> void:
 	var d3 := ib.determinant()
 	var cg: Vector3 = mp["centre"]
 	ok = absf(float(mp["masse"]) - m) < 1e-6 and (cg - g).length() < 1e-5 and absf(ib.z.z - izz) < 0.05 * 1.0 \
-		and absf(float(mp["masse"]) - 8534.6) < 0.5 and absf(cg.z - 1.4367) < 0.001 and absf(cg.x) < 0.001 \
+		and absf(float(mp["masse"]) - MASSE_CHASSEUR) < 0.3 and absf(cg.z - 1.4367) < 0.001 and absf(cg.x) < 0.001 \
 		and sym and d1 > 0.0 and d2 > 0.0 and d3 > 0.0 and absf(ib.x.x - 68711.0) < 100.0 and absf(ib.y.y - 83462.0) < 100.0 \
 		and absf(ib.z.z - 21141.0) < 100.0 and absf(ib.x.y) < 50.0 and absf(ib.x.z) < 50.0 and absf(ib.y.z) < 50.0
 	_resultat(ok, "Masse, centre de gravité et inertie calculés à partir des pièces",
@@ -478,7 +493,7 @@ func _tests_vaisseau() -> void:
 	var p2 = Plan.new()
 	p2.lire_dictionnaire(d)
 	var w = VaisseauPhysique.new(p2)
-	ok = p2.valide() and w.moteurs.size() == 3 and absf(w.masse - (v.masse - 1520.0)) < 0.01 \
+	ok = p2.valide() and w.moteurs.size() == 3 and absf(w.masse - (v.masse - 1520.0)) < 0.5 \
 		and absf(w.poussee_avant_max - 200000.0) < 1.0 and w.centre_gravite.z > v.centre_gravite.z - 0.5
 	_resultat(ok, "Un autre plan donne un autre vaisseau",
 		"Plan sans les 4 moteurs d'aile : %d moteurs, %.1f kg (au lieu de %.1f), poussée vers l'avant %.0f kN (au lieu de %.0f), centre de gravité à %.3f m (au lieu de %.3f)." % [
@@ -687,7 +702,7 @@ func _tests_analyse() -> void:
 	var a = Analyse.new()
 	var v = VaisseauPhysique.new()
 	var t: Dictionary = a.tableau()
-	var ok: bool = absf(float(t["masse"]) - v.masse) < 0.001 and absf(float(t["masse"]) - 8534.6) < 0.1 \
+	var ok: bool = absf(float(t["masse"]) - v.masse) < 0.001 and absf(float(t["masse"]) - MASSE_CHASSEUR) < 0.3 \
 		and absf(float(t["poussee_avant"]) - 1.0e6) < 1.0 and int(t["moteurs_principaux"]) == 5 \
 		and absf(float(t["poussee_verticale"]) - v.poussee_verticale_max) < 0.001 \
 		and float(t["poussee_verticale"]) > 200000.0 and float(t["poussee_verticale"]) < 220000.0 \
@@ -696,7 +711,7 @@ func _tests_analyse() -> void:
 		"masse %.1f kg, poussée vers l'avant %.0f kN (5 moteurs), décollage vertical %.1f kN (× %.2f le poids), poussée / poids %.2f." % [
 			t["masse"], float(t["poussee_avant"]) / 1000.0, float(t["poussee_verticale"]) / 1000.0, t["rapport_vertical"], t["poussee_poids"]])
 	var tu: Array = a.tuiles()
-	ok = tu.size() == 8 and String(tu[0][1]) == "8 534,6 kg" and String(tu[1][1]) == "1 000 kN"
+	ok = tu.size() == 8 and String(tu[0][1]) == Analyse.nombre(v.masse, 1) + " kg" and String(tu[1][1]) == "1 000 kN"
 	_resultat(ok, "Tuiles du tableau", " | ".join(tu.map(func(x): return "%s : %s" % [x[0], x[1]])))
 	# couple : la poussée des 5 moteurs passe presque par le centre de gravité, les propulseurs compensent
 	var c: Vector3 = t["couple_moteurs"]
@@ -1070,7 +1085,7 @@ func _tests_edition() -> void:
 	var ed3 = _ed_depart()
 	var paire: Array = ed3.ajouter("propulseur", {}, Transform3D(Basis.IDENTITY, Vector3(1.0, 0.8, 0.0)), "Fuselage", "", true)
 	var enleves: int = ed3.supprimer([paire[1]])
-	var reste_ajouts: int = ed3.ajouts().size()
+	var reste_ajouts: int = _poses(ed3).size()
 	var avant: int = ed3.plan().pieces.size()
 	var n_train: int = ed3.supprimer(["module:train_avant"])
 	var p3 = ed3.plan()
@@ -1114,10 +1129,10 @@ func _tests_fichiers() -> void:
 	var ed_relu = Edition.new(relu.donnees, chemin)
 	var ok: bool = err == OK and lu and chemin == DOSSIER_ESSAI + "chasseur_v27_modifie.plan.json" and not ed.modifie \
 		and absf(v1.masse - v2.masse) < 1e-6 and v1.centre_gravite.distance_to(v2.centre_gravite) < 1e-6 \
-		and v1.inertie.distance_to(v2.inertie) < 1e-3 and v1.moteurs.size() == v2.moteurs.size() and ed_relu.ajouts().size() == 3 \
+		and v1.inertie.distance_to(v2.inertie) < 1e-3 and v1.moteurs.size() == v2.moteurs.size() and _poses(ed_relu).size() == 3 \
 		and int(relu.donnees.get("version", 0)) == Plan.VERSION
 	_resultat(ok, "Enregistrer puis relire un vaisseau", "%s : %.1f kg relus (%.1f), %d moteurs, %d pièces posées, version %d du plan" % [
-		chemin.get_file(), v2.masse, v1.masse, v2.moteurs.size(), ed_relu.ajouts().size(), int(relu.donnees.get("version", 0))])
+		chemin.get_file(), v2.masse, v1.masse, v2.moteurs.size(), _poses(ed_relu).size(), int(relu.donnees.get("version", 0))])
 	# renommer : le fichier suit le nom (l'ancien part) ; un autre vaisseau du même nom n'est jamais écrasé
 	ed.renommer("Éclair d'été")
 	ed.enregistrer(DOSSIER_ESSAI)
@@ -1171,7 +1186,7 @@ func _tests_dessin() -> void:
 			brillants += 1
 			if par_id.has(String(mi.get_meta("extras", {}).get("id_physique", ""))):
 				relies += 1
-	ok = d.ajouts.size() == 3 and brillants == 6 and relies == 6 and (d.maillages_ajouts[ids[0]] as Array).size() >= 3
+	ok = d.ajouts.size() == 3 + AJOUTS_DEPART and brillants == 6 and relies == 6 and (d.maillages_ajouts[ids[0]] as Array).size() >= 3
 	_resultat(ok, "Dessin : pièces posées, lueurs et jets reliés à leur moteur", "%d pièces dessinées, %d lueurs et jets, %d reliés à la physique" % [d.ajouts.size(), brillants, relies])
 	# un moteur posé sur une aile la suit : dessin et physique au même endroit, ailes ouvertes et repliées
 	var ecarts := []
@@ -1299,7 +1314,7 @@ func _tests_ecran_etape3() -> void:
 	var fantome_vert: bool = at._fantome != null and at._fantome.visible and at._fantome_jumeau.visible
 	at.valider_pose()
 	await _attendre_atelier()
-	var ajouts: Array = at.edition.ajouts()
+	var ajouts: Array = _poses(at.edition)
 	var ok: bool = pose_ok and fantome_vert and ajouts.size() == 2 and at.plan.pieces.size() == n_pieces + 4 + 16 and at.pose.is_empty() \
 		and at.analyse.masse_totale > masse0 and at.nb_flottantes == 0 and at.maillages.has(String(ajouts[0]["id"])) \
 		and String(at.selection.get("id", "")) == String(ajouts[0]["id"]) and at.fiche.visible
@@ -1323,7 +1338,7 @@ func _tests_ecran_etape3() -> void:
 	at.valider_pose()
 	await _attendre_atelier()
 	var boite_id := ""
-	for e in at.edition.ajouts():
+	for e in _poses(at.edition):
 		if e["modele"] == "boite":
 			boite_id = String(e["id"])
 	var mb: MeshInstance3D = at.maillages[boite_id][0] if at.maillages.has(boite_id) else null
@@ -1339,8 +1354,8 @@ func _tests_ecran_etape3() -> void:
 	# 3. Ctrl + Z : la pièce part, plus rien ne flotte
 	at.annuler()
 	await _attendre_atelier()
-	ok = at.edition.ajouts().size() == 2 and at.nb_flottantes == 0
-	_resultat(ok, "Écran : annuler (Ctrl + Z)", "%d pièces posées, %d flotte(nt)" % [at.edition.ajouts().size(), at.nb_flottantes])
+	ok = _poses(at.edition).size() == 2 and at.nb_flottantes == 0
+	_resultat(ok, "Écran : annuler (Ctrl + Z)", "%d pièces posées, %d flotte(nt)" % [_poses(at.edition).size(), at.nb_flottantes])
 	# 4. enlever un module : le train avant ; le vaisseau se repose (sur son nez), la pièce sur l'aile tient toujours
 	var roue: MeshInstance3D = at.maillages["Roue_avant"][0]
 	at.choisir("module", "train_avant")
@@ -1425,7 +1440,8 @@ func _tests_analyse_etape4() -> void:
 	var ed = _ed_depart()
 	ed.supprimer(["module:aile_haut_droit"])
 	var v2 = VaisseauPhysique.new(ed.plan())
-	ok = absf(v2.masse - float(ga["masse_sans"])) < 1e-6 and (v2.centre_gravite - (ga["centre_sans"] as Vector3)).length() < 1e-6 \
+	# (09/12 : enlever l'aile enlève aussi pour de vrai les fils de ses moteurs : quelques dizaines de grammes)
+	ok = absf(v2.masse - float(ga["masse_sans"])) < 0.3 and (v2.centre_gravite - (ga["centre_sans"] as Vector3)).length() < 1e-3 \
 		and absf(float(ga["masse"]) + float(ga["masse_sans"]) - v.masse) < 1e-6 and (ga["deplacement"] as Vector3).x < -0.1
 	_resultat(ok, "Analyse : le vaisseau sans une aile", "aile %.1f kg ; sans elle %.1f kg (physique %.1f), centre de gravité qui %s (physique : %s)" % [
 		ga["masse"], ga["masse_sans"], v2.masse, Analyse.deplacement_txt(ga["deplacement"]), Analyse.deplacement_txt(v2.centre_gravite - v.centre_gravite)])
@@ -1631,7 +1647,7 @@ func _tests_ecran_etape4() -> void:
 	await _attendre_atelier()
 	var ici := ""
 	var la_bas := ""
-	for e in at.edition.ajouts():
+	for e in _poses(at.edition):
 		if String(e.get("fixe_a", "")) == "Aile_haut_droit":
 			ici = String(e["id"])
 		elif String(e.get("fixe_a", "")) == "Aile_haut_gauche":
@@ -1653,10 +1669,10 @@ func _tests_ecran_etape4() -> void:
 	var t0c: Array = _textes_tuile(at.tableau.get_child(0))
 	ok = fiche_morceau and at.salle.is_empty() and not at.hangar.en_salle and at.hangar.sol.visible and not at.bandeau_salle.visible \
 		and fus.layers == calques_fus and m_la.layers != 1 << (AtelierScript.CALQUE_CACHE - 1) and at.camera.global_position.distance_to(cam_avant) < 0.01 \
-		and String(t0c[0]) == "MASSE" and at.edition.ajouts().size() == 2 and at._centre_gravite.position.length() < 1e-6 and at.nb_flottantes == 0
+		and String(t0c[0]) == "MASSE" and _poses(at.edition).size() == 2 and at._centre_gravite.position.length() < 1e-6 and at.nb_flottantes == 0
 	_resultat(ok, "Écran : remettre en place (I)", "fiche du morceau : %s ; vaisseau et hangar revenus : %s ; caméra revenue : %s ; pièces posées : %d, rien ne flotte : %s" % [
 		fiche_morceau, fus.layers == calques_fus and at.hangar.sol.visible, at.camera.global_position.distance_to(cam_avant) < 0.01,
-		at.edition.ajouts().size(), at.nb_flottantes == 0])
+		_poses(at.edition).size(), at.nb_flottantes == 0])
 	# Échap : d'abord on ne choisit plus rien, puis on sort de la salle
 	at.choisir("module", "canons")
 	at.entrer_salle()
@@ -1672,11 +1688,11 @@ func _tests_ecran_etape4() -> void:
 	var n_avant: int = at.plan.pieces.size()
 	at.supprimer_selection()
 	await _attendre_atelier()
-	var enleve: bool = at.edition.ajouts().is_empty() and at.analyse.pieces_module("canons").is_empty() and at.analyse.a_piece("Fuselage")
+	var enleve: bool = _poses(at.edition).is_empty() and at.analyse.pieces_module("canons").is_empty() and at.analyse.a_piece("Fuselage")
 	var texte_avis: String = at.texte_avis.text
 	at.annuler()
 	await _attendre_atelier()
-	ok = enleve and at.plan.pieces.size() == n_avant and at.edition.ajouts().size() == 2 and not at.analyse.pieces_module("canons").is_empty()
+	ok = enleve and at.plan.pieces.size() == n_avant and _poses(at.edition).size() == 2 and not at.analyse.pieces_module("canons").is_empty()
 	_resultat(ok, "Écran : enlever une sélection d'un coup", "« %s » ; un Ctrl + Z : %d pièces (avant : %d)" % [texte_avis, at.plan.pieces.size(), n_avant])
 	at.queue_free()
 	await get_tree().process_frame
@@ -1887,7 +1903,7 @@ func _tests_dessin_etape5() -> void:
 		for mi in d2.lueurs_ajouts[id]:
 			nb_lueurs += 1
 			lueurs_ok = lueurs_ok and is_instance_valid(mi) and not (mi as Node).is_queued_for_deletion() and (mi as Node).get_meta("extras", {}).has("id_physique")
-	var pieces_posees: int = ed.ajouts().size()
+	var pieces_posees: int = _poses(ed).size()
 	var gain: int = int(c1["surfaces"]) - int(c2["surfaces"])
 	ok = c1["triangles"] == c2["triangles"] and gain >= pieces_posees and pire > 0.999 and lueurs_ok and nb_lueurs == 4 and d2.fusions.size() < pieces_posees
 	_resultat(ok, "Dessin (étape 5) : le jeu fusionne les pièces posées", "%d pièces posées : %d surfaces → %d (%d maillages fusionnés), triangles %d → %d ; faces dehors (jumelles en miroir comprises) : %.1f %% ; %d lueurs et jets toujours reliés : %s" % [
@@ -1895,8 +1911,11 @@ func _tests_dessin_etape5() -> void:
 	# 4. le COMPTE (contrôle avant le vol) dit exactement ce que la carte graphique dessinera, avec et sans fusion
 	var k1: Dictionary = DessinVaisseau.compter(p2, false)
 	var k2: Dictionary = DessinVaisseau.compter(p2, true)
-	var k0: Dictionary = DessinVaisseau.compter(Plan.par_defaut())
-	var r0 := _nouveau_dessin(Plan.par_defaut(), VaisseauPhysique.new(Plan.par_defaut()))
+	var k0: Dictionary = DessinVaisseau.compter(Plan.par_defaut(), false)
+	var p0 = Plan.par_defaut()
+	var v0 = VaisseauPhysique.new(p0)
+	var r0 := _nouveau_dessin(p0, v0)
+	(r0[1]).construire(p0, v0, false)
 	var c0 := _compte_reel(r0[0])
 	ok = k1["surfaces"] == c1["surfaces"] and k1["triangles"] == c1["triangles"] and k2["surfaces"] == c2["surfaces"] and k2["triangles"] == c2["triangles"] \
 		and k0["surfaces"] == c0["surfaces"] and k0["triangles"] == c0["triangles"]
@@ -1988,7 +2007,7 @@ func _tests_controle_vol() -> void:
 	t0 = Time.get_ticks_msec()
 	var c_520 = ControleVol.new(_plan_essai(poses))
 	var duree_520 := Time.get_ticks_msec() - t0
-	var e520 := _trouve(c_520, ControleVol.AVERTIT, "520 pièces posées")
+	var e520 := _trouve(c_520, ControleVol.AVERTIT, "%d pièces posées" % (520 + AJOUTS_DEPART))
 	var c_long = ControleVol.new(_plan_essai([["boite", {}, Vector3(0.0, 0.5, 18.0)], ["boite", {}, Vector3(0.0, 0.5, -14.0)]]))
 	var e_long := _trouve(c_long, ControleVol.AVERTIT, "33")
 	var vitres := []
@@ -2354,7 +2373,7 @@ func _tests_ecran_etape5() -> void:
 		voir.pressed.emit()   # (le bouton part avec la fenêtre)
 	await get_tree().process_frame
 	var boite_id := ""
-	for e in at.edition.ajouts():
+	for e in _poses(at.edition):
 		boite_id = String(e["id"])
 	var orange: bool = at.maillages.has(boite_id) and (at.maillages[boite_id][0] as MeshInstance3D).material_overlay == at._materiau_surligne
 	ok = a_voir and at.fenetre_controle == null and at.fiche_titre.text == "Contrôle avant le vol" and orange
@@ -2920,7 +2939,7 @@ func _tests_ordinateurs() -> void:
 	var morceaux: Array = Pieces.pieces("ordinateur", {})
 	_resultat(Pieces.existe("ordinateur") and props.size() == 2 and String(props[0]).begins_with("Calculateurs")
 		and absf(m12 - 12.0) < 0.01 and absf(m4 - 4.0) < 0.01 and t12.is_equal_approx(Vector3(0.40, 0.16, 0.32))
-		and morceaux.size() == 1 and String(morceaux[0]["type"]) == "bloc" and Pieces.resume("ordinateur", {}) == "HEL-Lang · 12 kg"
+		and morceaux.size() == 2 and String(morceaux[0]["type"]) == "bloc" and String(morceaux[1]["type"]) == "ordinateur" and Pieces.resume("ordinateur", {}) == "HEL-Lang · 12 kg"
 		and Pieces.dessin("ordinateur", {}).size() == 4,
 		"Ordinateurs : la pièce « Ordinateur HELIOS-9 »",
 		"%s ; %s kg et %s kg ; boîtier %s m ; « %s »" % [props, m12, m4, t12, Pieces.resume("ordinateur", {})])
@@ -2931,9 +2950,12 @@ func _tests_ordinateurs() -> void:
 	var ids: Array = ed.ajouter("ordinateur", {}, Transform3D(Basis.IDENTITY, Vector3(0.6, 0.2, 1.0)), "Fuselage", "", true)
 	var p = ed.plan()
 	var v = VaisseauPhysique.new(p)
-	var liste: Array = Pieces.ordinateurs_du_plan(p.pieces)
-	var ips := liste.map(func(o): return "%s %s" % [o["nom"], o["ip"]])
-	_resultat(ids.size() == 2 and p.valide() and absf(v.masse - m_avant - 24.0) < 0.01 and liste.size() == 2
+	var tous: Array = Pieces.ordinateurs_du_plan(p.pieces)
+	var ips := tous.map(func(o): return "%s %s" % [o["nom"], o["ip"]])
+	# (le chasseur a déjà son ordinateur de bord, câblé d'office, à l'adresse 166.016.900)
+	var liste: Array = tous.filter(func(o): return String(o["ip"]) != "166.016.900")
+	_resultat(ids.size() == 2 and p.valide() and absf(v.masse - m_avant - 24.0) < 0.01 and liste.size() == 2 and tous.size() == 3
+		and String(tous[0]["ip"]) == "166.016.900"
 		and String(liste[0]["ip"]) == "166.016.801" and String(liste[1]["ip"]) == "166.016.802"
 		and String(liste[0]["nom"]).begins_with("Ordinateur HELIOS-9 1"),
 		"Ordinateurs : en poser deux (symétrie)",
@@ -2947,12 +2969,12 @@ func _tests_ordinateurs() -> void:
 	for l in f["lignes"]:
 		if l[0] == "Adresse réseau":
 			adresse = String(l[1])
-		if l[0] == "Voit":
+		if String(l[0]).begins_with("Voit"):
 			voit = String(l[1])
 	ed.separer_symetrie(String(ids[0]))
 	ed.supprimer([ids[0]])
-	var reste: Array = Pieces.ordinateurs_du_plan(ed.plan().pieces)
-	_resultat(adresse == "166.016.802" and voit.contains("propulseurs") and reste.size() == 1 and String(reste[0]["ip"]) == "166.016.802",
+	var reste: Array = Pieces.ordinateurs_du_plan(ed.plan().pieces).filter(func(o): return String(o["ip"]) != "166.016.900")
+	_resultat(adresse == "166.016.802" and voit.begins_with("0 propulseurs sur") and reste.size() == 1 and String(reste[0]["ip"]) == "166.016.802",
 		"Ordinateurs : la fiche, et l'adresse qui ne bouge pas",
 		"fiche « %s » : adresse %s, voit %s ; après en avoir enlevé un : %s" % [f["titre"], adresse, voit,
 			reste.map(func(o): return "%s %s" % [o["nom"], o["ip"]])])
@@ -3362,7 +3384,9 @@ func _tests_de_a_a_z() -> void:
 # =====================================================================
 ## Le chasseur avec un bouton poussoir, un interrupteur, un levier, deux voyants et un altimètre radar sous le
 ## ventre ; les fils : poussoir → propulseur du nez (haut), interrupteur → voyant vert, levier → propulseur de
-## la queue (haut), radar → voyant rouge (en dessous de 50 m, réglage d'office). Renvoie [édition, ids].
+## la queue (haut), alarme du radar → voyant rouge (en dessous de 50 m, réglage d'office du capteur) ; puis
+## « Câbler d'office » : la batterie de bord donne le courant au poussoir, à l'interrupteur, au levier et au radar,
+## et l'ordinateur de bord a un câble de données vers le radar. Renvoie [édition, ids].
 static func _ed_electronique() -> Array:
 	var ed = _ed_depart()
 	var tableau := Vector3(0.0, 0.1, -1.2)
@@ -3378,7 +3402,16 @@ static func _ed_electronique() -> Array:
 	ed.relier(ids["inter"], ids["vert"])
 	ed.relier(ids["levier"], "rcs_queue_haut")
 	ed.relier(ids["radar"], ids["rouge"])
+	ids["tires"] = str(ed.cabler_d_office())
 	return [ed, ids]
+
+
+## Le fil entre ces deux éléments (dans un sens ou dans l'autre), ou {}.
+static func _fil_entre(ed, a: String, b: String) -> Dictionary:
+	for f in ed.fils():
+		if (String(f["de"]) == a and String(f["vers"]) == b) or (String(f["de"]) == b and String(f["vers"]) == a):
+			return f
+	return {}
 
 
 func _tests_electronique() -> void:
@@ -3386,32 +3419,43 @@ func _tests_electronique() -> void:
 	var ed = r[0]
 	var ids: Dictionary = r[1]
 	var p = ed.plan()
-	# 1. le plan : valide, version 5, 4 fils qui pèsent 10 g/m ; touches données d'office (pavé numérique)
+	# 1. le plan : valide, version 6 ; 4 fils tirés à la main + 5 d'office (batterie → poussoir, interrupteur,
+	#    levier, radar ; ordinateur de bord → radar, données) ; chaque fil pèse son cuivre et sa gaine sur la
+	#    longueur de son trajet ; bornes d'office ; touches d'office (pavé numérique)
+	var masses_ok := true
 	var masse_fils := 0.0
 	var long_fils := 0.0
+	var par_id := {}
 	for q in p.pieces:
-		if String(q.get("type", "")) == "fil":
-			masse_fils += float(q["masse_kg"])
-			long_fils += (q["depart"] as Vector3).distance_to(q["arrivee"])
+		par_id[String(q["id"])] = q
+	for f in p.fils_lus:
+		var q: Dictionary = par_id["circuits/" + String(f["id"])]
+		var attendu: float = Plan.kg_par_m(float(f["section_mm2"])) * float(f["longueur"])
+		masses_ok = masses_ok and absf(float(q["masse_kg"]) - attendu) < 1e-6 and float(f["longueur"]) >= (f["trajet"][0] as Vector3).distance_to(f["trajet"][-1]) - 1e-6
+		masse_fils += float(q["masse_kg"])
+		long_fils += float(f["longueur"])
+	var f_pous := _fil_entre(ed, ids["poussoir"], "rcs_nez_haut")
+	var f_bat := _fil_entre(ed, "batterie_bord", ids["poussoir"])
 	var e_pous: Dictionary = ed.element(ids["poussoir"])
 	var e_lev: Dictionary = ed.element(ids["levier"])
 	var touches := [String(e_pous["reglages"]["touche"]), String(e_lev["reglages"]["touche_plus"]), String(e_lev["reglages"]["touche_moins"])]
-	_resultat(p.valide() and Plan.VERSION == 5 and ed.fils().size() == 4 and absf(masse_fils - 0.01 * long_fils) < 1e-6 and masse_fils > 0.0
+	_resultat(p.valide() and Plan.VERSION == 6 and ids["tires"] == "5" and ed.fils().size() == 30 + 4 + 5 and masses_ok and masse_fils > 0.0
+		and String(f_pous.get("borne_de", "")) == "sortie" and String(f_pous.get("borne_vers", "")) == "commande"
+		and String(f_bat.get("borne_de", "")) == "plus" and String(f_bat.get("borne_vers", "")) == "entree" and float(f_bat.get("fusible_a", 0.0)) > 0.0
 		and touches[0] == "p:%d" % KEY_KP_1 and touches[1] != "" and touches[2] != "" and touches[1] != touches[2],
-		"Électronique : le plan (fils, touches d'office)", "%d fils, %s m, %s g ; touches %s ; erreurs %s" % [ed.fils().size(),
-			snappedf(long_fils, 0.01), snappedf(masse_fils * 1000.0, 0.1), ", ".join(touches.map(func(c): return Commandes.nom_lisible(c))), p.erreurs])
-	# 2. le fil du radar a sa mesure et son seuil d'office (radar1, en dessous de 50 m) ; un fil d'un capteur à
-	#    un autre capteur, ou d'un voyant, est refusé
-	var f_radar: Dictionary = {}
-	for f in ed.fils():
-		if String(f["de"]) == ids["radar"]:
-			f_radar = f
-	_resultat(String(f_radar.get("mesure", "")) == "radar1" and absf(float(f_radar.get("seuil", 0.0)) - 50.0) < 1e-6 and not bool(f_radar.get("au_dessus", true))
-		and ed.fil_possible(ids["vert"], ids["rouge"]) != "" and ed.fil_possible(ids["radar"], ids["poussoir"]) != "",
-		"Électronique : fil d'un capteur (mesure et seuil d'office)", "%s ; voyant → voyant : « %s »" % [f_radar, ed.fil_possible(ids["vert"], ids["rouge"])])
+		"Électronique : le plan (bornes, fils de cuivre, touches d'office)", "%d fils (%s tirés d'office), %s m, %s g ; poussoir %s → %s ; batterie %s → %s (fusible %s A) ; touches %s ; erreurs %s" % [
+			ed.fils().size(), ids["tires"], snappedf(long_fils, 0.01), snappedf(masse_fils * 1000.0, 0.1), f_pous.get("borne_de"), f_pous.get("borne_vers"),
+			f_bat.get("borne_de"), f_bat.get("borne_vers"), f_bat.get("fusible_a", 0), ", ".join(touches.map(func(c): return Commandes.nom_lisible(c))), p.erreurs])
+	# 2. le seuil est un réglage du CAPTEUR (sa sortie alarme : radar en dessous de 50 m) ; voyant → voyant, ou
+	#    ordinateur → voyant, est refusé
+	var r_radar: Dictionary = ed.element(ids["radar"])["reglages"]
+	var refus: String = ed.fil_possible(ids["vert"], ids["rouge"])
+	_resultat(absf(float(r_radar.get("seuil", 0.0)) - 50.0) < 1e-6 and String(r_radar.get("alarme", "")) == "en_dessous"
+		and refus != "" and ed.fil_possible("ordinateur_bord", ids["vert"]) != "",
+		"Électronique : le seuil est réglé sur le capteur", "réglages du radar %s ; voyant → voyant : « %s »" % [r_radar, refus])
 
-	# 3. dans la physique : en orbite, le poussoir fait pousser le propulseur du nez (et lui seul : il est sorti
-	#    du calcul des gaz) ; relâché, plus rien
+	# 3. dans la physique : en orbite, le poussoir fait passer le courant de la batterie (≈ 28 V) vers la commande
+	#    du propulseur du nez : plein gaz (et lui seul : il est sorti du calcul des gaz) ; relâché, plus rien
 	var v = VaisseauPhysique.new(p)
 	v.gm = GRAVITE_SURFACE * RAYON_PLANETE * RAYON_PLANETE
 	v.rayon_planete = RAYON_PLANETE
@@ -3425,27 +3469,37 @@ func _tests_electronique() -> void:
 		if String(t["id"]) == "rcs_queue_haut":
 			queue = t
 	v.commander(0.0, 0.0, 0.0, 0.0)
+	var repos: float = c.tension(ids["poussoir"], "sortie")
 	c.appuyer(ids["poussoir"], true)
 	var w0: Vector3 = v.omega
 	v.pas(0.05)
 	var pousse: float = float(nez["actuel"])
+	var volts: float = c.tension("rcs_nez_haut", "commande")
 	var tourne: float = (v.omega - w0).x
 	c.appuyer(ids["poussoir"], false)
 	v.pas(0.05)
 	_resultat(c != null and bool(nez.get("circuit", false)) and bool(queue.get("circuit", false)) and pousse == 1.0 and absf(tourne) > 1e-5
-		and float(nez["actuel"]) == 0.0,
-		"Électronique : le bouton fait pousser son propulseur", "appuyé : %s (rotation %s rad/s en 0,05 s) ; relâché : %s" % [pousse, snappedf(tourne, 1e-6), nez["actuel"]])
-	# 4. l'interrupteur bascule à chaque appui et allume le voyant vert ; le levier, poussé 1 s (course 2 s),
-	#    donne la moitié de la poussée du propulseur de la queue, et y reste quand on le lâche
+		and float(nez["actuel"]) == 0.0 and volts > 26.0 and volts < 28.7 and repos < 0.01,
+		"Électronique : le bouton fait passer le courant vers son propulseur", "relâché : %s V ; appuyé : %s V sur la commande, poussée %s (rotation %s rad/s en 0,05 s) ; relâché : %s" % [
+			snappedf(repos, 0.01), snappedf(volts, 0.01), pousse, snappedf(tourne, 1e-6), nez["actuel"]])
+	# 4. l'interrupteur bascule à chaque appui et allume le voyant vert (lampe 28 V : le courant du fil suit la loi
+	#    d'Ohm, I = U ÷ 653 Ω) ; le levier, poussé 1 s (course 2 s), est à mi-course : son curseur donne environ la
+	#    moitié de la tension, et la poussée suit cette tension ((U − 2 V) ÷ 22 V)
 	var contact_vert: String = ids["vert"] + "/contact"
 	c.appuyer(ids["inter"], true)
 	v.pas(0.02)
 	c.appuyer(ids["inter"], false)
 	v.pas(0.02)
 	var vert_1 := float(c.etats[contact_vert]["actuel"])
+	var u_vert: float = c.tension(ids["vert"], "plus")
+	var i_vert := 0.0
+	for f in c.fils:
+		if String(f["vers"]) == ids["vert"]:
+			i_vert = float(f["courant"])
 	c.appuyer(ids["inter"], true)
 	v.pas(0.02)
 	c.appuyer(ids["inter"], false)
+	v.pas(0.02)
 	var vert_2 := float(c.etats[contact_vert]["actuel"])
 	c.pousser(ids["levier"], 1)
 	for k in 50:
@@ -3453,8 +3507,14 @@ func _tests_electronique() -> void:
 	c.pousser(ids["levier"], 0)
 	v.pas(0.02)
 	var lev := float(queue["actuel"])
-	_resultat(vert_1 == 1.0 and vert_2 == 0.0 and absf(lev - 0.5) < 0.02 and absf(c.sortie(ids["levier"]) - lev) < 1e-6,
-		"Électronique : interrupteur, voyant et levier", "voyant vert : %s puis %s ; levier après 1 s : %s" % [vert_1, vert_2, snappedf(lev, 0.001)])
+	var u_bat: float = float(c.batterie()["tension"])
+	var u_cur: float = c.tension(ids["levier"], "curseur")
+	var attendu_lev := clampf((u_cur - 2.0) / 22.0, 0.0, 1.0)
+	_resultat(vert_1 > 0.95 and vert_2 < 0.01 and absf(i_vert - u_vert / 653.0) < 0.002 and absf(c.sortie(ids["levier"]) - 0.5) < 0.02
+		and u_cur > 0.4 * u_bat and u_cur < 0.52 * u_bat and absf(lev - attendu_lev) < 0.01,
+		"Électronique : interrupteur, voyant et levier (vraies tensions)", "voyant vert : %s (%s V, %s mA) puis %s ; levier à %s : curseur %s V sur %s V, poussée %s" % [
+			snappedf(vert_1, 0.001), snappedf(u_vert, 0.01), snappedf(i_vert * 1000.0, 0.1), vert_2, snappedf(c.sortie(ids["levier"]), 0.001),
+			snappedf(u_cur, 0.01), snappedf(u_bat, 0.01), snappedf(lev, 0.001)])
 	# 5. un programme HELIOS-9 qui prend le même propulseur gagne sur le fil ; rendu, le fil reprend
 	v.piloter_par_programme(["rcs_queue_haut"])
 	v.helios_niveaux = {"rcs_queue_haut": 0.0}
@@ -3462,10 +3522,11 @@ func _tests_electronique() -> void:
 	var pris := float(queue["actuel"])
 	v.piloter_par_programme([])
 	v.pas(0.02)
-	_resultat(pris == 0.0 and absf(float(queue["actuel"]) - 0.5) < 0.02,
+	_resultat(pris == 0.0 and absf(float(queue["actuel"]) - lev) < 0.02,
 		"Électronique : un programme HELIOS-9 passe avant les fils", "programme à 0 : %s ; rendu au fil : %s" % [pris, snappedf(float(queue["actuel"]), 0.001)])
-	# 6. le radar : en orbite il ne voit pas le sol (−1) : voyant rouge éteint ; posé au hangar, il est à moins
-	#    de 50 m du sol : voyant rouge allumé ; « recommencer » remet tout à zéro
+	# 6. le radar (alimenté par la batterie) : en orbite il ne voit pas le sol (−1) : voyant rouge éteint ; posé au
+	#    hangar, il est à moins de 50 m du sol : son alarme donne le courant, voyant rouge allumé ; « recommencer »
+	#    remet tout à zéro
 	var contact_rouge: String = ids["rouge"] + "/contact"
 	var rouge_orbite := float(c.etats[contact_rouge]["actuel"])
 	v.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
@@ -3473,37 +3534,68 @@ func _tests_electronique() -> void:
 		v.pas(0.02)
 	var rouge_sol := float(c.etats[contact_rouge]["actuel"])
 	var radar := float(c.valeurs_capteurs.get("radar1", -2.0))
+	var radar_alim: bool = c.alimente(ids["radar"])
 	v.placer_en_orbite(250000.0)
-	_resultat(rouge_orbite == 0.0 and rouge_sol == 1.0 and radar > 0.3 and radar < 3.0 and c.sortie(ids["levier"]) == 0.0,
-		"Électronique : l'altimètre radar allume le voyant rouge près du sol", "en orbite : %s ; au sol (radar %s m) : %s ; recommencer : levier %s" % [
-			rouge_orbite, radar, rouge_sol, c.sortie(ids["levier"])])
-	# 7. inversé : le propulseur pousse quand on n'appuie PAS ; puissance 40 % ; plusieurs fils : le plus fort
-	var c2 = Circuits.new()
-	c2.composants = {"b": Circuits._composant({"id": "b/contact", "point": Vector3.ZERO}, "b", "bouton"),
-		"b2": Circuits._composant({"id": "b2/contact", "point": Vector3.ZERO}, "b2", "bouton")}
-	c2.niveaux = {"t": 0.0}
-	c2.fils = [{"de": "b", "cibles": ["t"], "gain": 0.4, "inverse": true}, {"de": "b2", "cibles": ["t"], "gain": 0.9, "inverse": false}]
-	c2.pas(0.0)
-	var repos := float(c2.niveaux["t"])
-	c2.appuyer("b", true)
-	c2.pas(0.0)
-	var appuye := float(c2.niveaux["t"])
-	c2.appuyer("b2", true)
-	c2.pas(0.0)
-	_resultat(absf(repos - 0.4) < 1e-6 and appuye == 0.0 and absf(float(c2.niveaux["t"]) - 0.9) < 1e-6,
-		"Électronique : fil inversé, puissance, le plus fort gagne", "au repos %s ; appuyé %s ; deux fils %s" % [repos, appuye, c2.niveaux["t"]])
-	# 8. la fiche du capteur dit ce que fait son fil ; la page des circuits les compte ; enlever le radar enlève
-	#    son fil
+	_resultat(radar_alim and rouge_orbite == 0.0 and rouge_sol > 0.95 and radar > 0.3 and radar < 3.0 and c.sortie(ids["levier"]) == 0.0,
+		"Électronique : l'alarme de l'altimètre radar allume le voyant rouge près du sol", "radar alimenté : %s ; en orbite : %s ; au sol (radar %s m) : %s ; recommencer : levier %s" % [
+			radar_alim, rouge_orbite, radar, snappedf(rouge_sol, 0.001), c.sortie(ids["levier"])])
+	# 7. sans courant, rien ne marche : le fil batterie → radar enlevé, le radar s'éteint (il ne mesure plus, son
+	#    alarme ne donne rien) ; un fusible de 0,5 A sur le fil de l'interrupteur, et 15 voyants allumés ensemble
+	#    (≈ 0,65 A) : il grille en un peu plus d'une seconde, et tout s'éteint
+	var ed2 = Edition.new(ed.donnees.duplicate(true), "")
+	ed2.delier([String(_fil_entre(ed2, "batterie_bord", ids["radar"])["id"])])
+	var f_inter := _fil_entre(ed2, "batterie_bord", ids["inter"])
+	ed2.regler_fil(String(f_inter["id"]), "fusible_a", 0.5)
+	for k in 14:
+		var vid := String(ed2.ajouter("voyant", {}, Transform3D(Basis.IDENTITY, Vector3(-0.3 + 0.04 * k, 0.15, -1.25)), "Fuselage")[0])
+		ed2.relier(ids["inter"], vid)
+	var v2 = VaisseauPhysique.new(ed2.plan())
+	v2.gm = v.gm
+	v2.rayon_planete = RAYON_PLANETE
+	v2.poser_au_sol(Vector3.UP, Vector3.FORWARD, 2.0)
+	var c2 = v2.circuits
+	for k in 4:
+		v2.pas(0.02)
+	var radar_mort: bool = not c2.alimente(ids["radar"]) and not c2.valeurs_capteurs.has("radar1") and float(c2.etats[contact_rouge]["actuel"]) == 0.0
+	c2.appuyer(ids["inter"], true)
+	v2.pas(0.02)
+	c2.appuyer(ids["inter"], false)
+	v2.pas(0.02)
+	var i_tous := 0.0
+	for f in c2.fils:
+		if String(f["id"]) == String(f_inter["id"]):
+			i_tous = float(f["courant"])
+	var vert_avant := float(c2.etats[contact_vert]["actuel"])
+	var t_grille := 0.0
+	while c2.fils_grilles().is_empty() and t_grille < 3.0:
+		v2.pas(0.02)
+		t_grille += 0.02
+	v2.pas(0.02)
+	_resultat(radar_mort and i_tous > 0.6 and i_tous < 0.7 and vert_avant > 0.9 and t_grille > 0.8 and t_grille < 2.5
+		and c2.fils_grilles().size() == 1 and float(c2.etats[contact_vert]["actuel"]) == 0.0,
+		"Électronique : sans courant rien ne marche ; un fusible grille", "radar sans fil de courant : éteint %s ; 15 voyants : %s A ; fusible 0,5 A grillé après %s s ; voyant vert ensuite : %s" % [
+			radar_mort, snappedf(i_tous, 0.001), snappedf(t_grille, 0.01), c2.etats[contact_vert]["actuel"]])
+	# 8. la fiche du capteur dit son alarme et son courant ; la page des circuits dit la batterie ; enlever le radar
+	#    enlève ses trois fils (alarme, courant, données)
 	var a = Analyse.new(p)
 	var fiche: Dictionary = a.fiche_ajout(ids["radar"])
-	var ligne_fil := ""
+	var ligne_alarme := ""
+	var ligne_courant := ""
 	for l in fiche["lignes"]:
-		if String(l[0]).begins_with("Fil vers"):
-			ligne_fil = String(l[1])
+		if String(l[0]) == "Alarme":
+			ligne_alarme = String(l[1])
+		if String(l[0]) == "Courant":
+			ligne_courant = String(l[1])
 	var page: Dictionary = a.fiche_circuits()
+	var ligne_bat := ""
+	for l in page["lignes"]:
+		if String(l[0]) == "Batterie":
+			ligne_bat = String(l[1])
+	var avant: int = ed.fils().size()
 	ed.supprimer([ids["radar"]])
-	_resultat(ligne_fil == "radar1 en dessous de 50 m" and String(page["lignes"][0][1]).begins_with("6") and ed.fils().size() == 3,
-		"Électronique : fiches, et enlever un capteur enlève son fil", "« %s » ; commandes : %s ; fils après : %d" % [ligne_fil, page["lignes"][0][1], ed.fils().size()])
+	_resultat(ligne_alarme.begins_with("radar1 en dessous de 50 m") and ligne_courant.contains("il mesure") and ligne_bat.contains(" V")
+		and ed.fils().size() == avant - 3,
+		"Électronique : fiches, et enlever un capteur enlève ses fils", "« %s » ; « %s » ; batterie « %s » ; fils %d → %d" % [ligne_alarme, ligne_courant, ligne_bat, avant, ed.fils().size()])
 
 
 ## L'atelier ouvre le vaisseau avec son électronique (fiches, outil fil, réglage du seuil), puis le jeu : la
@@ -3533,15 +3625,12 @@ func _tests_ecran_electronique() -> void:
 	var seuil_vu := false
 	for s in spins:
 		seuil_vu = seuil_vu or absf((s as SpinBox).value - 50.0) < 1e-6
-	_resultat(tirer and pave and options.size() >= 2 and seuil_vu,
+	_resultat(tirer and pave and options.size() >= 1 and seuil_vu,
 		"Écran (étape 9) : fiches du bouton et du capteur", "Tirer un fil : %s ; touche Pavé 1 : %s ; menus de la condition : %d ; seuil 50 : %s" % [tirer, pave, options.size(), seuil_vu])
-	# 2. changer le seuil dans la fiche (la mesure « en dessous de 20 m ») ; l'outil fil : commencer, viser
-	var fid := ""
-	for f in at.edition.fils():
-		if String(f["de"]) == ids["radar"]:
-			fid = String(f["id"])
-	at.edition.regler_fil(fid, "seuil", 20.0)
+	# 2. changer le seuil du capteur (son alarme « en dessous de 20 m ») ; l'outil fil : commencer, viser
+	at.edition.regler(ids["radar"], "seuil", 20.0)
 	await _attendre_atelier()
+	var seuil_20 := float(at.edition.element(ids["radar"])["reglages"]["seuil"])
 	at.choisir("ajout", ids["poussoir"])
 	await _attendre_atelier()
 	at.commencer_fil(ids["poussoir"])
@@ -3549,8 +3638,9 @@ func _tests_ecran_electronique() -> void:
 	var points: int = at._cibles_visuel.get_child_count()
 	at.finir_fil()
 	var fils_vus: int = at._fils_visuel.get_child_count()
-	_resultat(absf(float(at.edition.fil(fid)["seuil"]) - 20.0) < 1e-6 and points >= 10 and fils_vus == 4,
-		"Écran (étape 9) : régler le seuil, l'outil « Tirer un fil »", "seuil %s ; %d points bleus ; %d fils dessinés" % [at.edition.fil(fid)["seuil"], points, fils_vus])
+	var nb_fils: int = at.plan.fils_lus.size()
+	_resultat(absf(seuil_20 - 20.0) < 1e-6 and points >= 10 and fils_vus >= nb_fils,
+		"Écran (étape 9) : régler le seuil, l'outil « Tirer un fil »", "seuil %s ; %d points bleus ; %d traits pour %d fils" % [seuil_20, points, fils_vus, nb_fils])
 	at.edition.enregistrer(DOSSIER_ESSAI)
 	var chemin: String = at.edition.chemin
 	at.queue_free()

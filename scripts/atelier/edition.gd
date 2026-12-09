@@ -35,11 +35,6 @@ const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
-## 09/12/2026 : un fil qui part d'un capteur s'allume quand sa mesure passe un seuil. Seuil proposé d'office,
-## par type de capteur (on le change dans la fiche) : [seuil, au-dessus ?].
-const SEUILS_D_OFFICE := {"altimetre_radar": [50.0, false], "barometre": [50.0, false], "pitot": [100.0, true],
-	"thermometre": [1000.0, true], "capteur_cabine": [70.0, false], "centrale_navigation": [1000.0, false],
-	"accelerometre": [30.0, true], "gyroscope": [90.0, true]}
 
 const DOSSIER := "user://vaisseaux/"
 const HISTOIRE_MAX := 80                          # nombre de retours en arrière possibles
@@ -65,6 +60,12 @@ func _init(d: Dictionary = {}, chemin_source := "") -> void:
 	if not donnees.has("pieces"):
 		donnees["pieces"] = []
 	_nom_source = nom()
+	# 09/12/2026 : un vaisseau d'avant la version 6 reçoit son câblage d'office (scripts/atelier/cablage.gd)
+	if int(donnees.get("version", 6)) < 6 and donnees.has("format"):
+		var p0 = Plan.new()
+		p0.lire_dictionnaire(donnees)
+		if p0.valide():
+			load("res://scripts/atelier/cablage.gd").mettre_a_jour(donnees, p0)
 	# les pièces toutes faites sont refabriquées à partir de leurs réglages (si le catalogue a changé)
 	for e in donnees["pieces"]:
 		if e is Dictionary and e.has("modele") and Pieces.existe(String(e["modele"])):
@@ -607,22 +608,28 @@ func _garder_fils(garder: Callable) -> void:
 		donnees.erase("circuits")
 
 
-## Peut-on tirer un fil de « de » vers « vers » ? "" si oui, sinon pourquoi.
+## Peut-on tirer un fil de « de » vers « vers » ? "" si oui, sinon pourquoi. (Le sens n'a pas d'importance : un fil
+## de la batterie vers un bouton se tire aussi en cliquant d'abord le bouton.)
 func fil_possible(de: String, vers: String) -> String:
 	var p = plan()
-	if p.pieces_de_l_element(de, Plan.TYPES_SOURCES).is_empty():
-		return "un fil part d'un bouton, d'un levier ou d'un capteur"
+	var td: String = p.type_electrique(de)
+	var tv: String = p.type_electrique(vers)
+	if td == "":
+		return "un fil part d'un appareil électrique (batterie, bouton, levier, voyant, capteur, ordinateur, propulseur)"
 	if de == vers:
 		return "un fil ne revient pas sur lui-même"
-	if p.pieces_de_l_element(vers, Plan.TYPES_CIBLES).is_empty():
-		return "un fil va vers un moteur, un propulseur ou un voyant"
+	if tv == "":
+		return "un fil va vers un appareil électrique (batterie, bouton, levier, voyant, capteur, ordinateur, propulseur, moteur)"
+	if Plan.bornes_d_office(td, tv).is_empty() and Plan.bornes_d_office(tv, td).is_empty():
+		return "%s et %s ne se relient pas directement (il faut du courant d'une batterie, d'un bouton, d'un levier ou d'une alarme de capteur ; un ordinateur se relie aux capteurs et aux propulseurs)" % [td, tv]
 	for f in fils():
-		if String(f.get("de", "")) == de and String(f.get("vers", "")) == vers:
+		if (String(f.get("de", "")) == de and String(f.get("vers", "")) == vers) or (String(f.get("de", "")) == vers and String(f.get("vers", "")) == de):
 			return "ce fil existe déjà"
 	return ""
 
 
-## Tire un fil (et, en symétrie, celui vers la jumelle de la cible). Renvoie les ids des fils tirés.
+## Tire un fil (et, en symétrie, celui vers la jumelle de la cible). Ses bornes sont prises d'office (Plan.bornes_d_office) ;
+## reglages : section_mm2, fusible_a, couleur, borne_de, borne_vers. Renvoie les ids des fils tirés.
 func relier(de: String, vers: String, sym := false, reglages := {}) -> Array:
 	var paires := [[de, vers]]
 	if sym:
@@ -639,28 +646,32 @@ func relier(de: String, vers: String, sym := false, reglages := {}) -> Array:
 		donnees["circuits"]["fils"] = []
 	var ids := []
 	for pr in paires:
+		var a := String(pr[0])
+		var b := String(pr[1])
+		var ta: String = plan().type_electrique(a)
+		var tb: String = plan().type_electrique(b)
+		var bornes := Plan.bornes_d_office(ta, tb)
+		if bornes.is_empty():
+			var t := a
+			a = b
+			b = t
+			bornes = Plan.bornes_d_office(tb, ta)
+			ta = tb
 		var n := 1
 		var pris := {}
 		for f in fils():
 			pris[String(f.get("id", ""))] = true
 		while pris.has("fil_%d" % n):
 			n += 1
-		var f := {"id": "fil_%d" % n, "de": String(pr[0]), "vers": String(pr[1]),
-			"gain": clampf(float(reglages.get("gain", 1.0)), 0.0, 1.0), "inverse": bool(reglages.get("inverse", false))}
-		# un fil qui part d'un capteur : sa mesure, son seuil (d'office : celui de son type)
-		var src: Array = plan().pieces_de_l_element(String(pr[0]), ["capteur"])
-		if not src.is_empty():
-			var modele := String(src[0].get("modele", src[0].get("modele_ajout", "")))
-			var d_office: Array = SEUILS_D_OFFICE.get(modele, [0.0, true])
-			var noms := []
-			if Capteurs.TYPES.has(modele):
-				for c in Capteurs.du_plan(plan().pieces):
-					if String(c["id"]) == String(pr[0]):
-						for k in c["canaux"]:
-							noms.append(String(k["hel"]))
-			f["mesure"] = String(reglages.get("mesure", noms[0] if not noms.is_empty() else ""))
-			f["seuil"] = float(reglages.get("seuil", d_office[0]))
-			f["au_dessus"] = bool(reglages.get("au_dessus", d_office[1]))
+		var genre := Plan.genre_fil(String(bornes[0]), String(bornes[1]))
+		var f := {"id": "fil_%d" % n, "de": a, "borne_de": String(reglages.get("borne_de", bornes[0])), "vers": b,
+			"borne_vers": String(reglages.get("borne_vers", bornes[1])),
+			"section_mm2": float(reglages.get("section_mm2", Plan.SECTION_DONNEES if genre == "donnees" else Plan.SECTION_COURANT))}
+		var fusible := float(reglages.get("fusible_a", Plan.FUSIBLE_D_OFFICE if ta == "batterie" else 0.0))
+		if fusible > 0.0:
+			f["fusible_a"] = fusible
+		if reglages.has("couleur"):
+			f["couleur"] = String(reglages["couleur"])
 		(donnees["circuits"]["fils"] as Array).append(f)
 		ids.append(f["id"])
 	_apres()
@@ -681,26 +692,87 @@ func delier(ids: Array) -> int:
 	return avant - fils().size()
 
 
-## Règle un fil : « gain » (0..1) ou « inverse » (vrai / faux) ; un fil de capteur : « mesure » (nom HEL),
-## « seuil » (nombre), « au_dessus » (vrai / faux).
+## Règle un fil : « section_mm2 » (une de Plan.SECTIONS), « fusible_a » (0 = aucun, jusqu'à 50 A), « couleur »
+## (Plan.COULEURS_FIL), « borne_de », « borne_vers » (une borne de l'appareil qui va avec l'autre bout).
 func regler_fil(id: String, cle: String, valeur) -> void:
 	var f := fil(id)
-	if f.is_empty() or not (cle in ["gain", "inverse", "mesure", "seuil", "au_dessus"]):
+	if f.is_empty():
 		return
-	if cle in ["mesure", "seuil", "au_dessus"]:
-		var nv = String(valeur) if cle == "mesure" else (float(valeur) if cle == "seuil" else bool(valeur))
-		if f.get(cle, null) != null and f[cle] == nv:
+	var nv = null
+	match cle:
+		"section_mm2":
+			nv = float(valeur)
+			if not Plan.SECTIONS.has(nv):
+				return
+		"fusible_a":
+			nv = clampf(snappedf(float(valeur), 0.5), 0.0, 50.0)
+		"couleur":
+			nv = String(valeur)
+			if not Plan.COULEURS_FIL.has(nv):
+				return
+		"borne_de", "borne_vers":
+			nv = String(valeur)
+			var el := String(f["de"] if cle == "borne_de" else f["vers"])
+			var t: String = plan().type_electrique(el)
+			if not (Plan.BORNES.get(t, []) as Array).has(nv):
+				return
+			var autre := String(f.get("borne_vers" if cle == "borne_de" else "borne_de", ""))
+			if autre != "" and not Plan.bornes_compatibles(nv, autre):
+				return
+		_:
 			return
-		_avant()
-		fil(id)[cle] = nv
-		_apres()
-		return
-	var nouvelle = snappedf(clampf(float(valeur), 0.0, 1.0), 0.01) if cle == "gain" else bool(valeur)
-	if f.get(cle, null) != null and (is_equal_approx(float(f[cle]), float(nouvelle)) if cle == "gain" else bool(f[cle]) == nouvelle):
+	if f.get(cle, null) != null and f[cle] == nv:
 		return
 	_avant()
-	fil(id)[cle] = nouvelle
+	if cle == "fusible_a" and float(nv) <= 0.0:
+		fil(id).erase("fusible_a")
+	else:
+		fil(id)[cle] = nv
 	_apres()
+
+
+## Le trajet d'un fil : ajoute un point de passage (repère du plan ; collé à une paroi ou dans le vaisseau). « apres » :
+## sa place dans la liste (−1 : à la fin, juste avant l'arrivée).
+func ajouter_point_fil(id: String, p: Vector3, apres := -1) -> void:
+	var f := fil(id)
+	if f.is_empty():
+		return
+	_avant()
+	var pts: Array = fil(id).get("points", [])
+	var x := [snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001)]
+	if apres < 0 or apres >= pts.size():
+		pts.append(x)
+	else:
+		pts.insert(apres + 1, x)
+	fil(id)["points"] = pts
+	_apres()
+
+
+## Enlève le dernier point de passage d'un fil (tous : tout = vrai ; il revient alors dans le faisceau).
+func enlever_point_fil(id: String, tout := false) -> void:
+	var f := fil(id)
+	if f.is_empty() or (f.get("points", []) as Array).is_empty():
+		return
+	_avant()
+	if tout:
+		fil(id).erase("points")
+	else:
+		(fil(id)["points"] as Array).pop_back()
+		if (fil(id)["points"] as Array).is_empty():
+			fil(id).erase("points")
+	_apres()
+
+
+## Pose la batterie et l'ordinateur de bord s'ils manquent et tire les fils qui manquent (scripts/atelier/cablage.gd).
+## Renvoie le nombre de fils tirés.
+func cabler_d_office() -> int:
+	_avant()
+	var n: int = load("res://scripts/atelier/cablage.gd").cabler_d_office(donnees, plan())
+	var avant := _passe.size()
+	_apres()
+	if n == 0 and avant > 0:
+		_passe.pop_back()   # rien n'a changé : pas de retour en arrière inutile
+	return n
 
 
 # =====================================================================

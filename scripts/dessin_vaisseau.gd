@@ -37,6 +37,8 @@ const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
 const Catalogue = preload("res://scripts/atelier/catalogue.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
+## 09/12/2026 : les fils électriques, en vrais petits tubes le long de leur trajet (un maillage par couleur).
+const DessinFils = preload("res://scripts/atelier/dessin_fils.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const COULEUR_LUEUR_FAIBLE := [0.0, 0.25, 1.0]
@@ -367,7 +369,7 @@ func construire(p_plan, v, fusion := false) -> void:
 	maillages_bruts.clear()
 	lueurs_bruts.clear()
 	var els := elements(plan)
-	if els.is_empty():
+	if els.is_empty() and plan.fils_lus.is_empty():
 		return
 	# place des charnières dans la pose de référence du plan (ailes ouvertes…) : la pièce posée y est rangée
 	var refs := _poses_reference(v)
@@ -382,10 +384,49 @@ func construire(p_plan, v, fusion := false) -> void:
 		pivots[id] = pv
 	for el in els:
 		_dessiner_element(el, refs)
+	_dessiner_fils(els, refs)
 	if v != null:
 		poser(v)
 	if fusion:
 		_fusionner()
+
+
+## Les fils : la partie posée sur une pièce mobile (aile, train…) bouge avec elle.
+func _dessiner_fils(els: Array, refs: Dictionary) -> void:
+	if plan.fils_lus.is_empty():
+		return
+	var morceaux := morceaux_fils(plan, els)
+	for art in morceaux:
+		var nf := DessinFils.noeud(morceaux[art])
+		var parent: Node3D = exterieur
+		if refs.has(art):
+			parent = refs[art][0]
+			nf.transform = (refs[art][1] as Transform3D).affine_inverse()
+		elif pivots.has(art):
+			parent = pivots[art]
+		if art != "":
+			nf.name = "Fils_" + String(art).replace("/", "_")
+		parent.add_child(nf)
+		_racines.append(nf)
+
+
+## Les fils coupés à la charnière des pièces mobiles (articulation → morceaux), pour le dessin et le compte.
+static func morceaux_fils(p_plan, els: Array) -> Dictionary:
+	var arts := {}
+	for p in p_plan.pieces:
+		if String(p.get("articulation", "")) != "":
+			arts[String(p["id"])] = String(p["articulation"])
+	for el in els:
+		if String(el["articulation"]) != "":
+			arts[String(el["id"])] = String(el["articulation"])
+	var charnieres := {}
+	for id in p_plan.articulations:
+		var a: Dictionary = p_plan.articulations[id]
+		if a.has("point"):
+			charnieres[id] = [a["point"], a.get("axe", Vector3.ZERO)]
+		elif a.has("pivot"):
+			charnieres[id] = [a["pivot"], a.get("axe", Vector3.ZERO)]
+	return DessinFils.decouper(p_plan.fils_lus, arts, charnieres)
 
 
 ## Pose le dessin comme la physique : le modèle du chasseur (ailes, train, tuyère…) et les pivots des
@@ -823,6 +864,13 @@ static func compter(p_plan, fusion := true) -> Dictionary:
 		if bool(m["ombre"]):
 			r["surfaces_ombre"] += int(m["surfaces"])
 			r["triangles_ombre"] += int(m["triangles"])
+	var morceaux := morceaux_fils(p_plan, elements(p_plan)) if not p_plan.fils_lus.is_empty() else {}
+	for art in morceaux:
+		var couleurs_fils := {}
+		for f in morceaux[art]:
+			couleurs_fils[String(f.get("couleur", "blanc"))] = true
+			r["triangles"] += DessinFils.triangles(f["trajet"])
+		r["surfaces"] += couleurs_fils.size()
 	var groupes := {}
 	for el in elements(p_plan):
 		r["elements"] += 1

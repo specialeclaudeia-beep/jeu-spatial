@@ -127,54 +127,73 @@ const MODELES := {
 			{"cle": "orientable", "nom": "Roue qui tourne", "choix": ["non", "oui"], "defaut": "non"}]},
 	# --- 04/12/2026 : les ordinateurs HELIOS-9 (langage HEL-Lang, scripts/helios9/) ---
 	"ordinateur": {"nom": "Ordinateur HELIOS-9", "attache": "y",
-		"description": "Ordinateur de bord qui fait tourner des programmes HEL-Lang (écran HELIOS-9 : F7 en vol, ou depuis l'accueil). Il a son adresse sur le réseau du vaisseau (send … to 166.016.8xx), voit tous les propulseurs et parle aux autres ordinateurs. Pas encore relié à l'électricité (en pause) : il marche tout seul.",
+		"description": "Ordinateur de bord qui fait tourner des programmes HEL-Lang (écran HELIOS-9 : F7 en vol, ou depuis l'accueil). Il a son adresse sur le réseau du vaisseau (send … to 166.016.8xx) et parle aux autres ordinateurs. Il lui faut du courant (un fil de la batterie vers sa borne « alim » : il consomme 2 W par kg) et des câbles de données (borne « bus ») vers chaque propulseur qu'il commande et chaque capteur qu'il lit : il ne voit que ce qui lui est relié.",
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 2.0, "max": 80.0, "pas": 1.0,
 			"defaut": 12.0, "decimales": 0}]},
 	# --- 04/12/2026, étape 10 : les CAPTEURS (scripts/physique/capteurs.gd : ce qu'ils mesurent, leurs noms HEL) ---
 	"accelerometre": {"nom": Capteurs.TYPES["accelerometre"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["accelerometre"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 5.0, "pas": 0.05,
-			"defaut": 0.5, "decimales": 2}]},
+			"defaut": 0.5, "decimales": 2}, {"cle": "mesure", "nom": "Mesure sur ses sorties", "choix": ["x", "y", "z"], "defaut": "y"},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "m/s²", "min": -157.0, "max": 157.0, "pas": 1.0, "defaut": 30.0, "decimales": 1},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "au_dessus"}]},
 	"gyroscope": {"nom": Capteurs.TYPES["gyroscope"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["gyroscope"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 5.0, "pas": 0.05,
-			"defaut": 0.6, "decimales": 2}]},
+			"defaut": 0.6, "decimales": 2}, {"cle": "mesure", "nom": "Mesure sur ses sorties", "choix": ["x", "y", "z"], "defaut": "x"},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "°/s", "min": -400.0, "max": 400.0, "pas": 1.0, "defaut": 90.0, "decimales": 0},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "au_dessus"}]},
 	"altimetre_radar": {"nom": Capteurs.TYPES["altimetre_radar"]["nom"], "attache": "y", "capteur": true,
 		"description": Capteurs.TYPES["altimetre_radar"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 1.0, "max": 15.0, "pas": 0.5,
-			"defaut": 4.0, "decimales": 1}]},
+			"defaut": 4.0, "decimales": 1},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "m", "min": 0.0, "max": 1500.0, "pas": 1.0, "defaut": 50.0, "decimales": 0},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "en_dessous"}]},
 	"barometre": {"nom": Capteurs.TYPES["barometre"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["barometre"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.05, "max": 2.0, "pas": 0.05,
-			"defaut": 0.3, "decimales": 2}]},
+			"defaut": 0.3, "decimales": 2},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "kPa", "min": 0.0, "max": 120.0, "pas": 0.5, "defaut": 50.0, "decimales": 1},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "en_dessous"}]},
 	"pitot": {"nom": Capteurs.TYPES["pitot"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["pitot"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.3, "max": 5.0, "pas": 0.5,
-			"defaut": 1.2, "decimales": 1}]},
+			"defaut": 1.2, "decimales": 1},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "m/s", "min": 0.0, "max": 1500.0, "pas": 5.0, "defaut": 100.0, "decimales": 0},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "au_dessus"}]},
 	"thermometre": {"nom": Capteurs.TYPES["thermometre"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["thermometre"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.02, "max": 1.0, "pas": 0.05,
-			"defaut": 0.1, "decimales": 2}]},
+			"defaut": 0.1, "decimales": 2},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "°C", "min": -150.0, "max": 2000.0, "pas": 10.0, "defaut": 1000.0, "decimales": 0},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "au_dessus"}]},
 	"capteur_cabine": {"nom": Capteurs.TYPES["capteur_cabine"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["capteur_cabine"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 0.1, "max": 2.0, "pas": 0.05,
-			"defaut": 0.4, "decimales": 2}]},
+			"defaut": 0.4, "decimales": 2}, {"cle": "mesure", "nom": "Mesure sur ses sorties", "choix": ["p", "o2"], "defaut": "p"},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "kPa", "min": 0.0, "max": 200.0, "pas": 0.5, "defaut": 70.0, "decimales": 1},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "en_dessous"}]},
 	"centrale_navigation": {"nom": Capteurs.TYPES["centrale_navigation"]["nom"], "attache": "garde", "capteur": true,
 		"description": Capteurs.TYPES["centrale_navigation"]["description"],
 		"reglages": [{"cle": "masse_kg", "nom": "Masse", "unite": "kg", "min": 2.0, "max": 30.0, "pas": 0.5,
-			"defaut": 9.0, "decimales": 1}]},
+			"defaut": 9.0, "decimales": 1}, {"cle": "mesure", "nom": "Mesure sur ses sorties", "choix": ["alt", "vv", "v", "tangage", "roulis"], "defaut": "alt"},
+			{"cle": "seuil", "nom": "Seuil de la sortie alarme", "unite": "", "min": -20000.0, "max": 1000000.0, "pas": 10.0, "defaut": 1000.0, "decimales": 0},
+			{"cle": "alarme", "nom": "Alarme quand la mesure est", "choix": ["en_dessous", "au_dessus"], "defaut": "en_dessous"}]},
 	# --- étape 9 : électronique ---
+	"batterie": {"nom": "Batterie 28 V", "attache": "garde", "electronique": true,
+		"description": "Batterie au lithium du réseau de bord (28 V, comme les avions). Sa borne + alimente les boutons, les leviers, les capteurs et les voyants par des fils ; le retour du courant passe par la structure du vaisseau (la masse). Elle se vide quand on tire du courant (pas encore de générateur pour la recharger).",
+		"reglages": [{"cle": "capacite_ah", "nom": "Capacité", "unite": "Ah", "min": 2.0, "max": 200.0, "pas": 1.0, "defaut": 25.0, "decimales": 0}]},
 	"bouton": {"nom": "Bouton", "attache": "y", "electronique": true,
-		"description": "Bouton du tableau de bord. Relie-le par un fil à un propulseur, un moteur ou un voyant : poussoir, il les allume tant qu'on appuie ; interrupteur, un appui allume, un autre éteint. Dans le jeu : sa touche, ou un clic dessus depuis le cockpit.",
-		"reglages": [{"cle": "mode", "nom": "Fonctionnement", "choix": ["poussoir", "interrupteur"], "defaut": "poussoir"},
+		"description": "Bouton du tableau de bord : un vrai contact entre sa borne « entrée » et sa borne « sortie ». Amène le + de la batterie sur l'entrée, et un fil de la sortie vers un propulseur ou un voyant. Poussoir : le contact se ferme tant qu'on appuie ; interrupteur : un appui ferme, un autre ouvre ; poussoir qui coupe : il ouvre le contact quand on appuie. Dans le jeu : sa touche, ou un clic dessus depuis le cockpit.",
+		"reglages": [{"cle": "mode", "nom": "Fonctionnement", "choix": ["poussoir", "interrupteur", "poussoir_coupe"], "defaut": "poussoir"},
 			{"cle": "touche", "nom": "Touche", "touche": true, "defaut": ""}]},
 	"levier": {"nom": "Levier", "attache": "y", "electronique": true,
-		"description": "Levier qu'on pousse ou qu'on tire avec deux touches : il donne un signal de 0 à 1 qui reste où on l'a mis (comme une manette des gaz). Relié à un propulseur, il règle sa poussée.",
+		"description": "Levier qu'on pousse ou qu'on tire avec deux touches (comme une manette des gaz) : c'est un potentiomètre de 5 kΩ. Sa borne « alim » reçoit le + de la batterie, son « curseur » donne une tension de 0 à 28 V selon sa position, qui reste où on l'a mise. Relié à un propulseur, il règle sa poussée.",
 		"reglages": [{"cle": "course_s", "nom": "Temps de 0 à 1", "unite": "s", "min": 0.2, "max": 10.0, "pas": 0.1, "defaut": 2.0, "decimales": 1},
 			{"cle": "touche_plus", "nom": "Touche : pousser", "touche": true, "defaut": ""},
 			{"cle": "touche_moins", "nom": "Touche : tirer", "touche": true, "defaut": ""}]},
 	"voyant": {"nom": "Voyant", "attache": "y", "electronique": true,
-		"description": "Petite lampe du tableau de bord : elle s'allume quand le fil qui y arrive porte un signal (bouton appuyé, levier poussé).",
+		"description": "Petite lampe du tableau de bord (28 V, 1,2 W : elle tire 43 mA). Elle brille selon la tension qui arrive sur sa borne + : pleinement à 28 V, faiblement à 5 V, pas du tout sans courant.",
 		"reglages": [{"cle": "couleur", "nom": "Couleur", "choix": ["vert", "orange", "rouge", "bleu"], "defaut": "vert"}]},
 	"reservoir": {"nom": "Réservoir", "attache": "garde",
 		"description": "Réservoir d'eau ou d'air pour la vie à bord (pas de carburant : les moteurs n'en ont pas besoin).",
@@ -218,9 +237,11 @@ const PROPOSITIONS := [
 	["Pièces mobiles", "Aile repliable (2,5 × 1,4 m)", "aile_repliable", {}],
 	["Pièces mobiles", "Jambe de train (3 t)", "jambe_train", {}],
 	["Pièces mobiles", "Jambe de train avant, roue qui tourne", "jambe_train", {"orientable": "oui", "charge_t": 1.5, "hauteur_m": 0.9}],
+	["Électronique", "Batterie 28 V (25 Ah)", "batterie", {}],
 	["Électronique", "Bouton poussoir", "bouton", {}],
 	["Électronique", "Interrupteur (un appui : marche, un autre : arrêt)", "bouton", {"mode": "interrupteur"}],
-	["Électronique", "Levier (de 0 à 1)", "levier", {}],
+	["Électronique", "Poussoir qui coupe (appuyé : arrêt)", "bouton", {"mode": "poussoir_coupe"}],
+	["Électronique", "Levier (potentiomètre, 0 à 28 V)", "levier", {}],
 	["Électronique", "Voyant", "voyant", {}],
 ]
 
@@ -230,6 +251,8 @@ const PROPOSITIONS := [
 const MASSE_BOUTON := 0.045
 const MASSE_LEVIER := 0.45
 const MASSE_VOYANT := 0.015
+## Batterie lithium d'avion (28 V) : environ 0,4 kg par ampère-heure avec son boîtier (25 Ah ≈ 10 kg).
+const KG_PAR_AH := 0.4
 ## Couleurs des voyants (et de la lampe d'un bouton) : éteint → allumé.
 const COULEURS_VOYANT := {"vert": Color(0.15, 1.0, 0.3), "orange": Color(1.0, 0.55, 0.05), "rouge": Color(1.0, 0.12, 0.08),
 	"bleu": Color(0.2, 0.5, 1.0)}
@@ -239,6 +262,10 @@ const NOMS_CHOIX := {
 	"ailes": "ailes (1 = ouvertes)", "train": "train (1 = sorti)", "vertical": "vol vertical (1 = vertical)",
 	"avant": "vers l'avant", "arriere": "vers l'arrière", "oui": "oui", "non": "non",
 	"poussoir": "poussoir (marche tant qu'on appuie)", "interrupteur": "interrupteur (un appui : marche / arrêt)",
+	"poussoir_coupe": "poussoir qui coupe (arrêt tant qu'on appuie)",
+	"en_dessous": "en dessous du seuil", "au_dessus": "au-dessus du seuil",
+	"x": "axe x", "y": "axe y", "z": "axe z", "p": "pression", "o2": "oxygène", "alt": "altitude",
+	"vv": "vitesse verticale", "v": "vitesse sol", "tangage": "tangage", "roulis": "roulis",
 	"vert": "vert", "orange": "orange", "rouge": "rouge", "bleu": "bleu",
 }
 
@@ -296,7 +323,8 @@ static func cles_touches(modele: String) -> Array:
 ## Remplit un ensemble du plan d'après son modèle et ses réglages : ses pièces, et ses articulations s'il en a.
 static func remplir(e: Dictionary, modele: String, r: Dictionary) -> void:
 	e["pieces"] = pieces(modele, r, String(e.get("id", "")))
-	(e["pieces"] as Array).append_array(appuis(modele, r))
+	if not bool(e.get("dedans", false)):   # (posée dans une baie fermée : elle ne touchera jamais le sol)
+		(e["pieces"] as Array).append_array(appuis(modele, r))
 	var arts := articulations(modele, r)
 	if arts.is_empty():
 		e.erase("articulations")
@@ -368,6 +396,11 @@ static func dimensions_ordinateur(masse_kg: float) -> Vector3:
 	return Vector3(0.40, 0.16, 0.32) * pow(masse_kg / 12.0, 1.0 / 3.0)
 
 
+## Batterie lithium 28 V : environ 1,8 kg par litre avec son boîtier (25 Ah → 26 × 16 × 13 cm).
+static func dimensions_batterie(capacite_ah: float) -> Vector3:
+	return Vector3(0.26, 0.16, 0.13) * pow(capacite_ah / 25.0, 1.0 / 3.0)
+
+
 ## Première adresse des ordinateurs posés dans l'atelier : « ordinateur_1 » → 166.016.801 (l'ordinateur de bord
 ## du chasseur est 166.016.900, ceux ajoutés dans l'écran HELIOS-9 166.016.901 et suivants).
 const ADRESSE_ORDINATEURS := 800
@@ -396,6 +429,9 @@ static func ordinateurs_du_plan(pieces_plan: Array) -> Array:
 			n = 1
 			while prises.has(n) and n < 99:
 				n += 1
+		if String(p.get("nom_ajout", "")).strip_edges().to_lower() == "ordinateur de bord":
+			liste.append({"id": id, "nom": String(p.get("nom_ajout", id)), "ip": "166.016.900"})   # (09/12 : posé d'office)
+			continue
 		prises[n] = true
 		liste.append({"id": id, "nom": String(p.get("nom_ajout", id)), "ip": "166.016.%03d" % (ADRESSE_ORDINATEURS + n)})
 	return liste
@@ -464,7 +500,9 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 		return [{"id": "capteur", "type": "bloc", "forme": "boite", "dimensions_m": _arr(dimensions_capteur(modele, _f(r, "masse_kg"))),
 			"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "capteur"},
 			# (09/12/2026, étape 9 : sa prise, d'où peut partir un fil vers un voyant ou un propulseur ; elle ne pèse pas)
+			# (09/12, courant réel : ses bornes alim, analogique 0-5 V, alarme et bus ; mesure suivie, seuil et sens de l'alarme)
 			{"id": "contact", "type": "capteur", "point": [0.0, 0.0, 0.0], "modele": modele,
+				"mesure": String(r.get("mesure", "")), "seuil": float(r.get("seuil", 0.0)), "alarme": String(r.get("alarme", "au_dessus")),
 				"nom": id_ensemble if id_ensemble != "" else String(Capteurs.TYPES[modele]["nom"])}]
 	match modele:
 		"moteur_ionique":
@@ -586,8 +624,18 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 				roue,
 			]
 		"ordinateur":
-			return [{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": _arr(dimensions_ordinateur(_f(r, "masse_kg"))),
-				"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "ordinateur HELIOS-9"}]
+			# (09/12 : ses bornes alim et bus, sur le dessus ; il consomme selon sa masse : 2 W par kg)
+			var to := dimensions_ordinateur(_f(r, "masse_kg"))
+			return [{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": _arr(to),
+				"position": [0.0, 0.0, 0.0], "masse_kg": _f(r, "masse_kg"), "matiere": "aluminium", "note": "ordinateur HELIOS-9"},
+				{"id": "contact", "type": "ordinateur", "point": _arr(Vector3(0.0, to.y * 0.5, to.z * 0.3)), "puissance_w": 2.0 * _f(r, "masse_kg"),
+					"nom": id_ensemble if id_ensemble != "" else "ordinateur"}]
+		"batterie":
+			var tb := dimensions_batterie(_f(r, "capacite_ah"))
+			return [{"id": "boitier", "type": "bloc", "forme": "boite", "dimensions_m": _arr(tb), "position": _arr(Vector3(0, tb.y * 0.5, 0)),
+				"masse_kg": snappedf(KG_PAR_AH * _f(r, "capacite_ah"), 0.01), "matiere": "aluminium", "note": "batterie lithium 28 V"},
+				{"id": "contact", "type": "batterie", "point": _arr(Vector3(tb.x * 0.25, tb.y + 0.01, 0.0)), "capacite_ah": _f(r, "capacite_ah"),
+					"nom": id_ensemble if id_ensemble != "" else "batterie"}]
 		# étape 9 : l'électronique. Le « contact » est ce que les fils relient (il ne pèse pas : la masse est
 		# dans le boîtier)
 		"bouton":
@@ -668,6 +716,9 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 		"ordinateur":
 			var t3 := dimensions_ordinateur(_f(r, "masse_kg"))
 			return AABB(-t3 * 0.5, t3)
+		"batterie":
+			var t5 := dimensions_batterie(_f(r, "capacite_ah"))
+			return AABB(Vector3(-t5.x * 0.5, 0.0, -t5.z * 0.5), t5 + Vector3(0, 0.02, 0))
 		"reservoir":
 			var dr := dimensions_reservoir(_f(r, "volume_l"))
 			return AABB(Vector3(-dr.x * 0.5, -dr.x * 0.5, -dr.y * 0.5), Vector3(dr.x, dr.x, dr.y))
@@ -726,6 +777,8 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 			return "%s L · %s" % [_nombre(_f(r, "volume_l"), 0), kg]
 		"ordinateur":
 			return "HEL-Lang · %s" % kg
+		"batterie":
+			return "28 V · %s Ah · %s" % [_nombre(_f(r, "capacite_ah"), 0), kg]
 		"bouton":
 			return "%s · %s g" % [String(r["mode"]), _nombre(m * 1000.0, 0)]
 		"levier":
@@ -864,6 +917,15 @@ static func dessin(modele: String, reglages: Dictionary) -> Array:
 				_forme("boite", Vector3(t4.x * 0.7, t4.y * 0.32, 0.01), Transform3D(Basis.IDENTITY, Vector3(-t4.x * 0.08, t4.y * 0.08, -t4.z * 0.5 - 0.004)), Color(0.18, 0.85, 0.45), 0.0, 0.3),
 				_forme("boite", Vector3(t4.x * 0.06, t4.x * 0.06, 0.01), Transform3D(Basis.IDENTITY, Vector3(t4.x * 0.38, t4.y * 0.08, -t4.z * 0.5 - 0.004)), Color(0.95, 0.7, 0.15), 0.0, 0.3),
 				_forme("boite", Vector3(t4.x + 0.01, 0.015, t4.z + 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -t4.y * 0.5 + 0.02, 0)), Color(0.85, 0.62, 0.1), 0.2, 0.6),
+			]
+		"batterie":
+			# boîtier noir, étiquette jaune, borne + rouge et borne − noire (la − est vissée sur la structure : la masse)
+			var t6 := dimensions_batterie(_f(r, "capacite_ah"))
+			return [
+				_forme("boite", t6, Transform3D(Basis.IDENTITY, Vector3(0, t6.y * 0.5, 0)), Color(0.2, 0.2, 0.22), 0.2, 0.7),
+				_forme("boite", Vector3(t6.x * 0.6, t6.y * 0.3, 0.004), Transform3D(Basis.IDENTITY, Vector3(0, t6.y * 0.55, -t6.z * 0.5 - 0.002)), Color(0.95, 0.75, 0.1), 0.0, 0.6),
+				_forme("cylindre", Vector3(0.012, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(t6.x * 0.25, t6.y + 0.01, 0)), Color(0.8, 0.1, 0.08), 0.3, 0.5),
+				_forme("cylindre", Vector3(0.012, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(-t6.x * 0.25, t6.y + 0.01, 0)), Color(0.16, 0.16, 0.16), 0.3, 0.5),
 			]
 		# étape 9 : la lampe d'un bouton, d'un levier ou d'un voyant est une « lueur » reliée à son contact
 		# (le jeu l'allume selon le signal : id_physique « …/contact »)

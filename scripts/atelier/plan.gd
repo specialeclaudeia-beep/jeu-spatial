@@ -39,7 +39,7 @@ const FORMAT := "plan-vaisseau"
 ## du plan comme « rcs_nez_haut »). Chaque fil pèse (catalogue.gd, MASSE_FIL_KG_M) : il devient une pièce
 ## « fil » du plan (id « circuits/fil_1 »), tirée en ligne droite d'un bout à l'autre. Un fil dont un bout
 ## n'existe plus est ignoré (le contrôle avant le vol le dit) : ce n'est pas une erreur qui empêche de voler.
-const VERSION := 5
+const VERSION := 6
 const PLAN_PAR_DEFAUT := "res://vaisseaux/chasseur_v27.plan.json"
 
 var donnees := {}                  # le plan tel qu'il est écrit
@@ -69,7 +69,14 @@ func charger(chemin_fichier: String) -> bool:
 	if texte == "":
 		erreurs = PackedStringArray(["fichier introuvable ou vide : " + chemin_fichier])
 		return false
-	return lire_texte(texte)
+	if not lire_texte(texte):
+		return false
+	# 09/12/2026 : un vaisseau d'avant la version 6 reçoit son câblage d'office (batterie, ordinateur de bord, fils
+	# vers ses propulseurs et ses capteurs : scripts/atelier/cablage.gd), puis il est relu
+	if int(donnees.get("version", 0)) < 6:
+		if load("res://scripts/atelier/cablage.gd").mettre_a_jour(donnees, self):
+			return lire_dictionnaire(donnees)
+	return true
 
 
 func lire_texte(texte: String) -> bool:
@@ -384,8 +391,41 @@ func _verifier() -> void:
 # =====================================================================
 # L'ÉLECTRONIQUE (étape 9)
 # =====================================================================
-const TYPES_SOURCES := ["bouton", "levier", "capteur"]   # ce qui donne un signal (capteur : 09/12/2026)
-const TYPES_CIBLES := ["moteur", "propulseur", "voyant"]  # ce qu'un fil peut commander
+## Version 6 (09/12/2026, Gwenaël : « que l'électricité passe vraiment dedans ») : chaque appareil a des BORNES, et
+## un fil relie une borne à une autre (« borne_de », « borne_vers »). Le courant y passe vraiment (calcul dans
+## scripts/physique/circuits.gd) ; le retour se fait par la structure du vaisseau (la masse), comme dans les avions.
+##   batterie : plus · bouton : entree, sortie · levier : alim, curseur · voyant : plus
+##   capteur : alim, analogique (0 à 5 V), alarme (le + de son alim quand la mesure passe le seuil), bus (données)
+##   ordinateur : alim, bus · moteur, propulseur : commande (une tension : 0 V arrêt, 24 V plein gaz), bus
+## Les bornes « bus » portent des DONNÉES (un fil de données relie un ordinateur HELIOS-9 à ce qu'il lit et commande).
+## Un fil a aussi sa section (mm² de cuivre), son fusible (A, 0 = aucun), sa couleur et son TRAJET : « points »
+## (passages choisis dans l'atelier, collés aux parois ou dans le vaisseau). Sans points, il suit le faisceau du
+## vaisseau (le long de l'axe, comme les vrais câbles d'avion). Le trajet est lissé (courbe qui passe par tous
+## les points) : sa vraie longueur donne sa masse et sa résistance.
+const TYPES_ELECTRIQUES := ["batterie", "bouton", "levier", "voyant", "capteur", "ordinateur", "propulseur", "moteur"]
+const TYPES_SOURCES := TYPES_ELECTRIQUES   # (anciens noms : un fil part de n'importe quel appareil électrique)
+const TYPES_CIBLES := TYPES_ELECTRIQUES
+const BORNES := {"batterie": ["plus"], "bouton": ["entree", "sortie"], "levier": ["alim", "curseur"], "voyant": ["plus"],
+	"capteur": ["alim", "analogique", "alarme", "bus"], "ordinateur": ["alim", "bus"], "propulseur": ["commande", "bus"],
+	"moteur": ["commande", "bus"]}
+## Ce que donne une borne (une tension) et ce qui en reçoit une.
+const BORNES_QUI_DONNENT := ["plus", "sortie", "curseur", "analogique", "alarme"]
+const BORNES_QUI_RECOIVENT := ["entree", "alim", "commande"]
+## Fils : sections possibles (mm²) et ce qu'on prend d'office.
+const SECTIONS := [0.35, 0.5, 1.0, 2.5]
+const SECTION_COURANT := 0.5
+const SECTION_DONNEES := 0.35
+const FUSIBLE_D_OFFICE := 5.0       # A, sur les fils qui partent de la batterie
+const COULEURS_FIL := {"rouge": Color(0.78, 0.12, 0.1), "blanc": Color(0.88, 0.88, 0.84), "bleu": Color(0.15, 0.35, 0.8),
+	"jaune": Color(0.9, 0.75, 0.1), "vert": Color(0.15, 0.6, 0.25), "noir": Color(0.08, 0.08, 0.08)}
+## Cuivre : 8 960 kg/m³ ; gaine : environ 2 g/m + 2,4 g/m par mm² (fils d'avion, isolant fin).
+const CUIVRE_KG_M3 := 8960.0
+## Le faisceau : les fils sans trajet suivent l'axe du vaisseau ; écart entre deux fils du faisceau.
+const ECART_FAISCEAU := 0.006
+const ECHANTILLONS_PAR_TRONCON := 10
+
+var fils_lus: Array = []           # fils dont les deux bouts existent (voir _aplatir_fils)
+var fils_ignores: Array = []       # {id, de, vers, raison}
 
 
 ## Les fils écrits dans le plan (section « circuits »), tels quels.
@@ -409,16 +449,162 @@ func pieces_de_l_element(id: String, types: Array) -> Array:
 	return sortie
 
 
-## Chaque fil (dont les deux bouts existent) devient une pièce « fil » qui pèse, tirée en ligne droite.
-## Structure illisible : erreur ; bout introuvable : le fil est seulement ignoré.
+## Le type électrique d'un élément (« batterie », « bouton »… ; "" : ce n'est pas un appareil électrique).
+func type_electrique(id: String) -> String:
+	var a := pieces_de_l_element(id, TYPES_ELECTRIQUES)
+	return String(a[0]["type"]) if not a.is_empty() else ""
+
+
+## Les bornes qu'on prend d'office pour un fil de « type_de » vers « type_vers » : [borne_de, borne_vers], ou [] si
+## ces deux appareils ne se relient pas. Ce qui donne une tension va vers ce qui en reçoit ; un ordinateur se relie
+## par les données (bus) aux capteurs, aux moteurs et aux propulseurs.
+static func bornes_d_office(type_de: String, type_vers: String) -> Array:
+	var donne := ""
+	match type_de:
+		"batterie":
+			donne = "plus"
+		"bouton":
+			donne = "sortie"
+		"levier":
+			donne = "curseur"
+		"capteur":
+			if type_vers == "ordinateur":
+				return ["bus", "bus"]
+			donne = "alarme"
+		"ordinateur":
+			if type_vers in ["capteur", "propulseur", "moteur"]:
+				return ["bus", "bus"]
+			return []
+		_:
+			return []
+	match type_vers:
+		"bouton":
+			return [donne, "entree"]
+		"levier", "capteur", "ordinateur":
+			return [donne, "alim"]
+		"voyant":
+			return [donne, "plus"]
+		"propulseur", "moteur":
+			return [donne, "commande"]
+	return []
+
+
+## Genre d'un fil : « donnees » s'il relie deux bornes bus, sinon « courant ».
+static func genre_fil(borne_de: String, borne_vers: String) -> String:
+	return "donnees" if borne_de == "bus" and borne_vers == "bus" else "courant"
+
+
+## Les deux bornes se relient-elles ? (données avec données ; une tension vers ce qui en reçoit, ou entre deux
+## bornes qui en donnent — deux sorties en parallèle, c'est permis comme dans la vraie vie, pas malin.)
+static func bornes_compatibles(borne_de: String, borne_vers: String) -> bool:
+	if borne_de == "bus" or borne_vers == "bus":
+		return borne_de == borne_vers
+	return borne_de in BORNES_QUI_DONNENT or borne_vers in BORNES_QUI_DONNENT
+
+
+## Masse d'un fil (kg par mètre) selon sa section (mm²) : cuivre + gaine.
+static func kg_par_m(section_mm2: float) -> float:
+	return CUIVRE_KG_M3 * section_mm2 * 1e-6 + (2.0 + 2.4 * section_mm2) * 1e-3
+
+
+## Diamètre d'un fil (m) avec sa gaine.
+static func diametre_fil(section_mm2: float) -> float:
+	return 2.0 * sqrt(section_mm2 / PI) * 1e-3 + 2.0 * (0.25 + 0.06 * section_mm2) * 1e-3
+
+
+## Où est une borne d'un appareil (repère du vaisseau) : à son point, les bornes côte à côte (1 cm d'écart).
+func point_borne(element: String, borne: String) -> Variant:
+	var a := pieces_de_l_element(element, TYPES_ELECTRIQUES)
+	if a.is_empty():
+		return null
+	var q: Dictionary = a[0]
+	var bornes: Array = BORNES.get(String(q["type"]), [])
+	var k := bornes.find(borne)
+	var centre: Vector3 = q.get("point", q.get("position", Vector3.ZERO))
+	if k < 0 or bornes.size() <= 1:
+		return centre
+	var base: Basis = q.get("base", Basis.IDENTITY)
+	return centre + base * Vector3(0.012 * (k - (bornes.size() - 1) * 0.5), 0.0, 0.0)
+
+
+## Le trajet lissé d'un fil (courbe de Catmull-Rom centripète qui passe par tous ses points), échantillonné.
+static func trajet_lisse(points: PackedVector3Array) -> PackedVector3Array:
+	var n := points.size()
+	if n <= 2:
+		return points
+	var sortie := PackedVector3Array()
+	for k in range(n - 1):
+		var p0: Vector3 = points[maxi(k - 1, 0)]
+		var p1: Vector3 = points[k]
+		var p2: Vector3 = points[k + 1]
+		var p3: Vector3 = points[mini(k + 2, n - 1)]
+		if k == 0:
+			p0 = p1 + (p1 - p2)
+		if k + 2 > n - 1:
+			p3 = p2 + (p2 - p1)
+		var t0 := 0.0
+		var t1 := t0 + sqrt(maxf(p0.distance_to(p1), 1e-6))
+		var t2 := t1 + sqrt(maxf(p1.distance_to(p2), 1e-6))
+		var t3 := t2 + sqrt(maxf(p2.distance_to(p3), 1e-6))
+		# un tronçon presque droit (les deux virages de ses bouts sous 3°) n'a pas besoin d'être découpé
+		var droit := (p1 - p0).normalized().dot((p2 - p1).normalized()) > 0.9986 and (p2 - p1).normalized().dot((p3 - p2).normalized()) > 0.9986
+		var m := ECHANTILLONS_PAR_TRONCON if p1.distance_to(p2) > 0.03 and not droit else 1
+		for j in range(m):
+			var t := lerpf(t1, t2, float(j) / m)
+			var a1 := p0 * ((t1 - t) / (t1 - t0)) + p1 * ((t - t0) / (t1 - t0))
+			var a2 := p1 * ((t2 - t) / (t2 - t1)) + p2 * ((t - t1) / (t2 - t1))
+			var a3 := p2 * ((t3 - t) / (t3 - t2)) + p3 * ((t - t2) / (t3 - t2))
+			var b1 := a1 * ((t2 - t) / (t2 - t0)) + a2 * ((t - t0) / (t2 - t0))
+			var b2 := a2 * ((t3 - t) / (t3 - t1)) + a3 * ((t - t1) / (t3 - t1))
+			sortie.append(b1 * ((t2 - t) / (t2 - t1)) + b2 * ((t - t1) / (t2 - t1)))
+	sortie.append(points[n - 1])
+	return sortie
+
+
+static func longueur_trajet(t: PackedVector3Array) -> float:
+	var l := 0.0
+	for k in range(1, t.size()):
+		l += t[k - 1].distance_to(t[k])
+	return l
+
+
+## Le faisceau : un fil sans trajet choisi part de sa borne, rejoint l'axe du vaisseau (x = 0, à la hauteur
+## « y_axe » : 0, l'axe du repère du plan), le suit et en ressort en face de l'autre borne. Deux bornes proches : tout droit, un peu détendu.
+## « rang » écarte les fils du faisceau les uns des autres.
+static func trajet_faisceau(a: Vector3, b: Vector3, y_axe: float, rang: int) -> PackedVector3Array:
+	var pts := PackedVector3Array([a])
+	var d := a.distance_to(b)
+	var ecart := Vector3(cos(rang * 2.4), sin(rang * 2.4), 0.0) * ECART_FAISCEAU * (1.0 + float(rang % 5))
+	if d < 0.8 or (absf(a.x) < 0.3 and absf(b.x) < 0.3 and absf(a.y - b.y) < 0.4 and d < 2.0):
+		pts.append((a + b) * 0.5 + Vector3(0.0, -minf(0.04 + 0.03 * d, 0.15), 0.0))   # il pend un peu
+	else:
+		var axe_a := Vector3(0.0, y_axe, a.z) + ecart
+		var axe_b := Vector3(0.0, y_axe, b.z) + ecart
+		if a.distance_to(axe_a) > 0.15:
+			pts.append(a.lerp(axe_a, 0.85) + ecart)
+		if axe_a.distance_to(axe_b) > 0.3:
+			pts.append(axe_a)
+			pts.append(axe_b)
+		if b.distance_to(axe_b) > 0.15:
+			pts.append(b.lerp(axe_b, 0.85) + ecart)
+	pts.append(b)
+	return pts
+
+
+## Chaque fil (dont les deux bouts existent) devient une pièce « fil » qui pèse, le long de son vrai trajet.
+## Structure illisible : erreur ; bout introuvable : le fil est seulement ignoré (fils_ignores).
 func _aplatir_fils() -> void:
+	fils_lus = []
+	fils_ignores = []
 	var c = donnees.get("circuits", null)
 	if c == null:
 		return
 	if not c is Dictionary or not (c as Dictionary).get("fils", []) is Array:
 		erreurs.append("section « circuits » illisible")
 		return
+	var y_axe := 0.0   # l'axe du vaisseau (repère du plan : il passe par le cockpit) ; il ne bouge pas quand on pose une pièce
 	var vus := {}
+	var rang := 0
 	for f in fils():
 		if not f is Dictionary or not f.has("id") or not f.has("de") or not f.has("vers"):
 			erreurs.append("circuits : un fil sans « id », « de » ou « vers »")
@@ -428,18 +614,71 @@ func _aplatir_fils() -> void:
 			erreurs.append("circuits : fil « %s » en double" % id)
 			continue
 		vus[id] = true
-		var a := pieces_de_l_element(String(f["de"]), TYPES_SOURCES)
-		var b := pieces_de_l_element(String(f["vers"]), TYPES_CIBLES)
-		if a.is_empty() or b.is_empty():
+		var de := String(f["de"])
+		var vers := String(f["vers"])
+		var td := type_electrique(de)
+		var tv := type_electrique(vers)
+		if td == "" or tv == "":
+			fils_ignores.append({"id": id, "de": de, "vers": vers, "raison": "il %s « %s », qui n'est plus un appareil électrique du vaisseau"
+				% ["part de" if td == "" else "va vers", de if td == "" else vers]})
 			continue
-		var depart: Vector3 = a[0]["point"]
-		var arrivee: Vector3 = b[0]["point"]
-		var q := {"id": "circuits/" + id, "type": "fil", "fil": id, "depart": depart, "arrivee": arrivee,
-			"masse_kg": Catalogue.MASSE_FIL_KG_M * depart.distance_to(arrivee), "point": (depart + arrivee) * 0.5,
+		var office := bornes_d_office(td, tv)
+		var bd := String(f.get("borne_de", office[0] if not office.is_empty() else ""))
+		var bv := String(f.get("borne_vers", office[1] if not office.is_empty() else ""))
+		if not (BORNES[td] as Array).has(bd) or not (BORNES[tv] as Array).has(bv) or not bornes_compatibles(bd, bv):
+			fils_ignores.append({"id": id, "de": de, "vers": vers, "raison": "ses bornes (%s → %s) ne vont pas ensemble" % [bd, bv]})
+			continue
+		var genre := genre_fil(bd, bv)
+		var section := float(f.get("section_mm2", SECTION_DONNEES if genre == "donnees" else SECTION_COURANT))
+		section = clampf(section, 0.05, 50.0)
+		var a: Vector3 = point_borne(de, bd)
+		var b: Vector3 = point_borne(vers, bv)
+		var pts := PackedVector3Array()
+		var choisis = f.get("points", [])
+		if choisis is Array and not (choisis as Array).is_empty():
+			pts.append(a)
+			for x in choisis:
+				var v = _point_du_trajet(x)
+				if v != null:
+					pts.append(v)
+			pts.append(b)
+		else:
+			pts = trajet_faisceau(a, b, y_axe, rang)
+			rang += 1
+		var trajet := trajet_lisse(pts)
+		var longueur := maxf(longueur_trajet(trajet), 0.01)
+		var lu := {"id": id, "de": de, "vers": vers, "type_de": td, "type_vers": tv, "borne_de": bd, "borne_vers": bv,
+			"genre": genre, "section_mm2": section, "fusible_a": maxf(float(f.get("fusible_a", 0.0)), 0.0),
+			"couleur": String(f.get("couleur", _couleur_d_office(td, bd, genre))), "trajet": trajet, "points": pts,
+			"longueur": longueur, "diametre": diametre_fil(section), "auto": not (choisis is Array and not (choisis as Array).is_empty())}
+		fils_lus.append(lu)
+		var q := {"id": "circuits/" + id, "type": "fil", "fil": id, "trajet": trajet, "depart": a, "arrivee": b,
+			"masse_kg": kg_par_m(section) * longueur, "point": trajet[trajet.size() / 2],
 			"nom": "fil « %s »" % id, "articulation": ""}
 		q["masse_calculee"] = Catalogue.masse_piece(q)
 		q["base"] = Basis.IDENTITY
 		pieces.append(q)
+	_masse_cache = null
+
+
+static func _couleur_d_office(type_de: String, borne_de: String, genre: String) -> String:
+	if genre == "donnees":
+		return "bleu"
+	if type_de == "batterie":
+		return "rouge"
+	if type_de == "capteur":
+		return "jaune"
+	return "blanc"
+
+
+## Un point de trajet écrit dans le plan : [x, y, z] ou {"p": [x, y, z], …}.
+static func _point_du_trajet(x) -> Variant:
+	var v = x.get("p", null) if x is Dictionary else x
+	if v is Array and (v as Array).size() == 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	if v is Vector3:
+		return v
+	return null
 
 
 # =====================================================================

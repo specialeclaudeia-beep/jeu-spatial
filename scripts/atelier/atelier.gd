@@ -73,7 +73,8 @@ const AIDE_POUTRE := "Clic : départ, clic : arrivée (les poutres s'enchaînent
 const AIDE_REMPLIR := "Clic sur une zone verte : la remplir (une zone déjà remplie prend ces réglages)   ·   M : symétrie   ·   Échap ou clic droit : arrêter"
 const AIDE_DEPLACER := "Clic : poser le connecteur là   ·   Ctrl : sans la grille   ·   Maj : le long d'un axe   ·   Échap ou clic droit : annuler"
 const AIDE := "Molette (ou Alt + clic) : tourner   ·   Maj + molette : déplacer   ·   Roulette : zoom   ·   Clic : choisir (Ctrl : plusieurs)   ·   I : salle à part   ·   G : déplacer la pièce   ·   Maj + D : dupliquer   ·   Suppr : enlever   ·   Ctrl + Z / Ctrl + Y : annuler / refaire   ·   M : symétrie   ·   Ctrl + S : enregistrer"
-const AIDE_FIL := "Clic sur un point bleu (propulseur, moteur ou voyant) : tirer le fil   ·   M : symétrie (le fil va aussi à la jumelle)   ·   Échap ou clic droit : arrêter"
+const AIDE_FIL := "Clic sur un point bleu (batterie, bouton, levier, voyant, capteur, ordinateur, propulseur) : tirer le fil   ·   M : symétrie (le fil va aussi à la jumelle)   ·   Échap ou clic droit : arrêter"
+const AIDE_CHEMIN := "Clic sur une paroi (ou à l'intérieur) : le fil passe par là   ·   Retour arrière : enlever le dernier point   ·   Échap ou clic droit : fini"
 const AIDE_DRONE := "DRONE : Z Q S D pour voler, A / E pour descendre / monter, Maj : plus vite, molette : avancer, clic molette en glissant : regarder   ·   menu Caméra ▾ : quitter le drone"
 const AIDE_POSE := "Clic : poser (Maj + clic : en poser d'autres)   ·   R / T / E : tourner de 15° (Maj : dans l'autre sens)   ·   Ctrl : sans la grille de 10 cm   ·   M : symétrie   ·   Échap ou clic droit : annuler"
 
@@ -172,6 +173,7 @@ var _fils_visuel: Node3D                 # étape 9 : les fils, vus à travers l
 var _cibles_visuel: Node3D               # étape 9 : pendant « Tirer un fil », ce qu'on peut relier (points bleus)
 var _fleches_essai: Node3D               # étape 9 : « Essayer » un bouton : les poussées de ce qu'il commande
 var fil_en_cours := {}                   # étape 9 : outil « Tirer un fil » : {"de": id, "survol": id} ; vide : aucun
+var chemin_fil := {}                     # 09/12 : outil « Tracer son chemin » : {"id": fil} ; vide : aucun
 var capture_touche := {}                 # étape 9 : {"id", "cle"} : la prochaine touche appuyée devient celle-là
 var essai_circuit := ""                  # étape 9 : le bouton (ou levier) qu'on essaie dans le hangar
 var _materiaux_parois := {}              # couleur → matériau
@@ -418,6 +420,14 @@ func boite_vaisseau() -> AABB:
 		if not m.is_visible_in_tree() or m.mesh == null:
 			continue
 		var bm: AABB = m.global_transform * m.get_aabb()
+		if m.has_meta("fils"):
+			# fils : leurs vrais points (la boîte d'un fil penché, tournée avec l'aile, déborderait beaucoup)
+			var pts := m.global_transform * (m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			if pts.is_empty():
+				continue
+			bm = AABB(pts[0], Vector3.ZERO)
+			for q in pts:
+				bm = bm.expand(q)
 		b = bm if premiere else b.merge(bm)
 		premiere = false
 	return b
@@ -1339,6 +1349,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif b.button_index == MOUSE_BUTTON_RIGHT and b.pressed and not fil_en_cours.is_empty():
 			finir_fil()
 			get_viewport().set_input_as_handled()
+		elif b.button_index == MOUSE_BUTTON_RIGHT and b.pressed and not chemin_fil.is_empty():
+			finir_chemin()
+			get_viewport().set_input_as_handled()
 	elif e is InputEventMouseMotion:
 		_souris = (e as InputEventMouseMotion).position
 		_demande_survol = _souris
@@ -1358,6 +1371,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					finir_pose()
 				elif not fil_en_cours.is_empty():
 					finir_fil()
+				elif not chemin_fil.is_empty():
+					finir_chemin()
 				elif selection.is_empty() and not salle.is_empty():
 					sortir_salle()
 				else:
@@ -1384,7 +1399,11 @@ func _unhandled_input(e: InputEvent) -> void:
 				if ctrl:
 					enregistrer()
 			KEY_DELETE, KEY_BACKSPACE:
-				supprimer_selection()
+				if not chemin_fil.is_empty():
+					if k.keycode == KEY_BACKSPACE:
+						edition.enlever_point_fil(String(chemin_fil["id"]))
+				else:
+					supprimer_selection()
 			KEY_G:
 				deplacer_selection()
 			KEY_D:
@@ -1424,6 +1443,8 @@ func _physics_process(_delta: float) -> void:
 			valider_trace()
 		elif not fil_en_cours.is_empty():
 			cliquer_fil(pos)
+		elif not chemin_fil.is_empty():
+			cliquer_chemin(pos)
 		else:
 			var id := piece_sous(pos)
 			var genre := "ajout" if analyse.ajouts.has(id) else "piece"
@@ -2462,6 +2483,9 @@ func verifier_flottantes() -> void:
 ## Ce que touche une pièce posée (ids des pièces du chasseur ou des autres pièces posées).
 func contacts_de(id: String, espace: PhysicsDirectSpaceState3D) -> Array:
 	var e: Dictionary = analyse.ajouts[id]
+	# (09/12 : rangée d'office dans la baie d'avionique, fixée à elle)
+	if bool(e.get("dedans", false)) and String(e.get("fixe_a", "")) != "" and analyse.a_piece(String(e["fixe_a"])):
+		return [String(e["fixe_a"])]
 	var bb := Analyse.boite_ajout(e)
 	var xf: Transform3D = corps.global_transform * vaisseau_pose.transformation_articulation(String(e.get("articulation", ""))) * Edition.xf_de(e)
 	var centre := xf * bb.get_center()
@@ -3873,7 +3897,8 @@ func fermer_fenetre_controle() -> void:
 # =====================================================================
 const COULEUR_FIL := Color(1.0, 0.85, 0.2)
 const COULEUR_FIL_CHOISI := Color(1.0, 0.45, 0.1)
-const RAYON_FIL := 0.008               # m : le trait d'un fil (dessin seulement)
+const RAYON_FIL := 0.006               # m : le tube du fil choisi (vu de loin ; le vrai fait 1 à 3 mm)
+const DessinFils = preload("res://scripts/atelier/dessin_fils.gd")
 const PIXELS_CIBLE := 28.0             # un clic à moins de 28 pixels d'un point bleu le choisit
 
 ## Point d'une pièce du plan (point de poussée, contact) là où on la voit : la pièce mobile qui la porte
@@ -3882,18 +3907,19 @@ func _point_affiche(p: Dictionary) -> Vector3:
 	return vaisseau_pose.transformation_articulation(String(p.get("articulation", ""))) * Catalogue.vecteur(p["point"])
 
 
-## Ce qu'un fil peut relier : {id de l'élément → point (repère du plan)} (moteurs, propulseurs, voyants).
+## Ce qu'un fil peut relier : {id de l'élément → point (repère du plan)} (tous les appareils électriques).
 func cibles_possibles() -> Dictionary:
 	var d := {}
 	for p in plan.pieces:
-		if Plan.TYPES_CIBLES.has(String(p.get("type", ""))):
+		if Plan.TYPES_ELECTRIQUES.has(String(p.get("type", ""))):
 			var id := String(p.get("ajout", p["id"]))
 			if not d.has(id):
 				d[id] = _point_affiche(p)
 	return d
 
 
-## Les fils : un trait jaune de chaque contact à ce qu'il commande (orange : ceux de ce qui est choisi).
+## Les fils : leurs vrais tubes sont dans le dessin du vaisseau ; ici, un trait fin qui suit chacun, vu à travers la
+## coque (orange : ceux de ce qui est choisi), et les points de passage du fil choisi.
 func _refaire_fils() -> void:
 	if _fils_visuel == null or analyse == null:
 		return
@@ -3904,14 +3930,36 @@ func _refaire_fils() -> void:
 		_fils_visuel.visible = case_fils.button_pressed
 	var choisi := String(selection.get("id", ""))
 	var genre := String(selection.get("genre", ""))
-	for f in analyse.fils():
-		var a: Array = plan.pieces_de_l_element(String(f["de"]), Plan.TYPES_SOURCES)
-		var b: Array = plan.pieces_de_l_element(String(f["vers"]), Plan.TYPES_CIBLES)
-		if a.is_empty() or b.is_empty():
-			continue
-		var orange := (genre == "fil" and choisi == String(f["id"])) or (genre == "ajout" and (choisi == String(f["de"]) or choisi == String(f["vers"])))
-		_fils_visuel.add_child(_trait(_point_affiche(a[0]), _point_affiche(b[0]), COULEUR_FIL_CHOISI if orange else COULEUR_FIL,
-			RAYON_FIL * (1.6 if orange else 1.0)))
+	for f in plan.fils_lus:
+		var orange := (genre == "fil" and choisi == String(f["id"])) or (genre == "ajout" and (choisi == String(f["de"]) or choisi == String(f["vers"]))) \
+			or (not chemin_fil.is_empty() and String(chemin_fil["id"]) == String(f["id"]))
+		var c: Color = COULEUR_FIL_CHOISI if orange else (Plan.COULEURS_FIL.get(String(f["couleur"]), COULEUR_FIL) as Color)
+		if not orange:
+			c.a = 0.45
+		_fils_visuel.add_child(DessinFils.trait_a_travers(f["trajet"], c))
+		if orange:
+			# le tube, assez gros pour être vu de loin
+			var nf := DessinFils.noeud([f], RAYON_FIL)
+			for mi in nf.get_children():
+				(mi as MeshInstance3D).material_override = _matiere_fil_choisi()
+			_fils_visuel.add_child(nf)
+		if genre == "fil" and choisi == String(f["id"]) or (not chemin_fil.is_empty() and String(chemin_fil["id"]) == String(f["id"])):
+			var pts: PackedVector3Array = f["points"]
+			for k in range(1, pts.size() - 1):
+				if bool(f["auto"]):
+					break
+				var b := _boule_cg(0.018, Color(1.0, 0.9, 0.3))
+				b.position = pts[k]
+				_fils_visuel.add_child(b)
+
+
+func _matiere_fil_choisi() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = COULEUR_FIL_CHOISI
+	m.no_depth_test = true
+	m.render_priority = 2
+	return m
 
 
 static func _trait(a: Vector3, b: Vector3, couleur: Color, rayon: float) -> MeshInstance3D:
@@ -3966,33 +4014,28 @@ func capturer_touche(k: InputEventKey) -> void:
 		code = ("p:%d" % k.physical_keycode) if k.physical_keycode >= KEY_SPECIAL else Commandes.code_depuis_evenement(k)
 		var refus: String = edition.touche_permise(code, id, cle)
 		if refus != "":
-			montrer_avis("Touche %s refusée : %s. Choisis-en une autre (pavé numérique, F5 à F12…)." % [Analyse.nom_touche_court(code), refus], 8.0)
+			montrer_avis("Touche %s refusée : %s. Choisis-en une autre (le pavé numérique est libre)." % [Analyse.nom_touche_court(code), refus], 8.0)
 			choisir("ajout", id, true)
 			return
 	edition.regler(id, cle, code)
 	montrer_avis("Touche de « %s » : %s." % [analyse.nom_element(id), Analyse.nom_touche_court(code) if code != "" else "aucune (clic dessus depuis le cockpit)"])
 
 
-## La partie « fils » de la fiche d'un bouton, d'un levier ou d'un voyant.
+## La partie « fils » de la fiche d'un appareil électrique (bouton, levier, voyant, batterie, capteur, ordinateur).
 func _outils_circuit(id: String, modele_piece: String) -> void:
 	fiche_outils.add_child(Style.label("FILS", 11, Style.TEXTE_DOUX))
 	var c = analyse.v.circuits
-	if modele_piece == "voyant":
-		var arrivent: Array = c.fils_vers(id + "/contact") if c != null else []
-		if arrivent.is_empty():
-			var l := Style.label("Aucun fil n'y arrive : choisis un bouton, puis « Tirer un fil » jusqu'à ce voyant.", 13, Style.TEXTE_DOUX)
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			fiche_outils.add_child(l)
-		for f in arrivent:
-			_ligne_fil(f, "← " + analyse.nom_bout(String(f["de"])))
-		return
-	var partent: Array = c.fils_de(id) if c != null else []
-	for f in partent:
-		_ligne_fil(f, "→ " + analyse.nom_bout(String(f["vers"])))
+	var touche: Array = c.fils_de_l_element(id) if c != null else []
+	if touche.is_empty():
+		var l := Style.label("Aucun fil : « Tirer un fil » puis clique sur ce qu'il faut relier (la batterie lui donne du courant ; sa sortie va vers un propulseur ou un voyant).", 13, Style.TEXTE_DOUX)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		fiche_outils.add_child(l)
+	for f in touche:
+		_ligne_fil(f, analyse._bouts_txt(f))
 	var boutons := HBoxContainer.new()
 	boutons.add_theme_constant_override("separation", 4)
 	fiche_outils.add_child(boutons)
-	_bouton_fiche("Tirer un fil (clic sur ce qu'il commande)", func(): commencer_fil(id), boutons)
+	_bouton_fiche("Tirer un fil (clic sur l'autre bout)", func(): commencer_fil(id), boutons)
 	# relier sans viser : la liste de tout ce qu'on peut relier (les propulseurs du chasseur n'ont pas de dessin)
 	var menu := MenuButton.new()
 	menu.text = "Relier à ▾"
@@ -4010,92 +4053,145 @@ func _outils_circuit(id: String, modele_piece: String) -> void:
 	pm.id_pressed.connect(func(k): relier_a(id, String(cibles[k][1])))
 	menu.disabled = cibles.is_empty()
 	boutons.add_child(menu)
-	if not partent.is_empty() and not Capteurs.est_capteur(modele_piece):
+	if modele_piece in ["bouton", "levier"] and not touche.is_empty():
 		var essai := Style.bouton("■  Arrêter l'essai" if essai_circuit == id else "▶  Essayer (ce qu'il fait à fond)", 13)
 		essai.pressed.connect(func(): essayer_circuit("" if essai_circuit == id else id))
 		fiche_outils.add_child(essai)
 
 
-## Une ligne de fil dans la fiche : où il va, sa puissance, inversé, et l'enlever.
+## Une ligne de fil dans la fiche : ses deux bouts, le courant qui y passe, et l'enlever.
 func _ligne_fil(f: Dictionary, texte: String) -> void:
 	var ligne := HBoxContainer.new()
 	ligne.add_theme_constant_override("separation", 4)
-	var l := Style.label(texte, 13, Style.ACCENT)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.clip_text = true
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	l.custom_minimum_size = Vector2(110, 0)
-	l.tooltip_text = texte
-	ligne.add_child(l)
+	var b := Style.bouton(texte, 13)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.clip_text = true
+	b.custom_minimum_size = Vector2(110, 0)
+	b.tooltip_text = texte + " : clic pour le choisir (trajet, section, fusible)"
 	var fid := String(f["id"])
-	var s := SpinBox.new()
-	s.min_value = 0.0
-	s.max_value = 100.0
-	s.step = 5.0
-	s.value = 100.0 * float(f["gain"])
-	s.suffix = "%"
-	s.custom_minimum_size = Vector2(84, 0)
-	s.tooltip_text = "Puissance : la part de la poussée maximale quand le bouton est appuyé"
-	s.value_changed.connect(func(x): edition.regler_fil(fid, "gain", x / 100.0))
-	ligne.add_child(s)
-	var inv := _case("Inversé", bool(f["inverse"]), func(on): edition.regler_fil(fid, "inverse", on))
-	inv.tooltip_text = "Inversé : il pousse quand on n'appuie PAS"
-	ligne.add_child(inv)
+	b.pressed.connect(func(): choisir("fil", fid))
+	ligne.add_child(b)
+	var l := Style.label("données" if f["genre"] == "donnees" else "%s A" % Analyse.nombre(absf(float(f["courant"])), 2), 12, Style.TEXTE_DOUX)
+	ligne.add_child(l)
 	var x := Style.bouton("✕", 13)
 	x.tooltip_text = "Enlever ce fil"
 	x.pressed.connect(func(): edition.delier([fid]))
 	ligne.add_child(x)
 	fiche_outils.add_child(ligne)
-	if f.has("mesure"):
-		_ligne_condition(f)
 
 
-## 09/12/2026 : un fil qui part d'un capteur : quelle mesure, au-dessus ou en dessous, de quel seuil.
-func _ligne_condition(f: Dictionary) -> void:
-	var fid := String(f["id"])
-	var ligne := HBoxContainer.new()
-	ligne.add_theme_constant_override("separation", 4)
-	var l := Style.label("  quand", 13, Style.TEXTE_DOUX)
-	ligne.add_child(l)
-	var mesures: Array = analyse.v.circuits.mesures_de(String(f["de"])) if analyse.v.circuits != null else []
-	var om := OptionButton.new()
-	om.focus_mode = Control.FOCUS_NONE
-	for k in mesures.size():
-		om.add_item(String(mesures[k]), k)
-	om.selected = maxi(mesures.find(String(f["mesure"])), 0)
-	om.tooltip_text = "La mesure du capteur qui commande ce fil (son nom pour HELIOS-9)"
-	om.item_selected.connect(func(k): edition.regler_fil(fid, "mesure", String(mesures[k])))
-	ligne.add_child(om)
-	var sens := OptionButton.new()
-	sens.focus_mode = Control.FOCUS_NONE
-	sens.add_item("en dessous de", 0)
-	sens.add_item("au-dessus de", 1)
-	sens.selected = 1 if bool(f["au_dessus"]) else 0
-	sens.item_selected.connect(func(k): edition.regler_fil(fid, "au_dessus", k == 1))
-	ligne.add_child(sens)
-	var s := SpinBox.new()
-	s.min_value = -100000.0
-	s.max_value = 1.0e9
-	s.step = 0.1
-	s.allow_greater = true
-	s.allow_lesser = true
-	s.value = float(f["seuil"])
-	s.custom_minimum_size = Vector2(96, 0)
-	s.tooltip_text = "Le seuil : le fil porte 1 quand la mesure le passe, sinon 0"
-	s.value_changed.connect(func(x): edition.regler_fil(fid, "seuil", x))
-	ligne.add_child(s)
-	fiche_outils.add_child(ligne)
-
-
-## La fiche d'un fil : ses réglages, et l'enlever.
+## La fiche d'un fil : son chemin, sa section, son fusible, sa couleur, et l'enlever.
 func _outils_fil(id: String) -> void:
 	var f: Dictionary = analyse.fil(id)
 	if not f.is_empty():
+		fiche_outils.add_child(Style.label("SON CHEMIN", 11, Style.TEXTE_DOUX))
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		fiche_outils.add_child(h)
+		if chemin_fil.is_empty() or String(chemin_fil["id"]) != id:
+			_bouton_fiche("Tracer son chemin (clic sur les parois)", func(): commencer_chemin(id), h)
+		else:
+			_bouton_fiche("■  Fini (Échap)", finir_chemin, h)
+		if not bool(f["auto"]):
+			_bouton_fiche("Le remettre dans le faisceau", func(): edition.enlever_point_fil(id, true), h)
 		fiche_outils.add_child(Style.label("RÉGLAGES DU FIL", 11, Style.TEXTE_DOUX))
-		_ligne_fil(f, "Puissance, inversé")
-		var b := _bouton_fiche("Choisir le départ (%s)" % analyse.nom_bout(String(f["de"])), func(): choisir("ajout", String(f["de"])))
+		var g := GridContainer.new()
+		g.columns = 2
+		fiche_outils.add_child(g)
+		g.add_child(Style.label("Section", 13))
+		var os := OptionButton.new()
+		os.focus_mode = Control.FOCUS_NONE
+		for k in Plan.SECTIONS.size():
+			os.add_item("%s mm²" % Analyse.nombre(float(Plan.SECTIONS[k]), 2), k)
+		os.selected = maxi(Plan.SECTIONS.find(float(f["section_mm2"])), 0)
+		os.item_selected.connect(func(k): edition.regler_fil(id, "section_mm2", float(Plan.SECTIONS[k])))
+		g.add_child(os)
+		if f["genre"] == "courant":
+			g.add_child(Style.label("Fusible", 13))
+			var sf := SpinBox.new()
+			sf.min_value = 0.0
+			sf.max_value = 50.0
+			sf.step = 0.5
+			sf.value = float(f["fusible_a"])
+			sf.suffix = "A"
+			sf.tooltip_text = "0 : pas de fusible. Il grille quand le courant le dépasse trop longtemps (et protège le fil)."
+			sf.value_changed.connect(func(x): edition.regler_fil(id, "fusible_a", x))
+			g.add_child(sf)
+			for bout in [["borne_de", "de", "Borne de départ"], ["borne_vers", "vers", "Borne d'arrivée"]]:
+				var t: String = plan.type_electrique(String(f[bout[1]]))
+				var bornes: Array = Plan.BORNES.get(t, [])
+				if bornes.size() <= 1:
+					continue
+				g.add_child(Style.label(String(bout[2]), 13))
+				var ob := OptionButton.new()
+				ob.focus_mode = Control.FOCUS_NONE
+				for k in bornes.size():
+					ob.add_item(String(Analyse.NOMS_BORNES.get(String(bornes[k]), bornes[k])), k)
+				ob.selected = maxi(bornes.find(String(f[bout[0]])), 0)
+				var cle := String(bout[0])
+				ob.item_selected.connect(func(k): edition.regler_fil(id, cle, String(bornes[k])))
+				g.add_child(ob)
+		g.add_child(Style.label("Couleur de la gaine", 13))
+		var oc := OptionButton.new()
+		oc.focus_mode = Control.FOCUS_NONE
+		var couleurs: Array = Plan.COULEURS_FIL.keys()
+		for k in couleurs.size():
+			oc.add_item(String(couleurs[k]), k)
+		oc.selected = maxi(couleurs.find(String(f["couleur"])), 0)
+		oc.item_selected.connect(func(k): edition.regler_fil(id, "couleur", String(couleurs[k])))
+		g.add_child(oc)
+		var b := _bouton_fiche("Choisir le départ (%s)" % analyse.nom_bout(String(f["de"])), func(): choisir("ajout" if analyse.ajouts.has(String(f["de"])) else "piece", String(f["de"])))
 		b.clip_text = true
 	_bouton_fiche("Enlever ce fil   (Suppr)", supprimer_selection)
+
+
+## L'outil « Tracer son chemin » d'un fil : chaque clic sur une paroi (ou dans le vide, à la profondeur du point
+## d'avant) ajoute un point de passage ; Retour arrière enlève le dernier ; Échap ou clic droit : fini.
+func commencer_chemin(id: String) -> void:
+	finir_pose()
+	finir_trace()
+	finir_fil()
+	chemin_fil = {"id": id}
+	aide.text = AIDE_CHEMIN
+	choisir("fil", id, true)
+	montrer_avis("Tracer le chemin du fil : clique sur les parois du vaisseau (ou à l'intérieur) pour le faire passer par là. Retour arrière : enlever le dernier point. Échap : fini.", 10.0)
+
+
+func finir_chemin() -> void:
+	if chemin_fil.is_empty():
+		return
+	var id := String(chemin_fil["id"])
+	chemin_fil = {}
+	if aide != null:
+		aide.text = AIDE_DRONE if camera != null and camera.drone else AIDE
+	if analyse.fils().any(func(f): return f["id"] == id):
+		choisir("fil", id, true)
+
+
+## Le point de passage sous la souris (repère du plan) : sur une paroi, décollé de la moitié du fil ; sinon dans le
+## vide, à la profondeur du dernier point.
+func point_de_chemin(pos: Vector2) -> Variant:
+	var f: Dictionary = analyse.fil(String(chemin_fil.get("id", "")))
+	if f.is_empty():
+		return null
+	var inv := corps.global_transform.affine_inverse()
+	var r := _rayon(pos)
+	if not r.is_empty():
+		var n: Vector3 = (inv.basis * (r["normal"] as Vector3)).normalized()
+		return inv * (r["position"] as Vector3) + n * (float(f["diametre"]) * 0.5 + 0.002)
+	var pts: PackedVector3Array = f["points"]
+	var dernier: Vector3 = corps.global_transform * pts[pts.size() - 2]
+	var o := camera.project_ray_origin(pos)
+	var d := camera.project_ray_normal(pos)
+	return inv * (o + d * maxf((dernier - o).dot(d), 0.3))
+
+
+func cliquer_chemin(pos: Vector2) -> void:
+	var p = point_de_chemin(pos)
+	if p == null:
+		finir_chemin()
+		return
+	edition.ajouter_point_fil(String(chemin_fil["id"]), p)
 
 
 func relier_a(de: String, vers: String) -> void:
@@ -4104,7 +4200,7 @@ func relier_a(de: String, vers: String) -> void:
 		montrer_avis("Impossible : %s." % refus)
 		return
 	var ids: Array = edition.relier(de, vers, symetrie)
-	montrer_avis("%s relié à %s%s (Ctrl + Z pour annuler)." % [analyse.nom_element(de), analyse.nom_bout(vers),
+	montrer_avis("%s relié à %s%s (Ctrl + Z pour annuler)." % [analyse.nom_bout(de), analyse.nom_bout(vers),
 		" et à sa jumelle" if ids.size() > 1 else ""])
 
 
@@ -4115,7 +4211,7 @@ func commencer_fil(de: String) -> void:
 	fil_en_cours = {"de": de, "survol": ""}
 	aide.text = AIDE_FIL
 	_maj_cibles()
-	montrer_avis("Tirer un fil depuis « %s » : clique sur un point bleu (propulseur, moteur ou voyant). Échap pour arrêter." % analyse.nom_element(de), 8.0)
+	montrer_avis("Tirer un fil depuis « %s » : clique sur un point bleu (ce qu'il faut relier). Échap pour arrêter." % analyse.nom_bout(de), 8.0)
 
 
 func finir_fil() -> void:
@@ -4168,7 +4264,7 @@ func cible_sous(pos: Vector2) -> String:
 func cliquer_fil(pos: Vector2) -> void:
 	var cible := cible_sous(pos)
 	if cible == "":
-		montrer_avis("Clique sur un point bleu (un propulseur, un moteur ou un voyant), ou Échap pour arrêter.")
+		montrer_avis("Clique sur un point bleu (un appareil électrique), ou Échap pour arrêter.")
 		return
 	relier_a(String(fil_en_cours["de"]), cible)
 
@@ -4195,15 +4291,13 @@ func _refaire_essai() -> void:
 	if essai_circuit == "" or analyse.v.circuits == null:
 		return
 	var v = analyse.v
-	for f in v.circuits.fils_de(essai_circuit):
-		if bool(f["inverse"]):
-			continue
-		for cible in f["cibles"]:
+	for f in v.circuits.fils_de_l_element(essai_circuit):
+		for cible in analyse._cibles_commande(f):
 			for t in v.moteurs + v.rcs:
 				if String(t["id"]) != cible:
 					continue
 				var xf: Transform3D = vaisseau_pose.transformation_articulation(String(t["articulation"]))
-				var n: float = float(t["poussee_max"]) * float(f["gain"])
+				var n: float = float(t["poussee_max"])
 				_fleches_essai.add_child(fleche(xf * (t["pos_ref"] as Vector3), xf.basis * (t["dir_ref"] as Vector3), longueur_force(n),
 					Color(1.0, 0.3, 0.25), 1.0, true))
 	var e: Array = analyse.effet_composant(essai_circuit)

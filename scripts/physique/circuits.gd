@@ -1,59 +1,90 @@
 extends RefCounted
-## Atelier, étape 9 : L'ÉLECTRONIQUE du vaisseau. Des BOUTONS, des LEVIERS et des VOYANTS (pièces toutes
-## faites : scripts/atelier/pieces_toutes_faites.gd), et des FILS qui les relient à ce qu'ils commandent
-## (section « circuits » du plan : scripts/atelier/plan.gd). Vision Notion §2 : la liaison logique (ce fil
-## va de ce bouton à ce propulseur) est à part du trajet du câble ; un bouton peut commander plusieurs
-## appareils ; les commandes vont dans le cockpit.
+## L'ÉLECTRICITÉ du vaisseau (atelier, étape 9 ; vrai courant depuis le 09/12/2026, demande de Gwenaël : « que
+## l'électricité passe vraiment dedans, et que les signaux que les appareils émettent soient réalistes »).
 ##
-## Ce que fait chaque pièce (un signal va de 0 à 1 : ce ne sont pas encore des volts, l'alimentation
-## électrique viendra plus tard) :
-##   - BOUTON POUSSOIR : 1 tant qu'on appuie, 0 sinon ;
-##   - INTERRUPTEUR (bouton à bascule) : chaque appui fait passer de 0 à 1, ou de 1 à 0 ;
-##   - LEVIER : une valeur de 0 à 1 qui reste où on la met ; deux touches le poussent ou le tirent, à
-##     vitesse constante (« course_s » : le temps pour aller de 0 à 1) ;
-##   - FIL : porte le signal de son bouton (ou levier) à un moteur, un propulseur ou un voyant, avec deux
-##     réglages : « gain » (la part de la poussée maximale quand le signal vaut 1 : un fil à 0,5 ne fait
-##     pousser qu'à moitié) et « inverse » (le signal est retourné : 1 − signal, le propulseur pousse quand on
-##     n'appuie PAS) ;
-##   - quand plusieurs fils arrivent au même appareil, c'est le plus fort qui compte (comme deux interrupteurs
-##     en parallèle sur une même lampe) ;
-##   - VOYANT : sa lampe s'allume avec le signal qui y arrive. La lampe d'un bouton montre s'il est
-##     enclenché, celle d'un levier où il en est.
-##   - CAPTEUR (09/12/2026 : les capteurs de l'étape 10, scripts/physique/capteurs.gd) : un fil peut aussi partir
-##     d'un capteur. Il porte 1 quand la mesure choisie (« mesure » : son nom HEL, radar1, accel1_y…) passe
-##     au-dessus (« au_dessus » vrai) ou en dessous d'un « seuil », sinon 0. Exemple : altimètre radar sous
-##     50 m → voyant rouge. Une mesure absente (radar qui ne voit pas le sol : −1) ne déclenche rien. Les
-##     capteurs sont lus 20 fois par seconde (comme les vrais boîtiers d'alarme), avec leur bruit.
+## Chaque appareil a des BORNES (scripts/atelier/plan.gd, BORNES) et chaque FIL est un vrai conducteur en cuivre
+## entre deux bornes : sa résistance vient de sa longueur et de sa section (R = ρ·L/S, ρ = 1,72·10⁻⁸ Ω·m). Le retour
+## du courant passe par la structure du vaisseau (la « masse », 0 V), comme dans les avions et les voitures.
+## À chaque changement (bouton, levier, alarme, batterie qui baisse), on calcule la tension de chaque borne avec les
+## lois de Kirchhoff (analyse nodale : la somme des courants qui arrivent à un point est nulle), puis le courant de
+## chaque fil. Ce que fait chaque appareil :
+##   - BATTERIE (borne plus) : une source de 25,6 à 28,6 V selon sa charge, avec sa résistance interne
+##     (0,5 Ω·Ah ÷ capacité : 20 mΩ pour 25 Ah). Elle se vide du courant qu'on lui tire ; vide, elle ne donne plus rien.
+##   - BOUTON (entrée, sortie) : un vrai contact. Fermé : 10 mΩ ; ouvert : plus rien ne passe. Poussoir : fermé tant
+##     qu'on appuie ; interrupteur : un appui ferme, un autre ouvre ; poussoir qui coupe : ouvert tant qu'on appuie.
+##   - LEVIER (alim, curseur) : un potentiomètre de 5 kΩ entre son alim et la masse ; le curseur donne une part de la
+##     tension d'alim (0 % tiré à fond, 100 % poussé à fond).
+##   - VOYANT (plus) : une lampe 28 V / 1,2 W (653 Ω) ; elle brille selon la puissance qu'elle reçoit.
+##   - MOTEUR, PROPULSEUR (commande) : l'entrée de leur commande (10 kΩ) ; poussée = (tension − 2 V) ÷ 22 V, entre 0
+##     et 1 : 24 V et plus, plein gaz ; moins de 2 V, arrêt (une petite tension parasite ne fait rien partir).
+##   - CAPTEUR (alim, analogique, alarme) : il lui faut au moins 18 V sur son alim (il consomme quelques watts). Sa
+##     sortie ANALOGIQUE donne 0 à 5 V selon sa mesure (son échelle : ECHELLES), par une résistance de 100 Ω ; sa
+##     sortie ALARME donne le + de son alim (interrupteur électronique de 0,5 Ω) quand la mesure passe le seuil,
+##     comme le « contact de hauteur de décision » d'un radioaltimètre d'avion. Lu 20 fois par seconde.
+##   - ORDINATEUR (alim) : il consomme 2 W par kg et s'arrête sous 18 V.
+## Les bornes « bus » portent des données (scripts/helios9/ordinateurs_bord.gd) : elles ne comptent pas ici, mais
+## reseau_de() dit quels propulseurs et quels capteurs un ordinateur peut atteindre par ses câbles.
+## FUSIBLES : un fil qui a un fusible (fusible_a) le grille quand le courant le dépasse trop longtemps (I²t : à 2 fois
+## son calibre, en 1/3 de seconde ; à 10 fois, en 10 ms). Un fil grillé ne conduit plus.
 ##
-## Un moteur ou un propulseur relié par un fil n'obéit plus qu'à ses fils : le calcul des poussées du pilote
-## (gaz, stabilisateur, pilote automatique : scripts/physique/vaisseau_physique.gd) ne s'en sert plus. Il
-## pousse vraiment, à sa vraie place : la force et le couple viennent de là, comme pour tous les autres. Un
-## moteur suit son niveau en un petit temps de réponse (comme avec les gaz), un petit propulseur tout de suite.
+## Un moteur ou un propulseur dont la borne « commande » est reliée n'obéit plus qu'à elle : le calcul des poussées
+## du pilote (scripts/physique/vaisseau_physique.gd) ne s'en sert plus (comme avant).
 
 const Plan = preload("res://scripts/atelier/plan.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
-## Les capteurs reliés par un fil sont lus tous les 1/20 s.
-const PERIODE_CAPTEURS := 0.05
+const PERIODE_CAPTEURS := 0.05      # s : capteurs lus 20 fois par seconde
+const PERIODE_CALCUL := 0.25        # s : le calcul est refait au moins 4 fois par seconde (la batterie baisse)
+const RHO_CUIVRE := 1.72e-8         # Ω·m
+const R_CONTACT := 0.002            # Ω : chaque bout de fil (cosse)
+const R_FERME := 0.01               # Ω : contact d'un bouton fermé
+const G_FUITE := 1e-9               # S : un point relié à rien ne flotte pas (isolant parfait = 1 GΩ)
+const R_POTENTIOMETRE := 5000.0
+const R_LAMPE := 653.0              # Ω : 28 V / 1,2 W
+const P_LAMPE := 1.2
+const R_COMMANDE := 10000.0         # Ω : entrée de commande d'un moteur ou d'un propulseur
+const V_MIN_COMMANDE := 2.0
+const V_PLEIN_COMMANDE := 24.0
+const V_MIN_ALIM := 18.0            # sous 18 V, un capteur ou un ordinateur s'arrête
+const R_SORTIE_ANALOGIQUE := 100.0
+const V_ANALOGIQUE := 5.0
+const R_ALARME := 0.5
+const E_VIDE := 25.6
+const E_PLEINE := 28.6
+const R_INTERNE_AH := 0.5           # Ω·Ah
+## Puissance de chaque capteur (W) : un radar émet, il consomme plus.
+const PUISSANCE_CAPTEUR := {"accelerometre": 1.5, "gyroscope": 3.0, "altimetre_radar": 12.0, "barometre": 1.0, "pitot": 8.0,
+	"thermometre": 0.5, "capteur_cabine": 2.0, "centrale_navigation": 25.0}
+## Échelle de la sortie analogique (0 V → bas, 5 V → haut), par capteur et par mesure (suffixe).
+const ECHELLES := {"accelerometre": [-100.0, 100.0], "gyroscope": [-400.0, 400.0], "altimetre_radar": [0.0, 1500.0],
+	"barometre": [0.0, 120.0], "pitot": [0.0, 500.0], "thermometre": [-100.0, 1000.0], "capteur_cabine": [0.0, 120.0],
+	"centrale_navigation:alt": [0.0, 20000.0], "centrale_navigation:vv": [-200.0, 200.0], "centrale_navigation:v": [0.0, 3000.0],
+	"centrale_navigation:tangage": [-180.0, 180.0], "centrale_navigation:roulis": [-180.0, 180.0]}
 
 const POUSSOIR := "poussoir"
 const INTERRUPTEUR := "interrupteur"
+const POUSSOIR_COUPE := "poussoir_coupe"
 
-var composants := {}       # id de l'élément (« bouton_1 ») → état : voir _composant()
+var composants := {}       # id de l'élément → son état (voir _composant)
 var ordre: Array = []      # les ids des composants, dans l'ordre du plan
-var fils: Array = []       # fils dont les deux bouts existent : {id, de, vers, gain, inverse, cibles, longueur}
-var fils_ignores: Array = []   # fils dont un bout n'existe pas : {id, de, vers, raison}
-var commandes := {}        # id d'un moteur ou d'un propulseur relié par un fil → true
-var niveaux := {}          # id d'un moteur ou d'un propulseur relié → niveau demandé par ses fils (0..1)
+var fils: Array = []       # fils dont les deux bouts existent (plan.fils_lus + courant, grille…)
+var fils_ignores: Array = []
+var commandes := {}        # id d'un moteur ou d'un propulseur dont la commande est reliée → true
+var niveaux := {}          # id d'un moteur ou d'un propulseur → niveau donné par sa commande (0..1)
 var etats := {}            # id du contact d'une pièce à lampe → {"actuel": 0..1, "poussee_max": 1.0} (lueurs du jeu)
-var _types_cibles := {}    # id d'une cible → son type (moteur, propulseur, voyant)
-var capteurs = null        # les capteurs du plan (scripts/physique/capteurs.gd), si un fil part d'un capteur
-var valeurs_capteurs := {} # nom HEL → dernière mesure lue (pour les fils qui partent d'un capteur)
-var _t_capteurs := 0.0     # temps depuis la dernière lecture
-var _canaux_capteur := {}  # id d'un capteur posé → [noms HEL de ses mesures]
-var _absent_possible := {} # nom HEL → vrai si −1 veut dire « pas de mesure » (radar)
+var tensions := {}         # « element|borne » → tension (V)
+var capteurs = null        # les capteurs du plan (scripts/physique/capteurs.gd), si un capteur est relié
+var valeurs_capteurs := {} # nom HEL → dernière mesure (capteurs alimentés seulement)
+var cablage_oblige := false   # plan de version 6 : HELIOS-9 ne voit que ce qui est relié par des câbles
+var _t_capteurs := 0.0
+var _t_calcul := 0.0
+var _sale := true
+var _noeuds := {}          # « element|borne » → numéro
+var _cibles := {}          # id d'un moteur / propulseur relié (élément) → [ids des pièces qui poussent]
+var _absent_possible := {} # nom HEL → vrai si −1 veut dire « pas de mesure »
+var _canaux_capteur := {}  # id d'un capteur → [{"hel", "suffixe", …}]
 
 
-## L'électronique d'un plan, ou null s'il n'en a pas (ni bouton, ni levier, ni voyant, ni fil).
+## L'électricité d'un plan, ou null s'il n'a aucun appareil électrique relié ni commande.
 static func pour(plan):
 	var c = load("res://scripts/physique/circuits.gd").new()
 	c._lire(plan)
@@ -63,91 +94,91 @@ static func pour(plan):
 
 
 func _lire(plan) -> void:
+	cablage_oblige = int(plan.donnees.get("version", 0)) >= 6
 	for c in Capteurs.du_plan(plan.pieces):
-		var noms := []
+		_canaux_capteur[String(c["id"])] = c["canaux"]
 		for k in c["canaux"]:
-			noms.append(String(k["hel"]))
 			if float(k["min"]) == -1.0:
 				_absent_possible[String(k["hel"])] = true
-		_canaux_capteur[String(c["id"])] = noms
+	# les commandes et les lampes existent même sans fil (on peut appuyer : rien ne s'allume)
 	for p in plan.pieces:
 		var t := String(p.get("type", ""))
-		if not (t in ["bouton", "levier", "voyant", "capteur"]):
-			continue
-		var id := String(p.get("ajout", p["id"]))
-		if composants.has(id):
-			continue
-		if t == "capteur":
-			continue   # (un capteur devient un composant seulement si un fil en part : plus bas)
-		composants[id] = _composant(p, id, t)
-		ordre.append(id)
-		etats[String(p["id"])] = {"actuel": 0.0, "poussee_max": 1.0}
-	for f in plan.fils():
-		if not f is Dictionary or not f.has("id") or not f.has("de") or not f.has("vers"):
-			continue
-		var de := String(f["de"])
-		var vers := String(f["vers"])
-		var a: Array = plan.pieces_de_l_element(de, Plan.TYPES_SOURCES)
-		var b: Array = plan.pieces_de_l_element(vers, Plan.TYPES_CIBLES)
-		if a.is_empty() or b.is_empty():
-			fils_ignores.append({"id": String(f["id"]), "de": de, "vers": vers,
-				"raison": ("il part de « %s », qui n'est ni un bouton ni un levier du vaisseau" % de) if a.is_empty() \
-					else ("il va vers « %s », qui n'est ni un moteur, ni un propulseur, ni un voyant du vaisseau" % vers)})
-			continue
-		var source := String(a[0].get("ajout", a[0]["id"]))
-		var mesure := ""
-		if String(a[0]["type"]) == "capteur":
-			var noms: Array = _canaux_capteur.get(source, [])
-			if noms.is_empty():
-				fils_ignores.append({"id": String(f["id"]), "de": de, "vers": vers, "raison": "le capteur « %s » ne mesure rien" % de})
-				continue
-			mesure = String(f.get("mesure", ""))
-			if not noms.has(mesure):
-				mesure = String(noms[0])   # (mesure absente ou d'un autre capteur : la première du capteur)
-			if not composants.has(source):
-				composants[source] = _composant(a[0], source, "capteur")
-				ordre.append(source)
-			if capteurs == null:
+		if t in ["batterie", "bouton", "levier", "voyant"]:
+			var id := String(p.get("ajout", p["id"]))
+			if not composants.has(id):
+				composants[id] = _composant(p, id, t)
+				ordre.append(id)
+				if t != "batterie":
+					etats[String(p["id"])] = {"actuel": 0.0, "poussee_max": 1.0}
+	fils_ignores = plan.fils_ignores.duplicate(true)
+	for lu in plan.fils_lus:
+		var f: Dictionary = (lu as Dictionary).duplicate()
+		f["resistance"] = RHO_CUIVRE * float(f["longueur"]) / (float(f["section_mm2"]) * 1e-6) + 2.0 * R_CONTACT
+		f["courant"] = 0.0
+		f["grille"] = false
+		f["chaleur"] = 0.0
+		for bout in [["de", "type_de"], ["vers", "type_vers"]]:
+			var id := String(f[bout[0]])
+			if not composants.has(id):
+				var a: Array = plan.pieces_de_l_element(id, Plan.TYPES_ELECTRIQUES)
+				composants[id] = _composant(a[0], id, String(f[bout[1]]))
+				ordre.append(id)
+				if String(f[bout[1]]) in ["moteur", "propulseur"]:
+					var qs := []
+					for q in a:
+						qs.append(String(q["id"]))
+					_cibles[id] = qs
+			if String(f[bout[1]]) == "capteur" and capteurs == null:
 				capteurs = Capteurs.new(plan.pieces)
-		var cibles := []
-		for q in b:
-			var qid := String(q["id"])
-			cibles.append(qid)
-			_types_cibles[qid] = String(q["type"])
-			if String(q["type"]) != "voyant":
-				commandes[qid] = true
-				niveaux[qid] = 0.0
-		var fi := {"id": String(f["id"]), "de": source, "vers": vers,
-			"gain": clampf(float(f.get("gain", 1.0)), 0.0, 1.0), "inverse": bool(f.get("inverse", false)), "cibles": cibles,
-			"longueur": (a[0]["point"] as Vector3).distance_to(b[0]["point"])}
-		if mesure != "":
-			fi["mesure"] = mesure
-			fi["seuil"] = float(f.get("seuil", 0.0))
-			fi["au_dessus"] = bool(f.get("au_dessus", true))
-		fils.append(fi)
-	pas(0.0)   # les fils inversés poussent dès le départ
+		fils.append(f)
+	# un moteur, un propulseur dont la commande est reliée par un fil de courant
+	for f in fils:
+		for bout in [["de", "borne_de"], ["vers", "borne_vers"]]:
+			if String(f[bout[1]]) == "commande":
+				for q in _cibles.get(String(f[bout[0]]), []):
+					commandes[q] = true
+					niveaux[q] = 0.0
+	_sale = true
+	pas(0.0)
 
 
 static func _composant(p: Dictionary, id: String, t: String) -> Dictionary:
-	return {"id": id, "type": t, "nom": String(p.get("nom_ajout", p.get("nom", id))), "contact": String(p["id"]),
-		"point": p["point"], "mode": String(p.get("mode", POUSSOIR)), "touche": String(p.get("touche", "")),
+	var c := {"id": id, "type": t, "nom": String(p.get("nom_ajout", p.get("nom", id))), "contact": String(p["id"]),
+		"point": p.get("point", Vector3.ZERO), "mode": String(p.get("mode", POUSSOIR)), "touche": String(p.get("touche", "")),
 		"touche_plus": String(p.get("touche_plus", "")), "touche_moins": String(p.get("touche_moins", "")),
 		"course_s": maxf(float(p.get("course_s", 2.0)), 0.05), "couleur": String(p.get("couleur", "vert")),
-		"appuye": false, "enclenche": false, "valeur": 0.0, "sens": 0, "entree": 0.0}
+		"appuye": false, "enclenche": false, "valeur": 0.0, "sens": 0, "entree": 0.0, "alimente": false}
+	match t:
+		"batterie":
+			c["capacite_ah"] = maxf(float(p.get("capacite_ah", 25.0)), 0.1)
+			c["charge"] = 1.0        # 0..1
+			c["courant"] = 0.0       # A (tiré de la batterie)
+			c["tension"] = E_PLEINE  # V à ses bornes
+		"capteur":
+			c["modele"] = String(p.get("modele", ""))
+			c["suffixe"] = String(p.get("mesure", ""))
+			c["seuil"] = float(p.get("seuil", 0.0))
+			c["au_dessus"] = String(p.get("alarme", "au_dessus")) != "en_dessous"
+			c["alarme"] = false
+			c["mesure"] = 0.0
+		"ordinateur":
+			c["puissance_w"] = maxf(float(p.get("puissance_w", 24.0)), 0.1)
+	return c
 
 
 # =====================================================================
 # CE QUE FAIT LE PILOTE
 # =====================================================================
-## Un bouton est appuyé (oui) ou relâché. À appeler à chaque image avec l'état de sa touche (ou de la
-## souris) : un interrupteur bascule seulement au moment où on appuie.
+## Un bouton est appuyé (oui) ou relâché. À appeler à chaque image avec l'état de sa touche (ou de la souris) : un
+## interrupteur bascule seulement au moment où on appuie.
 func appuyer(id: String, oui: bool) -> void:
 	var c: Dictionary = composants.get(id, {})
-	if c.is_empty() or c["type"] != "bouton":
+	if c.is_empty() or c["type"] != "bouton" or bool(c["appuye"]) == oui:
 		return
-	if oui and not bool(c["appuye"]) and String(c["mode"]) == INTERRUPTEUR:
+	if oui and String(c["mode"]) == INTERRUPTEUR:
 		c["enclenche"] = not bool(c["enclenche"])
 	c["appuye"] = oui
+	_sale = true
 
 
 ## Un levier est poussé (+1), tiré (−1) ou laissé (0) : il avance à vitesse constante pendant le pas.
@@ -162,9 +193,10 @@ func regler_levier(id: String, valeur: float) -> void:
 	var c: Dictionary = composants.get(id, {})
 	if not c.is_empty() and c["type"] == "levier":
 		c["valeur"] = clampf(valeur, 0.0, 1.0)
+		_sale = true
 
 
-## Tout éteint (recommencer) : boutons relâchés, interrupteurs à 0, leviers tirés à fond.
+## Tout éteint (recommencer) : boutons relâchés, interrupteurs ouverts, leviers tirés, batteries pleines, fusibles neufs.
 func remettre() -> void:
 	for id in composants:
 		var c: Dictionary = composants[id]
@@ -172,99 +204,448 @@ func remettre() -> void:
 		c["enclenche"] = false
 		c["valeur"] = 0.0
 		c["sens"] = 0
-	valeurs_capteurs = {}   # (relus au prochain pas)
+		if c["type"] == "batterie":
+			c["charge"] = 1.0
+		if c["type"] == "capteur":
+			c["alarme"] = false
+	for f in fils:
+		f["grille"] = false
+		f["chaleur"] = 0.0
+	valeurs_capteurs = {}
 	_t_capteurs = 0.0
+	_sale = true
+	pas(0.0)
+
+
+## Ce qu'il faut garder dans une sauvegarde du vol (et reprendre()).
+func etat() -> Dictionary:
+	var e := {"composants": {}, "grilles": []}
+	for id in composants:
+		var c: Dictionary = composants[id]
+		e["composants"][id] = {"enclenche": c["enclenche"], "valeur": c["valeur"], "charge": c.get("charge", 1.0)}
+	for f in fils:
+		if bool(f["grille"]):
+			(e["grilles"] as Array).append(f["id"])
+	return e
+
+
+func reprendre(e: Dictionary) -> void:
+	var cs: Dictionary = e.get("composants", {})
+	for id in cs:
+		if composants.has(id):
+			var c: Dictionary = composants[id]
+			c["enclenche"] = bool(cs[id].get("enclenche", false))
+			c["valeur"] = clampf(float(cs[id].get("valeur", 0.0)), 0.0, 1.0)
+			if c.has("charge"):
+				c["charge"] = clampf(float(cs[id].get("charge", 1.0)), 0.0, 1.0)
+	var g: Array = e.get("grilles", [])
+	for f in fils:
+		f["grille"] = g.has(f["id"])
+	_sale = true
 	pas(0.0)
 
 
 # =====================================================================
-# LE SIGNAL
+# L'ÉTAT DES COMMANDES
 # =====================================================================
-## Signal de sortie d'un bouton ou d'un levier (0..1).
+## Position d'une commande (0..1) : un bouton fermé (1) ou ouvert (0), un levier où il en est.
 func sortie(id: String) -> float:
 	var c: Dictionary = composants.get(id, {})
 	if c.is_empty():
 		return 0.0
 	match String(c["type"]):
 		"bouton":
-			if String(c["mode"]) == INTERRUPTEUR:
-				return 1.0 if bool(c["enclenche"]) else 0.0
-			return 1.0 if bool(c["appuye"]) else 0.0
+			return 1.0 if _ferme(c) else 0.0
 		"levier":
 			return float(c["valeur"])
 	return 0.0
 
 
-## Ce que porte un fil (0..1) : le signal de son bouton, retourné s'il est inversé, fois son gain.
-func signal_fil(f: Dictionary) -> float:
-	var s := condition(f) if f.has("mesure") else sortie(String(f["de"]))
-	if bool(f["inverse"]):
-		s = 1.0 - s
-	return float(f["gain"]) * s
+static func _ferme(c: Dictionary) -> bool:
+	match String(c["mode"]):
+		INTERRUPTEUR:
+			return bool(c["enclenche"])
+		POUSSOIR_COUPE:
+			return not bool(c["appuye"])
+	return bool(c["appuye"])
 
 
-## Un fil qui part d'un capteur : 1 si sa mesure a passé le seuil (au-dessus ou en dessous), 0 sinon (et 0 si
-## la mesure n'est pas encore lue, ou absente : −1 d'un radar qui ne voit pas le sol).
-func condition(f: Dictionary) -> float:
-	var nom := String(f["mesure"])
-	if not valeurs_capteurs.has(nom):
-		return 0.0
-	var x := float(valeurs_capteurs[nom])
-	if x == -1.0 and _absent_possible.has(nom):
-		return 0.0
-	var oui: bool = x > float(f["seuil"]) if bool(f["au_dessus"]) else x < float(f["seuil"])
-	return 1.0 if oui else 0.0
+## La tension d'une borne (V ; 0 si rien n'y est relié).
+func tension(element: String, borne: String) -> float:
+	return float(tensions.get(element + "|" + borne, 0.0))
+
+
+## Vrai si cet appareil (capteur, ordinateur) a assez de courant pour marcher.
+func alimente(element: String) -> bool:
+	var c: Dictionary = composants.get(element, {})
+	return not c.is_empty() and bool(c["alimente"])
+
+
+## La batterie (la première) : {"id", "tension", "courant", "charge", "capacite_ah"} ; {} s'il n'y en a pas.
+func batterie() -> Dictionary:
+	for id in ordre:
+		if composants[id]["type"] == "batterie":
+			return composants[id]
+	return {}
+
+
+func fils_grilles() -> Array:
+	return fils.filter(func(f): return bool(f["grille"]))
 
 
 ## Les noms HEL des mesures d'un capteur posé (vide : ce n'est pas un capteur).
 func mesures_de(id_capteur: String) -> Array:
-	return _canaux_capteur.get(id_capteur, [])
+	var out := []
+	for k in _canaux_capteur.get(id_capteur, []):
+		out.append(String(k["hel"]))
+	return out
 
 
-## Avance de dt secondes : les capteurs reliés sont lus (tous les 1/20 s, sur le vaisseau v), les leviers
-## bougent, puis chaque appareil relié reçoit le plus fort de ses fils.
+# =====================================================================
+# LE RÉSEAU DE DONNÉES (bornes « bus »)
+# =====================================================================
+## Ce qu'un élément atteint par les câbles de données (de proche en proche) : {"propulseurs": [ids des pièces qui
+## poussent], "capteurs": [ids des capteurs], "ordinateurs": [ids]}.
+func reseau_de(element: String) -> Dictionary:
+	var voisins := {}
+	for f in fils:
+		if f["genre"] != "donnees":
+			continue
+		var a := String(f["de"])
+		var b := String(f["vers"])
+		if not voisins.has(a):
+			voisins[a] = []
+		if not voisins.has(b):
+			voisins[b] = []
+		(voisins[a] as Array).append(b)
+		(voisins[b] as Array).append(a)
+	var vus := {element: true}
+	var file := [element]
+	while not file.is_empty():
+		var x: String = file.pop_back()
+		for y in voisins.get(x, []):
+			if not vus.has(y):
+				vus[y] = true
+				file.append(y)
+	var out := {"propulseurs": [], "capteurs": [], "ordinateurs": []}
+	for id in vus:
+		var c: Dictionary = composants.get(id, {})
+		if c.is_empty() or id == element:
+			continue
+		match String(c["type"]):
+			"moteur", "propulseur":
+				(out["propulseurs"] as Array).append_array(_cibles.get(id, []))
+			"capteur":
+				(out["capteurs"] as Array).append(id)
+			"ordinateur":
+				(out["ordinateurs"] as Array).append(id)
+	return out
+
+
+# =====================================================================
+# LE CALCUL
+# =====================================================================
+## Avance de dt secondes : capteurs lus (tous les 1/20 s, sur le vaisseau v), leviers qui bougent, tensions et
+## courants recalculés si quelque chose a changé, batteries qui se vident, fusibles qui chauffent.
 func pas(dt: float, v = null) -> void:
-	if capteurs != null and v != null:
-		_t_capteurs += dt
-		if _t_capteurs >= PERIODE_CAPTEURS or valeurs_capteurs.is_empty():
-			valeurs_capteurs = capteurs.lire(v, _t_capteurs)
-			_t_capteurs = 0.0
 	for id in composants:
 		var c: Dictionary = composants[id]
 		if c["type"] == "levier" and int(c["sens"]) != 0:
-			c["valeur"] = clampf(float(c["valeur"]) + float(c["sens"]) * dt / float(c["course_s"]), 0.0, 1.0)
-	for k in niveaux:
-		niveaux[k] = 0.0
-	var voyants := {}
+			var avant := float(c["valeur"])
+			c["valeur"] = clampf(avant + float(c["sens"]) * dt / float(c["course_s"]), 0.0, 1.0)
+			if float(c["valeur"]) != avant:
+				_sale = true
+	if capteurs != null and v != null:
+		_t_capteurs += dt
+		if _t_capteurs >= PERIODE_CAPTEURS or valeurs_capteurs.is_empty():
+			_lire_capteurs(v, _t_capteurs)
+			_t_capteurs = 0.0
+	_t_calcul += dt
+	if _sale or _t_calcul >= PERIODE_CALCUL:
+		_calculer()
+		_t_calcul = 0.0
+		_sale = false
+	# la batterie se vide, les fusibles chauffent (avec les courants du dernier calcul)
+	if dt > 0.0:
+		for id in composants:
+			var c: Dictionary = composants[id]
+			if c["type"] == "batterie" and float(c["courant"]) > 0.0:
+				c["charge"] = maxf(float(c["charge"]) - float(c["courant"]) * dt / (3600.0 * float(c["capacite_ah"])), 0.0)
+		for f in fils:
+			var calibre := float(f["fusible_a"])
+			if calibre <= 0.0 or bool(f["grille"]):
+				continue
+			var i := absf(float(f["courant"]))
+			f["chaleur"] = maxf(float(f["chaleur"]) + (i * i - calibre * calibre) * dt, 0.0)
+			if float(f["chaleur"]) > calibre * calibre:
+				f["grille"] = true
+				f["courant"] = 0.0
+				_sale = true
+
+
+func _lire_capteurs(v, dt: float) -> void:
+	var tout: Dictionary = capteurs.lire(v, dt)
+	valeurs_capteurs = {}
+	for id in _canaux_capteur:
+		var c: Dictionary = composants.get(id, {})
+		if c.is_empty() or not bool(c["alimente"]):
+			continue   # un capteur sans courant ne mesure rien
+		for k in _canaux_capteur[id]:
+			var nom := String(k["hel"])
+			if tout.has(nom):
+				valeurs_capteurs[nom] = tout[nom]
+		var nom_suivi := _nom_suivi(c)
+		if valeurs_capteurs.has(nom_suivi):
+			var x := float(valeurs_capteurs[nom_suivi])
+			c["mesure"] = x
+			var oui := false
+			if not (x == -1.0 and _absent_possible.has(nom_suivi)):
+				oui = x > float(c["seuil"]) if bool(c["au_dessus"]) else x < float(c["seuil"])
+			if oui != bool(c["alarme"]):
+				c["alarme"] = oui
+				_sale = true
+			_sale = _sale or _a_sortie_analogique(String(c["id"]))
+
+
+func _nom_suivi(c: Dictionary) -> String:
+	var canaux: Array = _canaux_capteur.get(String(c["id"]), [])
+	if canaux.is_empty():
+		return ""
+	for k in canaux:
+		if String(k["suffixe"]) == String(c["suffixe"]):
+			return String(k["hel"])
+	return String(canaux[0]["hel"])
+
+
+func _a_sortie_analogique(id: String) -> bool:
+	return _noeuds.has(id + "|analogique")
+
+
+## Tension de la sortie analogique d'un capteur (0..5 V) selon sa mesure et son échelle.
+func _volts_analogiques(c: Dictionary) -> float:
+	var modele := String(c["modele"])
+	var e: Array = ECHELLES.get(modele + ":" + String(c["suffixe"]), ECHELLES.get(modele, [0.0, 1.0]))
+	var nom := _nom_suivi(c)
+	if nom == "" or not valeurs_capteurs.has(nom):
+		return 0.0
+	var x := float(valeurs_capteurs[nom])
+	if x == -1.0 and _absent_possible.has(nom):
+		return 0.0
+	return clampf((x - float(e[0])) / (float(e[1]) - float(e[0])), 0.0, 1.0) * V_ANALOGIQUE
+
+
+## Les tensions de toutes les bornes reliées (analyse nodale, masse = 0 V), refaites tant qu'un capteur ou un
+## ordinateur s'allume ou s'éteint (son courant change le reste).
+func _calculer() -> void:
+	_noeuds = {}
 	for f in fils:
-		var s := signal_fil(f)
-		for cible in f["cibles"]:
-			if _types_cibles.get(cible, "") == "voyant":
-				voyants[cible] = maxf(float(voyants.get(cible, 0.0)), s)
-			else:
-				niveaux[cible] = maxf(float(niveaux[cible]), s)
-	# les lampes : un voyant montre ce qui lui arrive, un bouton s'il est enclenché, un levier où il en est
+		if f["genre"] != "courant":
+			continue
+		for bout in [["de", "borne_de"], ["vers", "borne_vers"]]:
+			_noeud(String(f[bout[0]]), String(f[bout[1]]))
+	# l'autre borne d'un bouton ou d'un levier compte aussi (un contact relie deux points)
 	for id in composants:
 		var c: Dictionary = composants[id]
-		if c["type"] == "capteur":
+		if c["type"] == "bouton" and (_noeuds.has(id + "|entree") or _noeuds.has(id + "|sortie")):
+			_noeud(id, "entree")
+			_noeud(id, "sortie")
+		elif c["type"] == "levier" and (_noeuds.has(id + "|alim") or _noeuds.has(id + "|curseur")):
+			_noeud(id, "alim")
+			_noeud(id, "curseur")
+	var x := PackedFloat64Array()
+	for essai in 4:
+		x = _resoudre()
+		var change := false
+		for id in composants:
+			var c: Dictionary = composants[id]
+			if c["type"] in ["capteur", "ordinateur"]:
+				var k := String(id) + "|alim"
+				var oui := _noeuds.has(k) and x[_noeuds[k]] >= V_MIN_ALIM
+				if oui != bool(c["alimente"]):
+					c["alimente"] = oui
+					change = true
+		if not change:
+			break
+	tensions = {}
+	for k in _noeuds:
+		tensions[k] = x[_noeuds[k]]
+	# courants dans les fils
+	for f in fils:
+		if f["genre"] != "courant" or bool(f["grille"]):
+			f["courant"] = 0.0
 			continue
-		var x := float(voyants.get(c["contact"], 0.0)) if c["type"] == "voyant" else sortie(id)
-		c["entree"] = x
+		var va := float(tensions.get(String(f["de"]) + "|" + String(f["borne_de"]), 0.0))
+		var vb := float(tensions.get(String(f["vers"]) + "|" + String(f["borne_vers"]), 0.0))
+		f["courant"] = (va - vb) / float(f["resistance"])
+	# ce que donnent les appareils
+	for k in niveaux:
+		niveaux[k] = 0.0
+	for id in composants:
+		var c: Dictionary = composants[id]
+		match String(c["type"]):
+			"batterie":
+				var e := _fem(c)
+				var r := _r_interne(c)
+				var v := tension(id, "plus") if _noeuds.has(id + "|plus") else e
+				c["tension"] = v
+				c["courant"] = (e - v) / r
+			"voyant":
+				var vl := tension(id, "plus")
+				c["entree"] = sqrt(clampf(vl * vl / R_LAMPE / P_LAMPE, 0.0, 1.0))
+			"bouton":
+				# sa petite lampe : allumée quand sa sortie a du courant
+				c["entree"] = clampf(tension(id, "sortie") / 28.0, 0.0, 1.0) if _ferme(c) else 0.0
+			"levier":
+				c["entree"] = clampf(tension(id, "curseur") / 28.0, 0.0, 1.0)
+			"moteur", "propulseur":
+				var niv := clampf((tension(id, "commande") - V_MIN_COMMANDE) / (V_PLEIN_COMMANDE - V_MIN_COMMANDE), 0.0, 1.0)
+				c["entree"] = niv
+				for q in _cibles.get(id, []):
+					if niveaux.has(q):
+						niveaux[q] = niv
 		if etats.has(c["contact"]):
-			(etats[c["contact"]] as Dictionary)["actuel"] = x
+			(etats[c["contact"]] as Dictionary)["actuel"] = float(c["entree"])
 
 
+func _noeud(element: String, borne: String) -> int:
+	var k := element + "|" + borne
+	if not _noeuds.has(k):
+		_noeuds[k] = _noeuds.size()
+	return _noeuds[k]
+
+
+static func _fem(c: Dictionary) -> float:
+	return lerpf(E_VIDE, E_PLEINE, float(c["charge"])) if float(c["charge"]) > 0.0 else 0.0
+
+
+static func _r_interne(c: Dictionary) -> float:
+	return R_INTERNE_AH / float(c["capacite_ah"])
+
+
+## Résout G·V = I (G : conductances entre les bornes et vers la masse, I : courants des sources).
+func _resoudre() -> PackedFloat64Array:
+	var n := _noeuds.size()
+	var g := PackedFloat64Array()
+	g.resize(n * n)
+	g.fill(0.0)
+	var i := PackedFloat64Array()
+	i.resize(n)
+	i.fill(0.0)
+	for k in n:
+		g[k * n + k] = G_FUITE
+	var entre := func(a: int, b: int, gg: float) -> void:
+		g[a * n + a] += gg
+		g[b * n + b] += gg
+		g[a * n + b] -= gg
+		g[b * n + a] -= gg
+	var masse := func(a: int, gg: float) -> void:
+		g[a * n + a] += gg
+	for f in fils:
+		if f["genre"] != "courant" or bool(f["grille"]):
+			continue
+		entre.call(_noeuds[String(f["de"]) + "|" + String(f["borne_de"])], _noeuds[String(f["vers"]) + "|" + String(f["borne_vers"])],
+			1.0 / float(f["resistance"]))
+	for id in composants:
+		var c: Dictionary = composants[id]
+		var t := String(c["type"])
+		match t:
+			"batterie":
+				if _noeuds.has(id + "|plus"):
+					var r := _r_interne(c)
+					var a: int = _noeuds[id + "|plus"]
+					masse.call(a, 1.0 / r)
+					i[a] += _fem(c) / r
+			"bouton":
+				if _noeuds.has(id + "|entree"):
+					entre.call(_noeuds[id + "|entree"], _noeuds[id + "|sortie"], 1.0 / R_FERME if _ferme(c) else G_FUITE)
+			"levier":
+				if _noeuds.has(id + "|alim"):
+					var x := float(c["valeur"])
+					entre.call(_noeuds[id + "|alim"], _noeuds[id + "|curseur"], 1.0 / ((1.0 - x) * R_POTENTIOMETRE + 1.0))
+					masse.call(_noeuds[id + "|curseur"], 1.0 / (x * R_POTENTIOMETRE + 1.0))
+			"voyant":
+				if _noeuds.has(id + "|plus"):
+					masse.call(_noeuds[id + "|plus"], 1.0 / R_LAMPE)
+			"moteur", "propulseur":
+				if _noeuds.has(id + "|commande"):
+					masse.call(_noeuds[id + "|commande"], 1.0 / R_COMMANDE)
+			"capteur", "ordinateur":
+				var on := bool(c["alimente"])
+				if _noeuds.has(id + "|alim") and on:
+					var p := float(c["puissance_w"]) if t == "ordinateur" else float(PUISSANCE_CAPTEUR.get(String(c["modele"]), 2.0))
+					masse.call(_noeuds[id + "|alim"], p / (28.0 * 28.0))
+				if t == "capteur":
+					if _noeuds.has(id + "|analogique"):
+						var an: int = _noeuds[id + "|analogique"]
+						masse.call(an, 1.0 / R_SORTIE_ANALOGIQUE)
+						if on:
+							i[an] += _volts_analogiques(c) / R_SORTIE_ANALOGIQUE
+					if _noeuds.has(id + "|alarme") and _noeuds.has(id + "|alim") and on and bool(c["alarme"]):
+						entre.call(_noeuds[id + "|alim"], _noeuds[id + "|alarme"], 1.0 / R_ALARME)
+	return _gauss(g, i, n)
+
+
+## Élimination de Gauss avec choix du pivot (n est petit : quelques dizaines de bornes).
+static func _gauss(g: PackedFloat64Array, b: PackedFloat64Array, n: int) -> PackedFloat64Array:
+	for col in n:
+		var piv := col
+		var best := absf(g[col * n + col])
+		for r in range(col + 1, n):
+			var v := absf(g[r * n + col])
+			if v > best:
+				best = v
+				piv = r
+		if piv != col:
+			for k in n:
+				var t := g[col * n + k]
+				g[col * n + k] = g[piv * n + k]
+				g[piv * n + k] = t
+			var tb := b[col]
+			b[col] = b[piv]
+			b[piv] = tb
+		var d := g[col * n + col]
+		if absf(d) < 1e-30:
+			continue
+		for r in range(col + 1, n):
+			var f := g[r * n + col] / d
+			if f == 0.0:
+				continue
+			for k in range(col, n):
+				g[r * n + k] -= f * g[col * n + k]
+			b[r] -= f * b[col]
+	var x := PackedFloat64Array()
+	x.resize(n)
+	for r in range(n - 1, -1, -1):
+		var s := b[r]
+		for k in range(r + 1, n):
+			s -= g[r * n + k] * x[k]
+		var d := g[r * n + r]
+		x[r] = s / d if absf(d) > 1e-30 else 0.0
+	return x
+
+
+# =====================================================================
+# POUR L'ATELIER ET LE JEU
+# =====================================================================
 ## Les fils qui partent de ce composant (ou qui arrivent à cet élément).
 func fils_de(id: String) -> Array:
 	return fils.filter(func(f): return f["de"] == id)
 
 
-func fils_vers(id_cible: String) -> Array:
-	return fils.filter(func(f): return (f["cibles"] as Array).has(id_cible) or f["vers"] == id_cible)
+func fils_vers(id: String) -> Array:
+	return fils.filter(func(f): return f["vers"] == id or (_cibles.get(String(f["vers"]), []) as Array).has(id))
 
 
-## Les touches du clavier à écouter : [[id du composant, "appui" / "plus" / "moins", code]] (codes de
-## scripts/commandes.gd ; un composant sans touche n'y est pas : on clique dessus depuis le cockpit).
+## Tous les fils qui touchent cet élément (dans un sens ou dans l'autre).
+func fils_de_l_element(id: String) -> Array:
+	var out := []
+	for f in fils:
+		if f["de"] == id or f["vers"] == id or (_cibles.get(String(f["vers"]), []) as Array).has(id) or (_cibles.get(String(f["de"]), []) as Array).has(id):
+			out.append(f)
+	return out
+
+
+## Les touches du clavier à écouter : [[id du composant, "appui" / "plus" / "moins", code]].
 func touches() -> Array:
 	var sortie_t := []
 	for id in ordre:
@@ -281,10 +662,10 @@ func touches() -> Array:
 	return sortie_t
 
 
-## Combien de composants sont enclenchés en ce moment (boutons appuyés ou à 1, leviers au-dessus de 0).
+## Combien de commandes sont enclenchées en ce moment (boutons fermés, leviers au-dessus de 0).
 func actifs() -> int:
 	var n := 0
 	for id in composants:
-		if not (composants[id]["type"] in ["voyant", "capteur"]) and sortie(id) > 0.001:
+		if composants[id]["type"] in ["bouton", "levier"] and sortie(id) > 0.001:
 			n += 1
 	return n
