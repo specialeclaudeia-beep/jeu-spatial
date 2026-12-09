@@ -540,6 +540,12 @@ func fiche_ajout(id: String) -> Dictionary:
 			lignes.append(["Courant", ("%s V sur sa borne alim : %s" % [nombre(c_o.tension(id, "alim"), 1), "il marche" if c_o.alimente(id) else "trop peu, il est éteint (18 V au moins)"])
 				if c_o != null and not c_o.fils_de_l_element(id).filter(func(f): return f["genre"] == "courant").is_empty() else "aucun fil sur sa borne alim : il est éteint"])
 			lignes.append(["Voit (câbles de données)", "%d propulseurs sur %d, %d capteurs" % [(r_o["propulseurs"] as Array).size(), n_prop, (r_o["capteurs"] as Array).size()]])
+			var ct_o := piece(id + "/contact")
+			var ports := int(ct_o.get("ports", 2))
+			var branches: int = c_o.fils_de_l_element(id).filter(func(f): return f["genre"] == "donnees").size() if c_o != null else 0
+			lignes.append(["Ports de données", "%d (prises bleues à l'arrière ; jusqu'à %d appareils, %d par port) : %d câbles branchés · il grandit avec sa taille" % [
+				ports, ports * Pieces.APPAREILS_PAR_PORT, Pieces.APPAREILS_PAR_PORT, branches]])
+			lignes.append(["Prises", prises_txt(ct_o)])
 		else:
 			lignes.append(["Voit", "%d propulseurs (tous)" % n_prop])
 		lignes.append(["Programmes", "écran HELIOS-9 (F7)"])
@@ -559,6 +565,15 @@ func fiche_ajout(id: String) -> Dictionary:
 					txt += " · au hangar : " + Capteurs.texte(float(lus[hel]), k)
 				lignes.append(["Mesure", txt])
 		lignes.append(["Lu par", "les ordinateurs HELIOS-9 du vaisseau (ask <nom>)"])
+		# 09/12 : sa taille (sa masse) change sa précision, et la portée de l'altimètre radar
+		for c in capteurs.liste:
+			if String(c["id"]) == id:
+				var k0: Dictionary = c["canaux"][0]
+				var prec := "±%s %s" % [nombre(float(k0["bruit"]), 3), String(k0["unite"])]
+				if modele == "altimetre_radar":
+					prec += ", portée %s m" % nombre(float(k0["max"]), 0)
+				lignes.append(["Précision", prec + " (un capteur plus gros mesure mieux)"])
+		lignes.append(["Prises", prises_txt(piece(id + "/contact"))])
 		# 09/12/2026 : ses bornes (vrai courant) : alim, sortie analogique 0-5 V, alarme, bus de données
 		var contact := piece(id + "/contact")
 		lignes.append(["Alarme", condition_txt(contact) + " : sa borne alarme donne alors le + de son alim"])
@@ -796,6 +811,26 @@ func lignes_commande_par_fil(id_physique: String) -> Array:
 	return lignes
 
 
+## (09/12) Les prises d'un appareil (morceau « contact » ou « poussée » du plan) : rouges pour le courant, bleues pour
+## les données.
+static func prises_txt(p: Dictionary) -> String:
+	var rouges := PackedStringArray()
+	var bleues := 0
+	for x in p.get("prises", []):
+		if String(x.get("borne", "")) == "bus":
+			bleues += 1
+		else:
+			rouges.append(String(NOMS_BORNES.get(String(x["borne"]), x["borne"])))
+	if rouges.is_empty() and bleues == 0:
+		return "aucune dessinée"
+	var t := PackedStringArray()
+	if not rouges.is_empty():
+		t.append("%d rouge%s (courant : %s)" % [rouges.size(), "s" if rouges.size() > 1 else "", ", ".join(rouges)])
+	if bleues > 0:
+		t.append("%d bleue%s (données)" % [bleues, "s" if bleues > 1 else ""])
+	return " · ".join(t)
+
+
 ## Les lignes de la fiche d'un bouton, d'un levier, d'un voyant ou d'une batterie.
 func lignes_electronique(id: String, p: Dictionary) -> Array:
 	var lignes := []
@@ -810,17 +845,22 @@ func lignes_electronique(id: String, p: Dictionary) -> Array:
 		"bouton":
 			lignes.append(["Fonctionnement", String(Pieces.NOMS_CHOIX.get(String(p.get("mode", "poussoir")), p.get("mode", "")))])
 			lignes.append(["Touche dans le jeu", touche_txt(String(p.get("touche", "")))])
+			lignes.append(["Contact", "supporte %s A (il suit sa taille : un plus gros bouton coupe plus de courant ; à plus du double, il brûle)" % nombre(float(p.get("calibre_a", 5.0)), 1)])
 			if c != null:
 				lignes.append(["Courant à l'entrée", "%s V" % nombre(c.tension(id, "entree"), 1)])
 		"levier":
 			lignes.append(["Touches dans le jeu", "%s pour pousser, %s pour tirer" % [touche_txt(String(p.get("touche_plus", ""))),
 				touche_txt(String(p.get("touche_moins", "")))]])
 			lignes.append(["De 0 à 1", "en %s s" % nombre(float(p.get("course_s", 2.0)), 1)])
+			lignes.append(["Potentiomètre", "%s Ω (plus il est gros, plus sa tension tient quand on lui tire du courant)" % nombre(float(p.get("r_potentiometre", 5000.0)), 0)])
 			if c != null:
 				lignes.append(["Courant à l'alim", "%s V (le curseur en donne une part : 0 %% tiré, 100 %% poussé)" % nombre(c.tension(id, "alim"), 1)])
 		"voyant":
+			var pw := float(p.get("puissance_w", 1.2))
+			lignes.append(["Lampe", "%s W sous 28 V (%s mA) : elle suit sa taille" % [nombre(pw, 2), nombre(pw / 28.0 * 1000.0, 0)]])
 			if c != null:
 				lignes.append(["Tension reçue", "%s V (il brille pleinement à 28 V)" % nombre(c.tension(id, "plus"), 1)])
+	lignes.append(["Prises", prises_txt(p)])
 	var touche: Array = c.fils_de_l_element(id) if c != null else []
 	if touche.is_empty():
 		lignes.append(["Fils", "aucun pour l'instant (« Tirer un fil »)"])

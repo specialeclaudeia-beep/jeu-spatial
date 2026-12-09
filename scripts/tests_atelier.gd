@@ -100,6 +100,7 @@ func _ready() -> void:
 	_tests_capteurs()
 	_tests_de_a_a_z()
 	_tests_electronique()
+	_tests_appareils()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -1905,7 +1906,8 @@ func _tests_dessin_etape5() -> void:
 			lueurs_ok = lueurs_ok and is_instance_valid(mi) and not (mi as Node).is_queued_for_deletion() and (mi as Node).get_meta("extras", {}).has("id_physique")
 	var pieces_posees: int = _poses(ed).size()
 	var gain: int = int(c1["surfaces"]) - int(c2["surfaces"])
-	ok = c1["triangles"] == c2["triangles"] and gain >= pieces_posees and pire > 0.999 and lueurs_ok and nb_lueurs == 4 and d2.fusions.size() < pieces_posees
+	ok = c1["triangles"] == c2["triangles"] and gain >= pieces_posees and pire > 0.999 and lueurs_ok and nb_lueurs == 4 \
+		and d2.fusions.size() * 4 < int(c1["surfaces"])   # 09/12 : les appareils ont plusieurs matières (8 au plus, PALETTE_APPAREILS)
 	_resultat(ok, "Dessin (étape 5) : le jeu fusionne les pièces posées", "%d pièces posées : %d surfaces → %d (%d maillages fusionnés), triangles %d → %d ; faces dehors (jumelles en miroir comprises) : %.1f %% ; %d lueurs et jets toujours reliés : %s" % [
 		pieces_posees, c1["surfaces"], c2["surfaces"], d2.fusions.size(), c1["triangles"], c2["triangles"], pire * 100.0, nb_lueurs, lueurs_ok])
 	# 4. le COMPTE (contrôle avant le vol) dit exactement ce que la carte graphique dessinera, avec et sans fusion
@@ -2940,7 +2942,7 @@ func _tests_ordinateurs() -> void:
 	_resultat(Pieces.existe("ordinateur") and props.size() == 2 and String(props[0]).begins_with("Calculateurs")
 		and absf(m12 - 12.0) < 0.01 and absf(m4 - 4.0) < 0.01 and t12.is_equal_approx(Vector3(0.40, 0.16, 0.32))
 		and morceaux.size() == 2 and String(morceaux[0]["type"]) == "bloc" and String(morceaux[1]["type"]) == "ordinateur" and Pieces.resume("ordinateur", {}) == "HEL-Lang · 12 kg"
-		and Pieces.dessin("ordinateur", {}).size() == 4,
+		and Pieces.dessin("ordinateur", {}).size() >= 4,
 		"Ordinateurs : la pièce « Ordinateur HELIOS-9 »",
 		"%s ; %s kg et %s kg ; boîtier %s m ; « %s »" % [props, m12, m4, t12, Pieces.resume("ordinateur", {})])
 
@@ -3600,6 +3602,97 @@ func _tests_electronique() -> void:
 
 ## L'atelier ouvre le vaisseau avec son électronique (fiches, outil fil, réglage du seuil), puis le jeu : la
 ## touche du poussoir fait pousser, la lampe du voyant suit, la ligne CIRCUITS du tableau.
+# =====================================================================
+# 09/12/2026 — CHAQUE APPAREIL : SON MODÈLE, SA TAILLE (ET CE QU'ELLE CHANGE), SES PRISES
+# =====================================================================
+func _tests_appareils() -> void:
+	# 1. chaque appareil a ses prises (rouges : courant ; bleues : données) et un dessin à lui
+	var modeles := ["ordinateur", "batterie", "bouton", "levier", "voyant", "propulseur"] + Capteurs.TYPES.keys()
+	var manque := []
+	var dessins := {}
+	for m in modeles:
+		var pr: Array = Pieces.prises(m, {})
+		if pr.is_empty():
+			manque.append(m)
+		dessins[m] = Pieces.dessin(m, {}).size()
+	var p_ordi: Array = Pieces.prises("ordinateur", {})
+	var bleues := p_ordi.filter(func(x): return x["genre"] == "donnees").size()
+	var rouges := p_ordi.filter(func(x): return x["genre"] == "courant").size()
+	var p_radar: Array = Pieces.prises("altimetre_radar", {})
+	var ok := manque.is_empty() and bleues == Pieces.ports_ordinateur(12.0) and bleues == 7 and rouges == 1 \
+		and p_radar.filter(func(x): return x["genre"] == "donnees").size() == 1 and p_radar.size() == 4 \
+		and dessins.values().all(func(n): return n >= 5)
+	_resultat(ok, "Appareils : prises rouges (courant) et bleues (données), dessin à chacun",
+		"sans prise : %s ; ordinateur 12 kg : %d rouge, %d bleues ; radar : %d prises ; formes dessinées : %s" % [manque, rouges, bleues, p_radar.size(), dessins])
+	# 2. les fils partent des prises : premier point = la prise, puis 3 cm tout droit hors de la prise
+	var r := _ed_electronique()
+	var ed = r[0]
+	var ids: Dictionary = r[1]
+	var p = ed.plan()
+	var f_bat := _fil_entre(ed, "batterie_bord", ids["poussoir"])
+	var trajet: Array = []
+	for f in p.fils_lus:
+		if String(f["id"]) == String(f_bat["id"]):
+			trajet = f["trajet"]
+	var prise: Dictionary = p._prise("batterie_bord", "plus")
+	var bus_ok := true
+	var ports_vus := {}
+	for f in p.fils_lus:
+		if String(f.get("borne_de", "")) == "bus" and String(f["de"]) == "ordinateur_bord":
+			ports_vus[Analyse.vecteur_txt(f["trajet"][0])] = true
+	ok = trajet.size() >= 3 and not prise.is_empty() and (trajet[0] as Vector3).distance_to(prise["pos"]) < 1e-4 \
+		and absf((trajet[1] as Vector3).distance_to(trajet[0]) - Plan.SORTIE_PRISE) < 1e-4 \
+		and ((trajet[1] as Vector3) - (trajet[0] as Vector3)).normalized().dot(prise["dir"]) > 0.99
+	_resultat(ok, "Appareils : un fil part de sa prise", "fil batterie → poussoir : départ à %s de la prise, sort de %s cm tout droit ; câbles de données de l'ordinateur sur %d ports différents" % [
+		Analyse.longueur_txt((trajet[0] as Vector3).distance_to(prise["pos"])) if not trajet.is_empty() and not prise.is_empty() else "?",
+		Analyse.nombre(Plan.SORTIE_PRISE * 100.0, 0), ports_vus.size()])
+	# 3. la taille change la masse ET ce que l'appareil fait
+	var contact := func(m: String, reg: Dictionary) -> Dictionary:
+		for q in Pieces.pieces(m, reg):
+			if String(q.get("id", "")) == "contact":
+				return q
+		return {}
+	var b_1: Dictionary = contact.call("bouton", {})
+	var b_2: Dictionary = contact.call("bouton", {"taille": 2.0})
+	var v_1: Dictionary = contact.call("voyant", {})
+	var v_2: Dictionary = contact.call("voyant", {"taille": 2.0})
+	var l_2: Dictionary = contact.call("levier", {"taille": 2.0})
+	var o_40: Dictionary = contact.call("ordinateur", {"masse_kg": 40.0})
+	var m1: float = Pieces.masse("bouton", {})
+	var m2: float = Pieces.masse("bouton", {"taille": 2.0})
+	var k16: float = Capteurs.qualite("altimetre_radar", 16.0)
+	ok = absf(m2 / m1 - 8.0) < 0.05 and absf(float(b_2["calibre_a"]) - 4.0 * float(b_1["calibre_a"])) < 0.02 \
+		and absf(float(v_2["puissance_w"]) - 4.0 * float(v_1["puissance_w"])) < 0.01 and float(l_2["r_potentiometre"]) < 5000.0 \
+		and int(o_40["ports"]) == 16 and absf(Capteurs.portee_radar(k16) - 3000.0) < 1.0
+	_resultat(ok, "Appareils : la taille change la masse et ce qu'ils font",
+		"bouton ×2 : %s → %s kg, contact %s → %s A ; voyant ×2 : %s → %s W ; levier ×2 : %s Ω ; ordinateur 40 kg : %d ports ; radar 16 kg : portée %s m" % [
+			Analyse.nombre(m1, 3), Analyse.nombre(m2, 3), b_1["calibre_a"], b_2["calibre_a"], v_1["puissance_w"], v_2["puissance_w"],
+			l_2["r_potentiometre"], int(o_40["ports"]), Capteurs.portee_radar(k16)])
+	# 4. un bouton trop petit pour ce qu'il allume : le contrôle avant le vol le dit, et en vol il brûle (ses voyants
+	#    s'éteignent et ne se rallument plus)
+	var ed3 = Edition.new(ed.donnees.duplicate(true), "")
+	ed3.regler(ids["inter"], "taille", 0.5)
+	ed3.regler_fil(String(_fil_entre(ed3, "batterie_bord", ids["inter"])["id"]), "fusible_a", 20.0)
+	ed3.regler_fil(String(_fil_entre(ed3, "batterie_bord", ids["inter"])["id"]), "section_mm2", 2.5)
+	for k in 14:
+		var vid := String(ed3.ajouter("voyant", {"taille": 3.0}, Transform3D(Basis.IDENTITY, Vector3(-0.3 + 0.04 * k, 0.15, -1.25)), "Fuselage")[0])
+		ed3.relier(ids["inter"], vid)
+	var ctl = ControleVol.new(ed3.plan())
+	var avert: bool = ctl.elements.any(func(e): return String(e["titre"]).ends_with("trop petit") and e["niveau"] == ControleVol.AVERTIT)
+	var v3 = VaisseauPhysique.new(ed3.plan())
+	var c3 = v3.circuits
+	c3.appuyer(ids["inter"], true)
+	c3.pas(0.02, null)
+	var brule: bool = bool(c3.composants[ids["inter"]].get("brule", false))
+	c3.appuyer(ids["inter"], false)
+	c3.appuyer(ids["inter"], true)
+	c3.pas(0.02, null)
+	var vert_apres: float = c3.tension(ids["vert"], "plus")
+	_resultat(avert and brule and vert_apres < 0.1, "Appareils : un bouton trop petit brûle",
+		"bouton taille 0,5 (%s A) pour 15 gros voyants : contrôle avant le vol « trop petit » %s ; brûlé %s ; voyant ensuite %s V" % [
+			c3.composants[ids["inter"]]["calibre_a"], avert, brule, Analyse.nombre(vert_apres, 2)])
+
+
 func _tests_ecran_electronique() -> void:
 	_vider_dossier(DOSSIER_ESSAI)
 	var r := _ed_electronique()

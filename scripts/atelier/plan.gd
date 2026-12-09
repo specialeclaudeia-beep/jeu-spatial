@@ -428,6 +428,7 @@ const CUIVRE_KG_M3 := 8960.0
 ## Le faisceau : les fils sans trajet suivent l'axe du vaisseau ; écart entre deux fils du faisceau.
 const ECART_FAISCEAU := 0.006
 const ECHANTILLONS_PAR_TRONCON := 10
+const SORTIE_PRISE := 0.03          # m : un fil sort tout droit de sa prise
 
 var fils_lus: Array = []           # fils dont les deux bouts existent (voir _aplatir_fils)
 var fils_ignores: Array = []       # {id, de, vers, raison}
@@ -518,7 +519,10 @@ static func diametre_fil(section_mm2: float) -> float:
 
 
 ## Où est une borne d'un appareil (repère du vaisseau) : à son point, les bornes côte à côte (1 cm d'écart).
-func point_borne(element: String, borne: String) -> Variant:
+func point_borne(element: String, borne: String, rang := 0) -> Variant:
+	var pr := _prise(element, borne, rang)
+	if not pr.is_empty():
+		return pr["pos"]
 	var a := pieces_de_l_element(element, TYPES_ELECTRIQUES)
 	if a.is_empty():
 		return null
@@ -530,6 +534,28 @@ func point_borne(element: String, borne: String) -> Variant:
 		return centre
 	var base: Basis = q.get("base", Basis.IDENTITY)
 	return centre + base * Vector3(0.012 * (k - (bornes.size() - 1) * 0.5), 0.0, 0.0)
+
+
+## (09/12) La prise d'un appareil où se branche cette borne (repère du plan) : {"pos", "dir"} ; {} si l'appareil
+## n'a pas de prises dessinées (pièces du chasseur d'origine). rang : quel port, quand il y en a plusieurs (ordinateur).
+func _prise(element: String, borne: String, rang := 0) -> Dictionary:
+	var a := pieces_de_l_element(element, TYPES_ELECTRIQUES)
+	if a.is_empty():
+		return {}
+	var q: Dictionary = a[0]
+	var liste = q.get("prises", null)
+	if not liste is Array:
+		return {}
+	var bons := (liste as Array).filter(func(x): return x is Dictionary and String(x.get("borne", "")) == borne)
+	if bons.is_empty():
+		return {}
+	var x: Dictionary = bons[rang % bons.size()]
+	var d: Array = x.get("decalage", [0.0, 0.0, 0.0])
+	var o: Array = x.get("dir", [0.0, 0.0, 0.0])
+	var base: Basis = q.get("base", Basis.IDENTITY)
+	var centre: Vector3 = q.get("point", q.get("position", Vector3.ZERO))
+	return {"pos": centre + base * Vector3(float(d[0]), float(d[1]), float(d[2])),
+		"dir": (base * Vector3(float(o[0]), float(o[1]), float(o[2]))).normalized()}
 
 
 ## Le trajet lissé d'un fil (courbe de Catmull-Rom centripète qui passe par tous ses points), échantillonné.
@@ -610,6 +636,7 @@ func _aplatir_fils() -> void:
 	var y_axe := 0.0   # l'axe du vaisseau (repère du plan : il passe par le cockpit) ; il ne bouge pas quand on pose une pièce
 	var vus := {}
 	var rang := 0
+	var ports_pris := {}
 	for f in fils():
 		if not f is Dictionary or not f.has("id") or not f.has("de") or not f.has("vers"):
 			erreurs.append("circuits : un fil sans « id », « de » ou « vers »")
@@ -636,20 +663,34 @@ func _aplatir_fils() -> void:
 		var genre := genre_fil(bd, bv)
 		var section := float(f.get("section_mm2", SECTION_DONNEES if genre == "donnees" else SECTION_COURANT))
 		section = clampf(section, 0.05, 50.0)
-		var a: Vector3 = point_borne(de, bd)
-		var b: Vector3 = point_borne(vers, bv)
+		# (09/12) chaque fil se branche sur une prise de l'appareil ; un ordinateur répartit ses câbles sur ses ports
+		var cle_de := de + "|" + bd
+		var cle_vers := vers + "|" + bv
+		var pd := _prise(de, bd, int(ports_pris.get(cle_de, 0)))
+		var pv := _prise(vers, bv, int(ports_pris.get(cle_vers, 0)))
+		ports_pris[cle_de] = int(ports_pris.get(cle_de, 0)) + 1
+		ports_pris[cle_vers] = int(ports_pris.get(cle_vers, 0)) + 1
+		var a: Vector3 = pd["pos"] if not pd.is_empty() else point_borne(de, bd)
+		var b: Vector3 = pv["pos"] if not pv.is_empty() else point_borne(vers, bv)
+		# il sort de sa prise tout droit sur quelques centimètres, comme un vrai connecteur
+		var a2 := a + (pd["dir"] as Vector3) * SORTIE_PRISE if not pd.is_empty() else a
+		var b2 := b + (pv["dir"] as Vector3) * SORTIE_PRISE if not pv.is_empty() else b
 		var pts := PackedVector3Array()
 		var choisis = f.get("points", [])
 		if choisis is Array and not (choisis as Array).is_empty():
-			pts.append(a)
+			pts.append(a2)
 			for x in choisis:
 				var v = _point_du_trajet(x)
 				if v != null:
 					pts.append(v)
-			pts.append(b)
+			pts.append(b2)
 		else:
-			pts = trajet_faisceau(a, b, y_axe, rang)
+			pts = trajet_faisceau(a2, b2, y_axe, rang)
 			rang += 1
+		if a2 != a:
+			pts.insert(0, a)
+		if b2 != b:
+			pts.append(b)
 		var trajet := trajet_lisse(pts)
 		var longueur := maxf(longueur_trajet(trajet), 0.01)
 		var lu := {"id": id, "de": de, "vers": vers, "type_de": td, "type_vers": tv, "borne_de": bd, "borne_vers": bv,

@@ -332,6 +332,17 @@ et il est libéré quand on revient (F3 dans le jeu). Le vaisseau est posé dans
   du vol garde interrupteurs, leviers, charge et fusibles.
 Le visuel (hangar, menus, couleurs, formes des pièces) est provisoire ; la physique est la vraie.
 
+
+**Chaque appareil a son modèle et sa taille (09/12/2026).** Ordinateur, batterie, bouton, interrupteur, levier,
+voyant et chaque capteur ont leur propre dessin. Leur taille se règle (Taille ×0,5 à ×4 pour les commandes ; la masse
+pour les ordinateurs et les capteurs) et change ce qu'ils font : un bouton plus gros supporte plus de courant (×2 → 4
+fois plus ; à plus du double de ce qu'il supporte, il brûle), un voyant plus gros éclaire plus fort, un levier plus gros
+tient mieux sa tension, un ordinateur plus gros a plus de ports de données (2 à 16, 12 appareils par port), un capteur
+plus gros mesure plus juste (le radar porte plus loin : 1 500 m à 4 kg, 3 000 m à 16 kg). Chaque appareil a ses
+**prises** : rouges pour le courant, bleues pour les données ; les fils partent de la prise et en sortent tout droit.
+Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
+`outils/captures_appareils.gd`.
+
 ## Commandes
 Toutes les commandes se changent dans le jeu : **F2** (ou **Options** sur la manette) ouvre l'écran
 de configuration. On clique sur une case (ou on la choisit avec la croix directionnelle puis Croix),

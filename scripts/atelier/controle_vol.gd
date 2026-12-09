@@ -807,6 +807,7 @@ func _electronique() -> void:
 				and not c.alimente(id):
 			_ajouter(AVERTIT, "Électronique", "%s sans courant" % analyse.nom_element(id),
 				"Il lui faut au moins 18 V sur sa borne alim : relie-la à la batterie.", "", {"genre": "ajout", "id": id})
+	_capacites(c)
 	# fils trop fins, fusibles trop petits (courants au repos, tout éteint)
 	for f in c.fils:
 		var i := absf(float(f["courant"]))
@@ -878,6 +879,40 @@ func _electronique() -> void:
 	if elements.slice(nb_avant).all(func(e): return e["niveau"] == INFO or e["niveau"] == OK):
 		_ajouter(OK, "Électronique", "Électronique : %s, %s, tout est relié" % [_pluriel(c.ordre.size(), "commande"), _pluriel(c.fils.size(), "fil")],
 			"Chaque bouton et chaque levier a du courant et commande quelque chose, et aucune touche n'est prise deux fois.", "%d" % c.fils.size())
+
+
+## (09/12) Ce que la taille d'un appareil permet : un bouton trop petit pour ce qu'il allume, un ordinateur qui a
+## plus d'appareils que ses ports n'en acceptent.
+func _capacites(c) -> void:
+	for id in c.ordre:
+		var comp: Dictionary = c.composants[id]
+		match String(comp["type"]):
+			"bouton":
+				# on le ferme pour de faux, sur une copie des circuits, et on mesure ce qui passe
+				var essai = load("res://scripts/physique/circuits.gd").pour(analyse.plan)
+				if essai == null or not essai.composants.has(id):
+					continue
+				var b: Dictionary = essai.composants[id]
+				b["appuye"] = String(b["mode"]) != "poussoir_coupe"
+				b["enclenche"] = true
+				essai._calculer()
+				var i := float(b["courant"])
+				if i > float(comp["calibre_a"]):
+					_ajouter(AVERTIT, "Électronique", "%s trop petit" % analyse.nom_element(id),
+						"Fermé, il laisserait passer %s A pour %s A permis%s. Agrandis-le dans sa fiche (réglage Taille)." % [
+							Analyse.nombre(i, 1), Analyse.nombre(float(comp["calibre_a"]), 1),
+							" : il brûlerait" if i > 2.0 * float(comp["calibre_a"]) else " : il chaufferait"], "", {"genre": "ajout", "id": id})
+			"ordinateur":
+				var p: Dictionary = analyse.piece(id + "/contact")
+				if p.is_empty():
+					continue
+				var ports := int(p.get("ports", 2))
+				var r: Dictionary = c.reseau_de(id)
+				var n := (r["propulseurs"] as Array).size() + (r["capteurs"] as Array).size()
+				if n > ports * Pieces.APPAREILS_PAR_PORT:
+					_ajouter(AVERTIT, "Électronique", "%s débordé" % analyse.nom_element(id),
+						"Ses câbles de données mènent à %d appareils, mais ses %d ports n'en acceptent que %d. Agrandis-le (réglage Taille) ou ajoute un autre ordinateur." % [
+							n, ports, ports * Pieces.APPAREILS_PAR_PORT], "%d" % n, {"genre": "ajout", "id": id})
 
 
 ## « Bouton 1 », « 3 commandes ».

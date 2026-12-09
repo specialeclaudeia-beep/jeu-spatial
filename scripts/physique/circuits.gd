@@ -39,7 +39,7 @@ const R_CONTACT := 0.002            # Ω : chaque bout de fil (cosse)
 const R_FERME := 0.01               # Ω : contact d'un bouton fermé
 const G_FUITE := 1e-9               # S : un point relié à rien ne flotte pas (isolant parfait = 1 GΩ)
 const R_POTENTIOMETRE := 5000.0
-const R_LAMPE := 653.0              # Ω : 28 V / 1,2 W
+const R_LAMPE := 653.0              # Ω : 28 V / 1,2 W (voyant de taille 1 ; sa puissance suit sa taille²)
 const P_LAMPE := 1.2
 const R_COMMANDE := 10000.0         # Ω : entrée de commande d'un moteur ou d'un propulseur
 const V_MIN_COMMANDE := 2.0
@@ -149,6 +149,13 @@ static func _composant(p: Dictionary, id: String, t: String) -> Dictionary:
 		"touche_plus": String(p.get("touche_plus", "")), "touche_moins": String(p.get("touche_moins", "")),
 		"course_s": maxf(float(p.get("course_s", 2.0)), 0.05), "couleur": String(p.get("couleur", "vert")),
 		"appuye": false, "enclenche": false, "valeur": 0.0, "sens": 0, "entree": 0.0, "alimente": false}
+	# (09/12 : leur taille change ce qu'ils font) contact d'un bouton (calibre, résistance), lampe, potentiomètre
+	var calibre := maxf(float(p.get("calibre_a", 5.0)), 0.01)
+	c["calibre_a"] = calibre
+	c["g_ferme"] = calibre / (5.0 * R_FERME)          # contact plus gros : moins résistant
+	c["p_lampe"] = maxf(float(p.get("puissance_w", P_LAMPE)), 0.001) if t == "voyant" else P_LAMPE
+	c["r_lampe"] = 28.0 * 28.0 / float(c["p_lampe"])
+	c["r_pot"] = maxf(float(p.get("r_potentiometre", R_POTENTIOMETRE)), 1.0)
 	match t:
 		"batterie":
 			c["capacite_ah"] = maxf(float(p.get("capacite_ah", 25.0)), 0.1)
@@ -263,6 +270,8 @@ func sortie(id: String) -> float:
 
 
 static func _ferme(c: Dictionary) -> bool:
+	if bool(c.get("brule", false)):
+		return false
 	match String(c["mode"]):
 		INTERRUPTEUR:
 			return bool(c["enclenche"])
@@ -496,10 +505,15 @@ func _calculer() -> void:
 				c["courant"] = (e - v) / r
 			"voyant":
 				var vl := tension(id, "plus")
-				c["entree"] = sqrt(clampf(vl * vl / R_LAMPE / P_LAMPE, 0.0, 1.0))
+				c["entree"] = sqrt(clampf(vl * vl / float(c["r_lampe"]) / float(c["p_lampe"]), 0.0, 1.0))
 			"bouton":
 				# sa petite lampe : allumée quand sa sortie a du courant
 				c["entree"] = clampf(tension(id, "sortie") / 28.0, 0.0, 1.0) if _ferme(c) else 0.0
+				# (09/12) son contact supporte son calibre (il suit sa taille) ; à plus de 2 fois, il brûle et reste ouvert
+				c["courant"] = absf(tension(id, "entree") - tension(id, "sortie")) * float(c["g_ferme"]) if _ferme(c) else 0.0
+				if float(c["courant"]) > 2.0 * float(c["calibre_a"]):
+					c["brule"] = true
+					_sale = true
 			"levier":
 				c["entree"] = clampf(tension(id, "curseur") / 28.0, 0.0, 1.0)
 			"moteur", "propulseur":
@@ -562,15 +576,15 @@ func _resoudre() -> PackedFloat64Array:
 					i[a] += _fem(c) / r
 			"bouton":
 				if _noeuds.has(id + "|entree"):
-					entre.call(_noeuds[id + "|entree"], _noeuds[id + "|sortie"], 1.0 / R_FERME if _ferme(c) else G_FUITE)
+					entre.call(_noeuds[id + "|entree"], _noeuds[id + "|sortie"], float(c["g_ferme"]) if _ferme(c) else G_FUITE)
 			"levier":
 				if _noeuds.has(id + "|alim"):
 					var x := float(c["valeur"])
-					entre.call(_noeuds[id + "|alim"], _noeuds[id + "|curseur"], 1.0 / ((1.0 - x) * R_POTENTIOMETRE + 1.0))
-					masse.call(_noeuds[id + "|curseur"], 1.0 / (x * R_POTENTIOMETRE + 1.0))
+					entre.call(_noeuds[id + "|alim"], _noeuds[id + "|curseur"], 1.0 / ((1.0 - x) * float(c["r_pot"]) + 1.0))
+					masse.call(_noeuds[id + "|curseur"], 1.0 / (x * float(c["r_pot"]) + 1.0))
 			"voyant":
 				if _noeuds.has(id + "|plus"):
-					masse.call(_noeuds[id + "|plus"], 1.0 / R_LAMPE)
+					masse.call(_noeuds[id + "|plus"], 1.0 / float(c["r_lampe"]))
 			"moteur", "propulseur":
 				if _noeuds.has(id + "|commande"):
 					masse.call(_noeuds[id + "|commande"], 1.0 / R_COMMANDE)

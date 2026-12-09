@@ -1716,7 +1716,7 @@ func ligne_circuits() -> String:
 		var txt := ""
 		match String(comp["type"]):
 			"bouton":
-				txt = "%s %s" % [String(comp["nom"]), "MARCHE" if c.sortie(id) > 0.5 else "arrêt"]
+				txt = "%s %s" % [String(comp["nom"]), "BRÛLÉ" if bool(comp.get("brule", false)) else ("MARCHE" if c.sortie(id) > 0.5 else "arrêt")]
 			"levier":
 				txt = "%s %d %%" % [String(comp["nom"]), int(round(c.sortie(id) * 100.0))]
 			"voyant":
