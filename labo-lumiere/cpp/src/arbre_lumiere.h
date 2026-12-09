@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -94,6 +95,52 @@ struct PointChaud {
 	double hauteur = 0;       // m (avant facteur du relief)
 };
 
+// Étape 5 des planètes (08/12/2026) : climat, rivières, lacs. La planète est couverte d'une grille (un cube
+// gonflé en boule : 6 faces de CLIMAT_N × CLIMAT_N cases). Chaque case a son climat, et l'eau qui y tombe
+// coule vers la case voisine la plus basse (rivières), ou remplit un creux (lacs).
+constexpr int CLIMAT_N = 80;
+constexpr int SOUS_N = 16;     // ruisseaux et étangs : chaque case est recoupée en 16 × 16
+constexpr int PAS_LIT = 16;    // le lit d'une rivière : 17 points le long de son tronçon
+
+struct CaseClimat {
+	Vec3d dir;
+	float h = 0;            // m : sol moyen de la case
+	float f = 0;            // m : niveau « rempli » (l'eau d'un creux monte jusqu'à déborder)
+	float t_mer = 288;      // K : température moyenne ramenée au niveau de la mer
+	float pluie = 0;        // mm par an
+	float evap = 0;         // mm par an : évaporation possible (chaleur)
+	float ecoul = 0;        // mm par an : ce qui ruisselle (pluie − évaporation réelle)
+	float q_entree = 0;     // m³/s : arrive des cases plus hautes
+	float q_propre = 0;     // m³/s : tombe sur la case elle-même
+	float lac = -1.0e30f;   // m : niveau d'un lac (sinon -1e30)
+	float sel = 0;          // 1 : creux à sec (lac évaporé : croûte de sel)
+	int aval = -1;          // case où part l'eau (-1 : mer, ou aucune)
+	int voisins[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	int premier_amont = -1, suivant_amont = -1; // cases qui se jettent ici (liste chaînée)
+	uint8_t mer = 0, gele = 0;
+	float lit[PAS_LIT + 1];  // m : surface de la rivière le long du tronçon vers l'aval (toujours en descente)
+};
+
+struct SousReseau {
+	float h[SOUS_N * SOUS_N];
+	float f[SOUS_N * SOUS_N];
+	float q_entree[SOUS_N * SOUS_N];
+	float lac[SOUS_N * SOUS_N];
+	int16_t aval[SOUS_N * SOUS_N];
+	Vec3d dir[SOUS_N * SOUS_N];
+	float q0 = 0;            // m³/s tombant sur chaque sous-case
+};
+
+// Ce que les rivières, les lacs et la glace font à un lieu (voir ArbreLumiere::eau_lieu).
+struct EauLieu {
+	double sol = 0;          // m : le sol, creusé (lit, vallée) ou relevé (berges)
+	double eau = -1.0e30;    // m : surface de l'eau liquide (rivière, lac, étang ; la mer à part)
+	float riviere = 0;       // 0 → 1 : près d'une rivière (berges plus vertes)
+	float glace = 0;         // 1 : eau gelée (on marche dessus)
+	float sel = 0;           // 1 : lac à sec, croûte de sel
+	float debit = 0;         // m³/s de la rivière la plus proche
+};
+
 // Un triangle de l'arbre, calculé et gardé en mémoire (cache).
 struct Morceau {
 	uint64_t adresse = 0;
@@ -159,6 +206,30 @@ public:
 	int get_genre_mer() const { return genre_mer; }
 	// [hauteur des plaques (m), rugosité, numéro de la plaque, 1 si continentale, profondeur d'eau (m)]
 	PackedFloat64Array lieu_plaques(const PackedFloat64Array &p_direction) const;
+	// Étape 5 des planètes : climat, rivières, lacs, couleurs du sol. p = [température moyenne (K), écart
+	// équateur-pôle (fraction), nombre de cellules de vent par moitié, vie (0/1), pression (bar)]. Rend un
+	// résumé (voir climat_planete.inl). Appeler après regler_mers.
+	PackedFloat64Array regler_climat(const PackedFloat64Array &p);
+	bool a_un_climat() const { return climat_actif; }
+	// Surface de l'eau liquide (mer, lac, rivière) dans cette direction, m au-dessus du rayon ; -1e30 : rien.
+	double niveau_eau(const PackedFloat64Array &p_direction) const;
+	// [température (K), pluie (mm/an), sol (m), eau (m), débit (m³/s), glace, sel, forêt (0-1), biome]
+	PackedFloat64Array lieu_climat(const PackedFloat64Array &p_direction) const;
+	// Points sur les rivières de débit >= q_min : [x, y, z, débit, surface de l'eau] × n (les plus grosses d'abord)
+	PackedFloat64Array points_rivieres(double p_q_min, int p_max) const;
+	// Centres des cases de lac : [x, y, z, niveau] × n
+	PackedFloat64Array points_lacs(int p_max) const;
+	PackedFloat64Array verifier_rivieres() const;
+	PackedFloat64Array points_ruisseaux(const PackedFloat64Array &p_direction, int p_max) const;
+	// Sol sans rivières (le relief des plaques et des détails seuls).
+	double hauteur_nue(const lumiere::Vec3d &dir, int octaves) const;
+	lumiere::EauLieu eau_lieu(const lumiere::Vec3d &d, double h_nat, double flou) const;
+	// Couleur du climat (biome) posée sur l'albédo du sol. cos_pente = verticale · normale.
+	void couleur_climat(const lumiere::Vec3d &d, double h, double cos_pente, const lumiere::EauLieu &e,
+			float albedo[3]) const;
+	// Part de forêt (0-1) et genre d'arbres (0 conifères, 1 feuillus, 2 tropicaux) : pour l'étape 6.
+	double foret(const lumiere::Vec3d &d, double h, double cos_pente, int *genre) const;
+
 	// Hauteur des plaques (grande forme : continents, fonds, chaînes, fosses, arcs d'îles, points chauds) et
 	// rugosité (force des détails : forte dans les montagnes, faible au fond des mers).
 	double continent(const lumiere::Vec3d &dir, double *rugueux) const;
@@ -304,6 +375,19 @@ private:
 	double forme_max = 0;
 	uint64_t graine_forme = 0;
 	double part_mer = 0;
+	// Étape 5 : le climat (grille de cases), les ruisseaux de chaque case (calculés à la demande).
+	bool climat_actif = false;
+	bool vie = false;
+	double t_moyenne = 288.0;
+	std::vector<lumiere::CaseClimat> cases;
+	mutable std::mutex verrou_sous;
+	mutable std::unordered_map<int, std::shared_ptr<const lumiere::SousReseau>> sous_reseaux;
+	double aire_case = 1;
+	int oct_grossier = 6, oct_lit = 9, oct_sous = 11;
+	int case_de(const lumiere::Vec3d &d, double *gi = nullptr, double *gj = nullptr, int *face = nullptr) const;
+	static lumiere::Vec3d dir_grille(int face, double gi, double gj);
+	std::shared_ptr<const lumiere::SousReseau> sous_reseau(int c) const;
+	void climat_lieu(const lumiere::Vec3d &d, double h, double &t, double &pluie, double &evap) const;
 	void tout_oublier(); // vide le cache et recalcule les 20 racines
 	void calculer_relief_max();
 	double seuil_couper = 8.0;

@@ -102,6 +102,9 @@ var _points_mouilles := {}       # points de la coque déjà dans l'eau au pas p
 ## rayon_planete dans cette direction. Vide = sol lisse (sphère). Le jeu y branche le relief de la planète
 ## dessinée (partie C++), pour que le vaisseau se pose sur le sol qu'on voit.
 var relief := Callable()
+## Étape 5 des planètes : surface de l'eau liquide sous un point (mer, lac, rivière), repère de la planète.
+## Quand elle est donnée, niveau_mer suit le lieu à chaque pas (on flotte sur un lac en altitude).
+var eau_locale := Callable()
 ## Rotation de la planète sur elle-même autour de l'axe Y (rad/s, sens direct : l'est est vers -Z
 ## vu du pôle nord… peu importe ici) et angle déjà tourné (rad). Le repère de la physique, lui, ne tourne
 ## pas (pas de force « fictive » à inventer) : c'est le sol qui bouge sous le vaisseau. Le relief
@@ -1315,6 +1318,8 @@ func _pas_corps(dt: float) -> void:
 		couple += sol[1]
 	# étape 4 des planètes : la mer (poussée d'Archimède, freinage de l'eau, choc d'un amerrissage trop rapide)
 	dans_eau = 0.0
+	if eau_locale.is_valid() and rayon_planete > 0.0:
+		niveau_mer = _eau_sous(px, py, pz)
 	if rayon_planete > 0.0 and niveau_mer > -1.0e29:
 		var eau := _forces_eau(base, dt)
 		a_p += (eau[0] as Vector3) / masse
@@ -2184,7 +2189,8 @@ func altitude() -> float:
 ## Hauteur de ce qu'on voit sous soi : le sol, ou la surface de la mer quand elle est plus haute que lui.
 func hauteur_surface(x: float, y: float, z: float) -> float:
 	var h := hauteur_sol(x, y, z)
-	return maxf(h, niveau_mer) if niveau_mer > -1.0e29 else h
+	var eau := _eau_sous(x, y, z) if eau_locale.is_valid() else niveau_mer
+	return maxf(h, eau) if eau > -1.0e29 else h
 
 
 ## ÉTAPE 4 DES PLANÈTES : LA MER. Chaque point de la coque (pièces « contact_coque ») et chaque roue porte une
@@ -2271,6 +2277,15 @@ func _forces_eau(base: Basis, dt: float) -> Array:
 		couple += r_corps.cross(base.inverse() * f)
 	dans_eau = mouille / n
 	return [f_monde, couple]
+
+
+## Étape 5 : surface de l'eau liquide sous la direction (x, y, z) (repère de la physique).
+func _eau_sous(x: float, y: float, z: float) -> float:
+	if angle_planete == 0.0:
+		return float(eau_locale.call(x, y, z))
+	var c := cos(angle_planete)
+	var s := sin(angle_planete)
+	return float(eau_locale.call(c * x - s * z, y, s * x + c * z))
 
 
 ## Hauteur du sol (m au-dessus de rayon_planete) sous la direction (x, y, z) ; 0 sans relief.
@@ -2459,6 +2474,8 @@ func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage :=
 	var sy := haut.y * r_sol
 	var sz := haut.z * r_sol
 	# étape 4 : sur une mer liquide, le vaisseau est posé sur l'eau (il y flotte ensuite)
+	if eau_locale.is_valid():
+		niveau_mer = _eau_sous(sx, sy, sz)   # étape 5 : un lac ou une rivière ici
 	var sur_mer := niveau_mer > -1.0e29 and hauteur_sol(sx, sy, sz) < niveau_mer
 	var n := haut if sur_mer else normale_sol(sx, sy, sz)
 	var avant := _depuis_planete(avant_planete)
