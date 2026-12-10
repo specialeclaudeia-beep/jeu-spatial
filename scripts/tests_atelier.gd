@@ -102,6 +102,7 @@ func _ready() -> void:
 	_tests_de_a_a_z()
 	_tests_electronique()
 	_tests_appareils()
+	_tests_sterne_et_peinture()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -959,6 +960,36 @@ func _tests_ecran_atelier() -> void:
 	for k in Armature.PROPOSITIONS.size():
 		cles[Vignettes.cle("modele_armature", k)] = true
 	_resultat(vides.is_empty() and cles.size() == toutes, "Atelier : chaque pièce a son image", "sans dessin : %s ; %d noms d'images différents" % [vides, cles.size()])
+	# 10/12 : la PEINTURE ne change que la couleur du fuselage (la coque du chasseur, les panneaux posés)
+	var coques := []
+	for mi in at.exterieur.find_children("*", "MeshInstance3D", true, false):
+		var mm: Mesh = (mi as MeshInstance3D).mesh
+		if mm == null or (at.droide != null and at.droide.is_ancestor_of(mi)):
+			continue   # (le droïde a son modèle à lui : pas peint)
+		for si in mm.get_surface_count():
+			var mo := mm.surface_get_material(si)
+			if mo != null and String(mo.resource_name).begins_with("Coque"):
+				coques.append([mi, si])
+	var rouge := Color(0.68, 0.08, 0.07)
+	var masse_avant: float = at.analyse.v.masse
+	at.peindre(rouge)
+	at._rafraichir()
+	var peintes := 0
+	for c in coques:
+		var om := (c[0] as MeshInstance3D).get_surface_override_material(int(c[1])) as BaseMaterial3D
+		if om != null and om.albedo_color.is_equal_approx(rouge):
+			peintes += 1
+	var masse_apres: float = at.analyse.v.masse
+	at.edition.annuler()
+	at._rafraichir()
+	var remises := 0
+	for c in coques:
+		if (c[0] as MeshInstance3D).get_surface_override_material(int(c[1])) == null:
+			remises += 1
+	ok = coques.size() > 0 and peintes == coques.size() and remises == coques.size() and masse_apres == masse_avant \
+		and not at.edition.donnees.has("peinture")
+	_resultat(ok, "Atelier : peinture du chasseur", "%d surfaces de coque peintes en rouge sur %d, masse inchangée (%s), Ctrl + Z la retire (%d remises)" % [
+		peintes, coques.size(), masse_apres == masse_avant, remises])
 	at.recherche.text = ""
 	at.remplir_catalogue()
 	# fond neutre, centre de gravité, flèches de poussée
@@ -3918,3 +3949,65 @@ func _tests_ecran_electronique() -> void:
 	jeu.queue_free()
 	for k in 3:
 		await get_tree().process_frame
+
+
+# =====================================================================
+# 10/12/2026 : le « Sterne » (vaisseau fait de A à Z, outils/construire_sterne.gd) et la PEINTURE
+# =====================================================================
+func _tests_sterne_et_peinture() -> void:
+	# 1. le Sterne : un vaisseau du jeu, prêt à voler, qui ne fait que des pièces de l'atelier
+	var p = Plan.new()
+	var lu: bool = p.charger("res://vaisseaux/sterne.plan.json")
+	var cv = ControleVol.new(p)
+	var a = Analyse.new(p)
+	var dans_liste := Partie.plans_disponibles().any(func(x): return String(x if x is String else x.get("chemin", "")).ends_with("sterne.plan.json"))
+	var ok: bool = lu and p.valide() and not cv.bloque() and cv.nombre_de(ControleVol.AVERTIT) == 0 and dans_liste
+	_resultat(ok, "Sterne : prêt à voler", "lu %s, valide %s, %d blocage(s), %d avertissement(s), dans la liste des vaisseaux : %s ; masse %.0f kg" % [
+		lu, p.valide(), cv.nombre_de(ControleVol.BLOQUE), cv.nombre_de(ControleVol.AVERTIT), dans_liste, a.v.masse])
+	# 2. la peinture : les panneaux du fuselage prennent sa couleur, pas les vitres ni la céramique du culot
+	var peinture = DessinVaisseau.couleur_peinture(p.donnees)
+	var peints := 0
+	var pas_peints := 0
+	var fautes := 0
+	for el in DessinVaisseau.elements(p):
+		var e: Dictionary = p.donnees["pieces"].filter(func(x): return x is Dictionary and String(x.get("id", "")) == String(el["id"])).front() \
+			if el.get("armature", false) else {}
+		if e.is_empty() or String(e.get("modele", "")) != Armature.PANNEAU:
+			continue
+		var mat := String(e["reglages"].get("matiere", ""))
+		var c: Color = el["formes"][0]["couleur"]
+		if DessinVaisseau.MATIERES_PAS_PEINTES.has(mat):
+			pas_peints += 1
+			if c.is_equal_approx(peinture):
+				fautes += 1
+		else:
+			peints += 1
+			if not c.is_equal_approx(peinture):
+				fautes += 1
+	_resultat(peinture != null and peints > 20 and pas_peints >= 6 and fautes == 0, "Peinture : seulement le fuselage",
+		"%d panneaux peints, %d gardent leur couleur (céramique, vitres), %d erreur(s)" % [peints, pas_peints, fautes])
+	# 3. peindre, repeindre, enlever : une seule clé du plan, Ctrl + Z ; la masse et l'air ne changent pas
+	var ed = Edition.new(p.donnees.duplicate(true), "")
+	var m0: float = Analyse.new(ed.plan()).v.masse
+	ed.peindre(Color(0.68, 0.08, 0.07))
+	var rouge = DessinVaisseau.couleur_peinture(ed.donnees)
+	ed.peindre(null)
+	var sans = DessinVaisseau.couleur_peinture(ed.donnees)
+	ed.annuler()
+	var revenu = DessinVaisseau.couleur_peinture(ed.donnees)
+	var m1: float = Analyse.new(ed.plan()).v.masse
+	ok = rouge != null and (rouge as Color).is_equal_approx(Color(0.68, 0.08, 0.07)) and sans == null and revenu != null and is_equal_approx(m0, m1)
+	_resultat(ok, "Peinture : peindre, enlever, annuler", "rouge %s → sans %s → Ctrl + Z %s ; masse %.1f → %.1f kg" % [rouge, sans, revenu, m0, m1])
+	# 4. les couleurs toutes prêtes de l'atelier restent de vraies couleurs (entre le charbon et la neige)
+	var hors := []
+	var At = load("res://scripts/atelier/atelier.gd")
+	for c in At.COULEURS_PEINTURE:
+		var l := (c[1] as Color).srgb_to_linear()
+		var y := 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b
+		if y < ControleVol.ALBEDO_MIN or y > ControleVol.ALBEDO_MAX:
+			hors.append(c[0])
+	_resultat(hors.is_empty(), "Peinture : couleurs réalistes", "%d couleurs ; trop sombres ou trop claires : %s" % [At.COULEURS_PEINTURE.size(), hors])
+	# 5. câblage d'office d'un vaisseau neuf : la batterie et l'ordinateur sont fixés au fond du cockpit
+	var bat: Dictionary = p.donnees["pieces"].filter(func(x): return x is Dictionary and String(x.get("id", "")) == "batterie_bord").front()
+	_resultat(String(bat.get("fixe_a", "")) == "Cockpit_interieur", "Câblage d'office d'un vaisseau neuf",
+		"batterie de bord fixée à « %s »" % bat.get("fixe_a", ""))

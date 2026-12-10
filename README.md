@@ -350,6 +350,19 @@ aussi leurs deux prises, à côté de leur tuyère.
 Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
 `outils/captures_appareils.gd`.
 
+### Le catalogue en images, la peinture, le « Sterne » (10/12/2026)
+
+- **Catalogue en images** : chaque pièce à poser a sa petite image (son vrai dessin, `scripts/atelier/vignettes.gd`,
+  faite une fois puis gardée dans `user://vignettes/`). Clic : nom et chiffres, bouton « Poser » ; double-clic : poser.
+- **Peinture** (bouton « Peinture ▾ ») : une seule couleur pour le fuselage (panneaux et coques lisses posés, et la
+  coque du chasseur). Les vitres et la céramique gardent la leur. Seule la couleur du dessin change (ni masse, ni air,
+  ni plus de choses à dessiner). Dans le plan : `"peinture": {"couleur": [r, g, b]}`.
+- **Sterne** (`vaisseaux/sterne.plan.json`) : un vaisseau fait de A à Z avec les outils de l'atelier
+  (`outils/construire_sterne.gd` le refait) : châssis en aluminium-lithium, fuselage lisse, ailes delta et dérives en
+  carbone qui portent, 2 moteurs-fusées de 150 kN, 4 moteurs de levage escamotables (vol vertical), 12 petits
+  propulseurs, train tricycle, altimètre radar, centrale de navigation, câblage d'office, peinture bleue. Essais en vol
+  dans le vrai jeu : `outils/essais_vol_sterne.gd`.
+
 ## Commandes
 Toutes les commandes se changent dans le jeu : **F2** (ou **Options** sur la manette) ouvre l'écran
 de configuration. On clique sur une case (ou on la choisit avec la croix directionnelle puis Croix),

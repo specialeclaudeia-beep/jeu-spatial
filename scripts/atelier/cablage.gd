@@ -164,10 +164,18 @@ static func cabler_d_office(d: Dictionary, plan) -> int:
 
 ## Où ranger la batterie et l'ordinateur de bord : [lieu, id de la masse d'avionique] (la baie d'avionique : une masse
 ## qui compte des ordinateurs ; sinon le centre de gravité, et "").
+const BAIE_COCKPIT := Vector3(0.0, -0.12, 0.72)
+
+
 static func _baie(plan) -> Array:
 	for p in plan.pieces:
 		if String(p.get("type", "")) == "masse" and String(p.get("note", "")).to_lower().contains("ordinateur"):
 			return [p.get("centre", Vector3.ZERO) as Vector3, String(p["id"])]
+	# (10/12) vaisseau neuf : pas de baie d'avionique ; la batterie et l'ordinateur vont au fond du cockpit,
+	# derrière le siège, fixés à son intérieur (au centre de gravité, ils flottaient : rien ne les tenait)
+	for p in plan.pieces:
+		if String(p.get("id", "")) == "Cockpit_interieur":
+			return [BAIE_COCKPIT, "Cockpit_interieur"]
 	return [plan.proprietes_masse()["centre"] as Vector3, ""]
 
 

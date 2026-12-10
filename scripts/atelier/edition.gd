@@ -1100,6 +1100,21 @@ func _nouveau_panneau(noeuds: Array, r: Dictionary) -> String:
 	return id
 
 
+## PEINTURE du fuselage (10/12/2026) : une seule couleur pour tout le vaisseau (null : pas de peinture). Ne
+## change que le dessin (voir DessinVaisseau.couleur_peinture). Ctrl + Z l'enlève.
+func peindre(couleur) -> void:
+	var avant = donnees.get("peinture", null)
+	var apres = null if couleur == null else {"couleur": [snappedf((couleur as Color).r, 0.001), snappedf((couleur as Color).g, 0.001), snappedf((couleur as Color).b, 0.001)]}
+	if str(avant) == str(apres):
+		return
+	_avant()
+	if apres == null:
+		donnees.erase("peinture")
+	else:
+		donnees["peinture"] = apres
+	_apres()
+
+
 ## Repeint un panneau (et sa jumelle) avec d'autres réglages : matière, épaisseur, porte dans l'air.
 func repeindre(id: String, reglages: Dictionary) -> void:
 	var e := element(id)

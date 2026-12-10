@@ -2724,6 +2724,10 @@ func _barre_haut() -> Control:
 	mouvements.pressed.connect(_ouvrir_menu_mouvements.bind(mouvements))
 	h.add_child(mouvements)
 	bouton_mouvements = mouvements
+	var peinture := Style.bouton("Peinture ▾", 14)
+	peinture.tooltip_text = "Changer la couleur du fuselage (seulement sa couleur)"
+	peinture.pressed.connect(_ouvrir_menu_peinture.bind(peinture))
+	h.add_child(peinture)
 	var cam := Style.bouton("Caméra ▾", 14)
 	cam.pressed.connect(_ouvrir_menu_camera.bind(cam))
 	h.add_child(cam)
@@ -3443,6 +3447,67 @@ func sous_le_sol() -> float:
 ## Durée d'un mouvement complet (s) : enregistrée dans le plan du vaisseau.
 func regler_duree_mouvement(c: String, s: float) -> void:
 	edition.regler_duree_commande(c, s)
+
+
+## PEINTURE (10/12/2026) : quelques couleurs toutes prêtes, une couleur au choix, ou pas de peinture.
+const COULEURS_PEINTURE := [["Blanc", Color(0.9, 0.9, 0.88)], ["Gris clair", Color(0.62, 0.64, 0.67)],
+	["Gris foncé", Color(0.28, 0.29, 0.31)], ["Noir", Color(0.16, 0.16, 0.17)], ["Rouge", Color(0.68, 0.08, 0.07)],
+	["Orange", Color(0.92, 0.42, 0.08)], ["Jaune", Color(0.95, 0.75, 0.12)], ["Vert", Color(0.16, 0.45, 0.24)],
+	["Bleu", Color(0.12, 0.33, 0.72)], ["Bleu nuit", Color(0.1, 0.16, 0.32)], ["Violet", Color(0.36, 0.17, 0.52)],
+	["Sable", Color(0.76, 0.66, 0.48)]]
+
+
+func _ouvrir_menu_peinture(bouton: Button) -> void:
+	var pp := PopupPanel.new()
+	pp.theme = ui.theme
+	pp.transparent_bg = false
+	pp.add_theme_stylebox_override("panel", Style.boite(Color(Style.FOND_CLAIR, 1.0), Style.BORD, 6, 12.0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	v.custom_minimum_size = Vector2(260, 0)
+	pp.add_child(v)
+	v.add_child(Style.label("PEINTURE DU FUSELAGE", 12, Style.TEXTE_DOUX))
+	var actuelle = DessinVaisseau.couleur_peinture(edition.donnees)
+	var g := GridContainer.new()
+	g.columns = 6
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	v.add_child(g)
+	for c in COULEURS_PEINTURE:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(34, 34)
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = String(c[0])
+		var choisie: bool = actuelle != null and (actuelle as Color).is_equal_approx(c[1])
+		b.add_theme_stylebox_override("normal", Style.boite(c[1], Style.SELECTION if choisie else Style.BORD, 6, 0.0, 3 if choisie else 1))
+		b.add_theme_stylebox_override("hover", Style.boite((c[1] as Color).lightened(0.12), Style.ACCENT, 6, 0.0, 2))
+		b.add_theme_stylebox_override("pressed", Style.boite(c[1], Style.SELECTION, 6, 0.0, 3))
+		b.pressed.connect(func(): peindre(c[1]); pp.hide())
+		g.add_child(b)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	h.add_child(Style.label("Autre couleur :", 13))
+	var choix := ColorPickerButton.new()
+	choix.edit_alpha = false
+	choix.color = actuelle if actuelle != null else Color(0.62, 0.64, 0.67)
+	choix.custom_minimum_size = Vector2(60, 28)
+	choix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choix.popup_closed.connect(func(): peindre(choix.color))
+	h.add_child(choix)
+	var sans := Style.bouton("Sans peinture (couleur des matières)", 13)
+	sans.pressed.connect(func(): peindre(null); pp.hide())
+	v.add_child(sans)
+	ui.add_child(pp)
+	pp.popup_hide.connect(pp.queue_free)
+	var r := bouton.get_global_rect()
+	pp.popup(Rect2i(Vector2i(int(r.position.x), int(r.position.y + r.size.y + 6)), Vector2i(260, 0)))
+
+
+## Peint le fuselage (null : enlève la peinture). Seule la couleur du dessin change.
+func peindre(couleur) -> void:
+	edition.peindre(couleur)
+	montrer_avis("Fuselage repeint." if couleur != null else "Peinture enlevée : chaque matière a repris sa couleur.")
 
 
 func _ouvrir_menu_mouvements(bouton: Button) -> void:
