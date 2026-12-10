@@ -87,6 +87,20 @@ var acceleration_ressentie := Vector3.ZERO   # ce que sent le pilote (m/s², rep
 var au_sol := false
 var ecrase := false
 var vitesse_impact := 0.0
+## Dégâts (10/12/2026). Avant, le moindre choc au-dessus de la limite (3 m/s pour la coque, 2 m/s pour une jambe
+## en bout de course) arrêtait tout : « ÉCRASÉ », plus rien ne bougeait. Maintenant, comme un vrai avion :
+##   - une jambe du train qui arrive en bout de course trop vite CASSE (elle ne porte plus : le vaisseau
+##     retombe sur sa coque de ce côté) ; le vaisseau n'est pas détruit pour autant ;
+##   - la coque qui tape trop fort est ABÎMÉE selon l'énergie du choc au-delà de ce qu'elle encaisse :
+##     degats_coque += (v² − limite²) / ((3·limite)² − limite²). Un choc à 3 × la limite (9 m/s pour le
+##     chasseur, ~32 km/h droit dans le sol) la détruit d'un coup ; plusieurs chocs moyens s'additionnent ;
+##   - à 100 % de dégâts : détruit (ecrase), comme avant.
+## Abîmé, le vaisseau vole et roule toujours : on peut repartir.
+const CHOC_DETRUIT := 3.0
+var degats_coque := 0.0              # 0 à 1
+var train_casse := PackedByteArray() # 1 = cette jambe est cassée
+var dernier_choc := ""               # ce que le dernier choc a fait ("", "train", "coque"), pour le jeu
+var _choc_pas := 0.0                 # plus fort choc du pas, en part de la limite (voir _choc_coque)
 
 # planète
 var gm := 0.0              # constante gravitationnelle × masse de la planète (m³/s²)
@@ -649,9 +663,9 @@ func sortir_train(sortir: bool) -> void:
 
 
 ## Distance entre le centre du vaisseau et ce qui touche le sol : les roues si le train est
-## complètement sorti, sinon le ventre de la coque.
+## complètement sorti, sinon le ventre de la coque (ou le bout des ailes du bas, ouvertes, s'il est plus bas).
 func hauteur_contact() -> float:
-	return hauteur_train if train >= 1.0 else hauteur_ventre
+	return maxf(hauteur_train, hauteur_ventre) if train >= 1.0 else hauteur_ventre
 
 # =====================================================================
 # COMMANDES
@@ -1312,14 +1326,23 @@ func _pas_corps(dt: float) -> void:
 	#    Étape 7 : tout ce qui est posé sur une pièce mobile la suit (moteurs, roues, masses : le centre de
 	#    gravité et l'inertie changent, la rotation du vaisseau aussi, moment cinétique gardé).
 	var bouge := false
+	# (10/12/2026 : une aile dont le bout touche le sol ne peut pas descendre plus : son vérin force contre le sol
+	# et s'arrête, comme un vrai ; elle peut toujours remonter)
 	if ailes != ailes_consigne:
-		ailes = move_toward(ailes, ailes_consigne, dt / duree_ailes)
-		bouge = true
+		var a_n := move_toward(ailes, ailes_consigne, dt / duree_ailes)
+		if not _bloque_par_le_sol("ailes", a_n):
+			ailes = a_n
+			bouge = true
 	if vertical != vertical_consigne:
-		vertical = move_toward(vertical, vertical_consigne, dt / duree_vertical)
-		bouge = true
+		var v_n := move_toward(vertical, vertical_consigne, dt / duree_vertical)
+		if not _bloque_par_le_sol("vertical", v_n):
+			vertical = v_n
+			bouge = true
 	# posé sur le ventre, le train ne peut pas sortir : le sol bloque les jambes (il peut rentrer)
-	if train != train_consigne and not (au_sol and train_consigne > train):
+	# et, comme sur un vrai avion, le train ne rentre pas tant qu'il porte le vaisseau (sécurité « poids sur les
+	# roues ») : avant, rentrer le train posé faisait tomber le vaisseau de 60 cm sur le ventre, d'un coup
+	if train != train_consigne and not (au_sol and train_consigne > train) \
+			and not (train_consigne < train and au_sol and train_charge()):
 		train = move_toward(train, train_consigne, dt / duree_train)
 		if _train_mobile:
 			bouge = true
@@ -1362,6 +1385,7 @@ func _pas_corps(dt: float) -> void:
 		var ar := _forces_arbres(base)
 		a_p += (ar[0] as Vector3) / masse
 		couple += ar[1]
+	_appliquer_choc()   # 10/12/2026 : les dégâts du choc le plus fort du pas (sol, eau, troncs)
 	# l'air : traînée, portance (forces sur les ailes, les dérives et la coque) et échauffement
 	if atmosphere != null and rayon_planete > 0.0:
 		var f_air := _forces_air(base, dt)
@@ -1507,6 +1531,9 @@ var choc_max_train: Array = []        # m/s : jambe en bout de course encore plu
 var roue_orientable := -1             # la roue qui tourne (roue avant), -1 si aucune
 ## Points de la coque qui peuvent toucher le sol (plan : pièces « contact_coque ») : ventre, nez, queue.
 var coque_points: Array = []
+## 10/12/2026 : les points ajoutés pour que rien ne passe à travers le sol (bouts des ailes, dessus, flancs) ne
+## portent pas le volume de la coque dans l'eau (plan : "flotte": false) ; seuls ceux du ventre, du nez et de la queue.
+var coque_flotte := PackedByteArray()
 var raideur_coque := 1500000.0        # N/m : la coque est dure
 var amorti_coque := 60000.0
 var choc_max_coque := 3.0             # m/s : la coque qui tape le sol plus vite que ça = écrasé
@@ -1621,8 +1648,10 @@ func _construire_sol() -> void:
 		amorti_train.append(float(p["amorti_n_s_m"]))
 		choc_max_train.append(float(p.get("choc_max_m_s", 2.0)))
 	coque_points = []
+	coque_flotte = PackedByteArray()
 	for p in plan.pieces_de_type("contact_coque"):
 		coque_points.append(p["point"])
+		coque_flotte.append(1 if bool(p.get("flotte", true)) else 0)
 		_coque_ref.append(p["point"])
 		_coque_art.append(_art_contact(p))
 	_contacts_mobiles = false
@@ -1642,6 +1671,58 @@ func _construire_sol() -> void:
 	prise_f_sol.fill(Vector3.ZERO)
 	_prise_butee.resize(nr)
 	_prise_butee.fill(0)
+	train_casse.resize(nr)
+	train_casse.fill(0)
+
+
+## Un choc de la coque (ou d'une aile) à vn m/s contre le sol, l'eau ou un tronc ; limite = ce qu'elle encaisse
+## sans dégât. Noté seulement : un seul choc par pas (le plus fort), même si plusieurs points touchent ensemble
+## (c'est la même énergie qui est absorbée, pas quatre fois).
+func _choc_coque(vn: float, limite: float) -> void:
+	if limite > 0.0:
+		_choc_pas = maxf(_choc_pas, vn / limite)
+
+
+## Le choc le plus fort du pas abîme la coque selon l'énergie en trop : (v² − limite²) / ((3·limite)² − limite²).
+## 100 % (ou 3 × la limite d'un coup) : détruit.
+func _appliquer_choc() -> void:
+	var k := _choc_pas
+	_choc_pas = 0.0
+	if k <= 1.0:
+		return
+	degats_coque += (k * k - 1.0) / (CHOC_DETRUIT * CHOC_DETRUIT - 1.0)
+	dernier_choc = "coque"
+	if degats_coque >= 1.0 - 1e-9:
+		degats_coque = 1.0
+		ecrase = true
+
+
+## Vrai si, posé, passer la commande nom à la valeur nouvelle enfoncerait dans le sol un point de la coque posé
+## sur une pièce mobile (bout d'une aile) qui touche déjà le sol.
+func _bloque_par_le_sol(nom: String, nouvelle: float) -> bool:
+	if not au_sol or not _contacts_mobiles or _touchait.is_empty():
+		return false
+	var v_n := valeurs_commandes()
+	v_n[nom] = nouvelle
+	var r := sqrt(px * px + py * py + pz * pz)
+	var haut: Vector3 = Basis(orientation).inverse() * Vector3(px / r, py / r, pz / r)
+	for i in coque_points.size():
+		if String(_coque_art[i]) == "" or not _touchait.has(1000 + i):
+			continue
+		var p_n: Vector3 = Plan.transformation(articulations, _coque_art[i], v_n) * (_coque_ref[i] as Vector3)
+		if (p_n - (coque_points[i] as Vector3)).dot(haut) < 0.0:
+			return true
+	return false
+
+
+## Vrai si le train porte le vaisseau (une roue non cassée appuie sur le sol).
+func train_charge() -> bool:
+	if train < 1.0:
+		return false
+	for k in compression_roues.size():
+		if compression_roues[k] > 0.0 and (k >= train_casse.size() or train_casse[k] == 0):
+			return true
+	return false
 
 
 ## Frottement « accroché » : un point posé reste accroché au sol par un petit ressort de côté
@@ -1703,6 +1784,7 @@ func _forces_sol(base: Basis) -> Array:
 		_touchait.clear()
 		_accroches.clear()
 		_sol_connu.clear()
+		_haut_connu.clear()
 		return [f_monde, couple]
 	var vit := Vector3(vx, vy, vz)
 	# frein de parc : il se serre posé, presque arrêté, gaz à zéro ; il se desserre dès qu'on remet les gaz
@@ -1726,7 +1808,8 @@ func _forces_sol(base: Basis) -> Array:
 	var k_frot := minf(1.0, 0.5 * masse / (maxf(nr + coque_points.size(), 1) * VISCOSITE_SOL * PAS_SOL))
 	if train >= 1.0:
 		for k in nr:
-			points.append([roues[k], k, k, k])
+			if train_casse[k] == 0:   # une jambe cassée ne porte plus
+				points.append([roues[k], k, k, k])
 	for i in coque_points.size():
 		points.append([coque_points[i], -1, 1000 + i, nr + i])
 	var deja := _touchait
@@ -1735,6 +1818,8 @@ func _forces_sol(base: Basis) -> Array:
 	_accroches = {}
 	var avant: Vector3 = base * Vector3(0.0, 0.0, -1.0)
 	prise_n += 1   # prise du son (lecture seule)
+	_n_sol += 1
+	var choc_coque := 0.0   # plus fort choc d'un point de la coque qui arrive sur le sol à ce pas
 	for pt in points:
 		var r_corps: Vector3 = (pt[0] as Vector3) - centre_gravite   # vu du centre de gravité
 		var k_roue: int = pt[1]
@@ -1748,8 +1833,18 @@ func _forces_sol(base: Basis) -> Array:
 		var cle: int = pt[2]   # numéro du point (roues 0, 1, 2…, coque 1000, 1001…)
 		var ip: int = pt[3]    # index de la prise du son (roues, puis points de la coque)
 		var ici := _vers_planete_64(qx, qy, qz)   # 64 bits : un Vector3 (32 bits) à 6 400 km ne voit pas 50 cm
+		# (10/12/2026 : 31 points de coque au lieu de 6. Un point qui était bien au-dessus du sol n'a pas pu
+		# l'atteindre s'il a bougé de moins de la moitié de cette hauteur : le sol ne monte pas plus raide
+		# que 63°. On ne redemande pas le relief pour lui : c'est ce qui coûte.)
+		var hc: Array = _haut_connu.get(cle, [])
+		# (et au moins tous les 60 appels, pour un sol qui bougerait : les essais de pente qui se lève)
+		if not hc.is_empty() and _n_sol - int(hc[2]) < 60 and float(hc[1]) > 2.0 * sqrt(_ecart2(hc[0], ici)) + 0.02:
+			if roue:
+				_prise_butee[k_roue] = 0
+			continue
 		var sol_ici := _sol_sous(cle, ici, qx, qy, qz, false)
 		var h := dq - rayon_planete - float(sol_ici[0])
+		_haut_connu[cle] = [ici, h, _n_sol]
 		if h >= 0.0:
 			if roue:
 				_prise_butee[k_roue] = 0   # prise du son : roue en l'air
@@ -1770,8 +1865,8 @@ func _forces_sol(base: Basis) -> Array:
 			if -vn > prise_choc[ip]:
 				prise_choc[ip] = -vn
 				prise_choc_cote[ip] = (v_point - n * vn).length()
-			if not roue and -vn > choc_max_coque:
-				ecrase = true
+			if not roue:
+				choc_coque = maxf(choc_coque, -vn)
 		_touchait[cle] = true
 		var fn := 0.0
 		if roue:
@@ -1782,7 +1877,9 @@ func _forces_sol(base: Basis) -> Array:
 				# amortisseur en bout de course : la jambe devient dure
 				fn += raideur_coque * (c - course) - amorti_coque * vn
 				if -vn > float(choc_max_train[k_roue]):
-					ecrase = true
+					# trop vite en bout de course : la jambe casse (elle ne portera plus au pas suivant)
+					train_casse[k_roue] = 1
+					dernier_choc = "train"
 				if _prise_butee[k_roue] == 0:
 					prise_butee[k_roue] = maxf(prise_butee[k_roue], -vn)   # prise du son
 				_prise_butee[k_roue] = 1
@@ -1844,6 +1941,7 @@ func _forces_sol(base: Basis) -> Array:
 		prise_f_sol[ip] += f * base   # prise du son (lecture seule) : repère du vaisseau
 		f_monde += f
 		couple += r_corps.cross(base.inverse() * f)
+	_choc_coque(choc_coque, choc_max_coque)
 	return [f_monde, couple]
 
 
@@ -1853,6 +1951,8 @@ func _forces_sol(base: Basis) -> Array:
 ## sur le sol (moins de 1 mm, par exemple vaisseau posé), on reprend la réponse précédente : l'erreur
 ## reste sous le millimètre, bien moins que l'écrasement des amortisseurs (5 cm).
 const BOUGE_SOL := 0.001          # m
+var _haut_connu := {}             # point → [position (repère de la planète), hauteur au-dessus du sol, n° d'appel]
+var _n_sol := 0
 var _sol_connu := {}              # point → [position (repère de la planète), hauteur, normale (repère de la planète) ou null]
 var _sol_relief := Callable()
 var _sol_rayon := 0.0
@@ -1861,6 +1961,7 @@ var _sol_rayon := 0.0
 func _sol_sous(cle: int, ici: PackedFloat64Array, x: float, y: float, z: float, avec_normale: bool) -> Array:
 	if relief != _sol_relief or rayon_planete != _sol_rayon:   # autre astre (lune) ou autre sol : on oublie tout
 		_sol_connu.clear()
+		_haut_connu.clear()
 		_sol_relief = relief
 		_sol_rayon = rayon_planete
 	var c: Array = _sol_connu.get(cle, [])
@@ -2271,8 +2372,9 @@ func _forces_eau(base: Basis, dt: float) -> Array:
 	var pts: Array = []
 	for r in roues:
 		pts.append(r)
-	for c in coque_points:
-		pts.append(c)
+	for i in coque_points.size():
+		if i >= coque_flotte.size() or coque_flotte[i] == 1:
+			pts.append(coque_points[i])
 	if pts.is_empty():
 		pts.append(centre_gravite)
 	var n := pts.size()
@@ -2304,8 +2406,7 @@ func _forces_eau(base: Basis, dt: float) -> Array:
 				if vn > prise_eau_choc:   # prise du son (lecture seule)
 					prise_eau_choc = vn
 					prise_eau_point = pts[i]
-				if vn > CHOC_EAU * choc_max_coque:
-					ecrase = true
+				_choc_coque(vn, CHOC_EAU * choc_max_coque)
 		_points_mouilles[i] = true
 		var f := up * (DENSITE_EAU * g * vol * part)
 		var vv := v_point.length()
@@ -2422,8 +2523,7 @@ func _forces_arbres(base: Basis) -> Array:
 			var cle := i * 4096 + k
 			if not deja.has(cle) and vn < 0.0:
 				vitesse_impact = maxf(vitesse_impact, -vn)
-				if -vn > choc_max_coque:
-					ecrase = true
+				_choc_coque(-vn, choc_max_coque)
 			_arbres_touches[cle] = true
 			var fn := maxf((raideur_coque * pen - amorti_coque * vn) * k_coque, 0.0)
 			# frottement le long de l'écorce
@@ -2590,6 +2690,9 @@ func placer_en_orbite(altitude_m: float) -> void:
 	au_sol = false
 	ecrase = false
 	vitesse_impact = 0.0
+	degats_coque = 0.0   # recommencer : vaisseau réparé
+	train_casse.fill(0)
+	dernier_choc = ""
 	temperature_nez = 290.0
 	_touchait.clear()
 	_accroches.clear()
@@ -2688,6 +2791,16 @@ func poser_au_sol(haut_planete: Vector3, avant_planete: Vector3, duree_calage :=
 			if n_sol.length() > 0.5 and n_vaisseau.length() > 0.5 and n_vaisseau.angle_to(n_sol) > 1e-6:
 				b = (Basis(Quaternion(n_vaisseau, n_sol)) * b).orthonormalized()
 				continue   # nouvelle pente : on refait les écarts avec elle
+		# (10/12/2026 : aucun point de la coque ne doit être dans le sol non plus : bout d'une aile au-dessus d'une
+		# bosse, sur un astéroïde tout bosselé ; sinon le sol le repousserait d'un coup)
+		if sur_roues or appuis != coque_points:
+			for c0 in coque_points:
+				var dc: Vector3 = b * ((c0 as Vector3) - centre_gravite)
+				var qcx := cx + dc.x
+				var qcy := cy + dc.y
+				var qcz := cz + dc.z
+				var rqc := sqrt(qcx * qcx + qcy * qcy + qcz * qcz)
+				ecart_min = minf(ecart_min, rqc - rayon_planete - hauteur_sol(qcx, qcy, qcz))
 		var k := (0.01 - ecart_min) / rc
 		cx += cx * k
 		cy += cy * k

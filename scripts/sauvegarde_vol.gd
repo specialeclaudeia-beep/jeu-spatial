@@ -37,7 +37,7 @@ static func refus(jeu) -> String:
 	if v == null:
 		return "pas de vaisseau"
 	if v.ecrase or v.avale:
-		return "le vaisseau est écrasé"
+		return "le vaisseau est détruit"
 	if jeu.trou_de_ver != null and jeu.trou_de_ver.dans:
 		return "dans la gorge du trou de ver"
 	return ""
@@ -72,6 +72,8 @@ static func etat(jeu) -> Dictionary:
 		# 09/12 : l'électricité (interrupteurs, leviers, charge de la batterie, fusibles grillés)
 		"circuits": v.circuits.etat() if v.circuits != null else {},
 		"braquage": v.braquage, "frein_parc": v.frein_parc,
+		# 10/12 : les dégâts (coque abîmée, jambes du train cassées)
+		"degats_coque": v.degats_coque, "train_casse": Array(v.train_casse),
 		"gaz": jeu.gaz, "stabilisateur": jeu.stabilisateur, "vue_interieure": jeu.vue_interieure,
 		"destination_galaxie": jeu.destination_galaxie,
 		"ecran_carte": bool(jeu.ecran_carte),   # l'écran du milieu du cockpit : radar ou carte du système (F11)
@@ -287,6 +289,11 @@ static func appliquer(jeu, d: Dictionary) -> String:
 	v.temperature_nez = float(d.get("temperature_nez", 290.0))
 	v.braquage = float(d.get("braquage", 0.0))
 	v.frein_parc = bool(d.get("frein_parc", false))
+	v.degats_coque = clampf(float(d.get("degats_coque", 0.0)), 0.0, 0.999)
+	v.train_casse.fill(0)
+	var tc: Array = d.get("train_casse", [])
+	for k in mini(tc.size(), v.train_casse.size()):
+		v.train_casse[k] = 1 if int(tc[k]) != 0 else 0
 	var raf: Array = d.get("rafales", [])
 	if raf.size() == 4:
 		v.rafales = preload("res://scripts/physique/vent.gd").Rafales.new()

@@ -164,9 +164,9 @@ func _tests_plan() -> void:
 	var compte := {}
 	for q in p.pieces:
 		compte[q["type"]] = int(compte.get(q["type"], 0)) + 1
-	var ok: bool = lu and p.valide() and p.pieces.size() == 162 and compte.get("batterie", 0) == 1 and compte.get("ordinateur", 0) == 1 and compte.get("fil", 0) == 30 \
+	var ok: bool = lu and p.valide() and p.pieces.size() == 187 and compte.get("batterie", 0) == 1 and compte.get("ordinateur", 0) == 1 and compte.get("fil", 0) == 30 \
 		and int(p.donnees["version"]) == 6 and compte.get("moteur", 0) == 7 and compte.get("propulseur", 0) == 22 \
-		and compte.get("roue", 0) == 3 and compte.get("contact_coque", 0) == 6 and compte.get("surface_air", 0) == 14 \
+		and compte.get("roue", 0) == 3 and compte.get("contact_coque", 0) == 31 and compte.get("surface_air", 0) == 14 \
 		and p.articulations.size() == 7
 	_resultat(ok, "Le plan du chasseur se lit",
 		"%d pièces (%s), %d pièces mobiles, erreurs : %s." % [p.pieces.size(), str(compte), p.articulations.size(),
@@ -454,12 +454,14 @@ func _tests_vaisseau() -> void:
 	for k in 6:
 		e_sol = maxf(e_sol, ((v.coque_points[k] as Vector3) - _v(sol["coque"][k])).length())
 	e_sol = maxf(e_sol, absf(v.hauteur_train - float(sol["hauteur_train"])))
-	e_sol = maxf(e_sol, absf(v.hauteur_ventre - float(sol["hauteur_ventre"])))
+	# (10/12/2026 : 25 points de coque en plus, bouts des ailes, dessus, flancs ; ailes ouvertes, le plus bas est
+	# maintenant le bout des ailes du bas, 2,55 m sous le centre, au lieu du ventre à 1 m)
+	e_sol = maxf(e_sol, absf(v.hauteur_ventre - 2.55))
 	e_sol = maxf(e_sol, absf(v.empattement - float(sol["empattement"])))
 	e_sol = maxf(e_sol, absf(v.braquage_max - float(sol["braquage_max"])))
 	e_sol = maxf(e_sol, absf(v.vitesse_braquage - float(sol["vitesse_braquage"])))
-	_resultat(e_sol < 1e-5 and v.roue_orientable == 0 and v.prise_points == 9, "Train et coque comme avant",
-		"3 roues, 6 points de coque : plus grand écart %.7f. Hauteur train %.2f m, ventre %.2f m, empattement %.2f m (calculés à partir des pièces), roue orientable n° %d." % [
+	_resultat(e_sol < 1e-5 and v.roue_orientable == 0 and v.prise_points == 34, "Train et coque comme avant",
+		"3 roues, 6 points de coque (+ 25 nouveaux) : plus grand écart %.7f. Hauteur train %.2f m, ventre %.2f m, empattement %.2f m (calculés à partir des pièces), roue orientable n° %d." % [
 			e_sol, v.hauteur_train, v.hauteur_ventre, v.empattement, v.roue_orientable])
 
 	# e. l'air : mêmes plaques, mêmes forces (sans rotation, la force ne dépend pas du centre de gravité)
