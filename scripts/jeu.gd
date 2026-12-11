@@ -2401,17 +2401,30 @@ func _mettre_a_jour_hud() -> void:
 	helios_hud.visible = false
 
 
+## Dégâts (10/12/2026) : une ligne courte, vide s'il n'y en a pas.
+func _degats_txt() -> String:
+	var morceaux := []
+	var casses := 0
+	for k in vaisseau.train_casse:
+		casses += int(k)
+	if casses > 0:
+		morceaux.append("train cassé")
+	if vaisseau.degats_coque > 0.005:
+		morceaux.append("coque abîmée %d %%" % maxi(1, roundi(100.0 * vaisseau.degats_coque)))
+	return ("Dégâts : " + ", ".join(morceaux)) if not morceaux.is_empty() else ""
+
+
 func _mettre_a_jour_message() -> void:
 	var cabine := _alarme_cabine()
 	if vaisseau.avale:
 		message.text = "TOMBÉ DANS LE TROU NOIR\n(l'horizon est franchi : rien n'en ressort, pas même la lumière)\nR pour recommencer"
 	elif vaisseau.ecrase:
-		message.text = "ÉCRASÉ (impact à %.0f m/s)\nR pour recommencer" % vaisseau.vitesse_impact
+		message.text = "DÉTRUIT (choc à %.0f m/s)\nR pour recommencer" % vaisseau.vitesse_impact
 	elif vaisseau.au_sol:
 		message.text = ("Posé (impact à %.1f m/s)" % vaisseau.vitesse_impact if vaisseau.vitesse_impact >= 0.05 else "Posé") \
-			+ ("\n" + cabine if cabine != "" else "")
+			+ ("\n" + _degats_txt() if _degats_txt() != "" else "") + ("\n" + cabine if cabine != "" else "")
 	else:
-		message.text = cabine
+		message.text = _degats_txt() + ("\n" if _degats_txt() != "" and cabine != "" else "") + cabine
 	# HELIOS-9 : le résultat de F6 et le changement de mode s'affichent quelques secondes (plus de cadre en vol)
 	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
 		message.text = (message.text + "\n" if message.text != "" else "") + _helios_info

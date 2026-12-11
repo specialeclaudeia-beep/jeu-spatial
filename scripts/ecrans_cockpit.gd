@@ -257,7 +257,7 @@ func _orbite(c: Control) -> void:
 	var o: Dictionary = infos["orbite"]
 	var lignes := []
 	if infos["ecrase"]:
-		lignes = [["ÉCRASÉ", ROUGE]]
+		lignes = [["DÉTRUIT", ROUGE]]
 	elif infos["au_sol"]:
 		lignes = [["POSÉ", AMBRE]]
 	elif o["apo"] == INF:

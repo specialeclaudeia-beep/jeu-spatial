@@ -494,6 +494,9 @@ func _vaisseau_sol(h: float, u: float, w := 0.0, train := true):
 	v.gm = GM
 	v.rayon_planete = R
 	v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
+	# ailes repliées pour se poser (10/12/2026 : ouvertes, le bout des ailes du bas, 95 cm sous les roues, touche le sol)
+	v.regler_commande("ailes", 0.0)
+	v.placer_pieces_mobiles()
 	if train:
 		v.sortir_train(true)
 		v.train = 1.0
