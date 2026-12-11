@@ -1131,11 +1131,11 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 			]
 		"poutre":
 			var sc := _f(r, "section_m")
-			return [_forme("boite", Vector3(sc, sc, _f(r, "longueur_m")), Transform3D.IDENTITY, _couleur(String(r["matiere"])), _metal(String(r["matiere"])), 0.45)]
+			return [_forme("boite", Vector3(sc, sc, _f(r, "longueur_m")), Transform3D.IDENTITY, _couleur(String(r["matiere"])), _metal(String(r["matiere"])), _rugosite(String(r["matiere"])))]
 		"plaque":
 			# une plaque en verre est une vitre (transparente ; le jeu en fait une vraie vitre, étape 5)
 			var vitre := _forme("boite", Vector3(_f(r, "largeur_m"), _f(r, "epaisseur_m"), _f(r, "longueur_m")), Transform3D.IDENTITY,
-				_couleur(String(r["matiere"])), _metal(String(r["matiere"])), 0.5)
+				_couleur(String(r["matiere"])), _metal(String(r["matiere"])), _rugosite(String(r["matiere"]), 0.5))
 			vitre["vitre"] = String(r["matiere"]) == "verre_aluminosilicate"
 			return [vitre]
 		"boite":
@@ -1559,3 +1559,8 @@ static func _couleur(matiere: String) -> Color:
 
 static func _metal(matiere: String) -> float:
 	return float(Catalogue.MATIERES.get(matiere, {}).get("metal", 0.5))
+
+
+## Poli (0) à mat (1), selon la matière (11/12/2026 : chaque matière a son aspect).
+static func _rugosite(matiere: String, defaut := 0.45) -> float:
+	return float(Catalogue.MATIERES.get(matiere, {}).get("rugosite", defaut))

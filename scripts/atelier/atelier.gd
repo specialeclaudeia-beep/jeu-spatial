@@ -186,6 +186,7 @@ var case_cg: CheckBox
 var case_poussees: CheckBox
 var case_neutre: CheckBox
 var case_parois: CheckBox                # étape 8 : parois sous pression en couleur
+var case_matieres: CheckBox              # 11/12 : chaque matière dans sa couleur
 var case_fils: CheckBox                  # étape 9 : les fils de l'électronique (traits jaunes)
 var _fils_visuel: Node3D                 # étape 9 : les fils, vus à travers la coque
 var _cibles_visuel: Node3D               # étape 9 : pendant « Tirer un fil », ce qu'on peut relier (points bleus)
@@ -1297,7 +1298,53 @@ func _surligner(ids: Array) -> void:
 			for mi in maillages.get(cle, []):
 				(mi as MeshInstance3D).material_overlay = _materiaux_parois[c]
 				_surlignes.append(mi)
+	# 11/12/2026 : chaque matière dans une couleur franche (vue « Matières »)
+	if case_matieres != null and case_matieres.button_pressed and analyse != null:
+		var mats := matieres_par_dessin()
+		for cle in mats:
+			if vus.has(cle):
+				continue
+			var cm: Color = couleur_vue_matiere(String(mats[cle]))
+			if not _materiaux_parois.has(cm):
+				_materiaux_parois[cm] = _materiau_calque(cm, 0.6)
+			for mi in maillages.get(cle, []):
+				(mi as MeshInstance3D).material_overlay = _materiaux_parois[cm]
+				_surlignes.append(mi)
 	_survol_maillages.clear()   # le survol se redessine
+
+
+## La matière de chaque dessin du vaisseau : {clé du dessin (pièce posée ou pièce): matière}. Une pièce posée
+## faite de plusieurs matières prend celle de son morceau le plus lourd.
+func matieres_par_dessin() -> Dictionary:
+	var res := {}
+	var masse := {}
+	for p in analyse.plan.pieces:
+		var m := String(p.get("matiere", ""))
+		if m == "" or not Catalogue.MATIERES.has(m):
+			continue
+		var cle := String(p.get("ajout", p["id"]))
+		var kg := float(p.get("masse_kg", 0.0))
+		if not res.has(cle) or kg > float(masse[cle]):
+			res[cle] = m
+			masse[cle] = kg
+	return res
+
+
+static func couleur_vue_matiere(m: String) -> Color:
+	var c = Catalogue.MATIERES.get(m, {}).get("vue", [0.7, 0.7, 0.7])
+	return Color(float(c[0]), float(c[1]), float(c[2]))
+
+
+## Légende de la vue « Matières » : les matières présentes sur le vaisseau, avec leur couleur et ce qu'elles font.
+func legende_matieres() -> String:
+	var vues := {}
+	for m in matieres_par_dessin().values():
+		vues[m] = true
+	var lignes := PackedStringArray()
+	for m in Catalogue.MATIERES:
+		if vues.has(m):
+			lignes.append("%s = %s" % [String(Catalogue.MATIERES[m].get("nom_vue", "")), String(Catalogue.MATIERES[m]["nom"])])
+	return "\n".join(lignes)
 
 
 func fiche_categorie(cle: String) -> Dictionary:
@@ -3027,9 +3074,22 @@ func _barre_vue() -> Control:
 	h.add_child(case_poussees)
 	case_neutre = _case("Fond neutre", false, func(on): hangar.vue_technique(on); _sauver_reglages())
 	h.add_child(case_neutre)
-	case_parois = _case("Parois", false, func(_on): _surligner(pieces_choisies()); _sauver_reglages())
+	case_parois = _case("Parois", false, func(on):
+		if on and case_matieres != null and case_matieres.button_pressed:
+			case_matieres.set_pressed_no_signal(false)
+		_surligner(pieces_choisies())
+		_sauver_reglages())
 	case_parois.tooltip_text = "Colore les parois qui tiennent la pression de la cabine : vert (marge ×2 ou plus), orange (×1 à ×2), rouge (elles cassent dans le vide)"
 	h.add_child(case_parois)
+	case_matieres = _case("Matières", false, func(on):
+		if on and case_parois.button_pressed:
+			case_parois.set_pressed_no_signal(false)
+		_surligner(pieces_choisies())
+		if on:
+			montrer_avis("Matières : " + legende_matieres().replace("\n", "   ·   "), 14.0)
+		_sauver_reglages())
+	case_matieres.tooltip_text = "Colore chaque matière du vaisseau d'une couleur franche :\n" + "\n".join(PackedStringArray(Catalogue.MATIERES.keys().map(func(m): return "%s : %s" % [Catalogue.MATIERES[m]["nom"], Catalogue.MATIERES[m].get("resume", "")])))
+	h.add_child(case_matieres)
 	case_fils = _case("Fils", true, func(on): _fils_visuel.visible = on; _sauver_reglages())
 	case_fils.tooltip_text = "Montre les fils de l'électronique (en jaune, vus à travers la coque ; ceux de ce qui est choisi en orange)"
 	h.add_child(case_fils)
@@ -4204,6 +4264,8 @@ func _lire_reglages() -> void:
 	case_poussees.button_pressed = bool(f.get_value("vue", "poussees", false))
 	case_neutre.button_pressed = bool(f.get_value("vue", "fond_neutre", false))
 	case_parois.button_pressed = bool(f.get_value("vue", "parois", false))
+	if case_matieres != null:
+		case_matieres.button_pressed = bool(f.get_value("vue", "matieres", false)) and not case_parois.button_pressed
 	if case_fils != null:
 		case_fils.button_pressed = bool(f.get_value("vue", "fils", true))
 	case_symetrie.button_pressed = bool(f.get_value("pose", "symetrie", true))
@@ -4219,6 +4281,8 @@ func _sauver_reglages() -> void:
 	f.set_value("vue", "fond_neutre", case_neutre.button_pressed)
 	if case_parois != null:
 		f.set_value("vue", "parois", case_parois.button_pressed)
+	if case_matieres != null:
+		f.set_value("vue", "matieres", case_matieres.button_pressed)
 	if case_fils != null:
 		f.set_value("vue", "fils", case_fils.button_pressed)
 	f.set_value("pose", "symetrie", case_symetrie.button_pressed)
