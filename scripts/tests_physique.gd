@@ -64,6 +64,21 @@ func _nouveau(avec_planete: bool):
 	return v
 
 
+## Hauteur (m) du point de la coque le plus bas au-dessus du sol plat (rayon R), négatif s'il est dedans.
+func _point_le_plus_bas(v) -> float:
+	var bas := INF
+	for c in v.coque_points:
+		var q: Vector3 = Basis(v.orientation) * ((c as Vector3) - v.centre_gravite)
+		bas = minf(bas, sqrt((v.px + q.x) ** 2 + (v.py + q.y) ** 2 + (v.pz + q.z) ** 2) - R)
+	return bas
+
+
+## Ailes repliées (comme pour se poser) : ouvertes, le bout des ailes du bas descend 95 cm sous les roues.
+func _replier_ailes(v) -> void:
+	v.regler_commande("ailes", 0.0)
+	v.placer_pieces_mobiles()
+
+
 func _resultat(ok: bool, titre: String, detail: String) -> void:
 	total += 1
 	if ok:
@@ -469,6 +484,7 @@ func _tests_modele_v12() -> void:
 	v = _nouveau(true)
 	v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)   # le haut du vaisseau vers l'extérieur de la planète (+X)
 	v.sortir_train(true)
+	_replier_ailes(v)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 	v.train = 1.0       # train déjà sorti avant de toucher le sol
 	v.px = R + 1.7
 	for i in 120 * 10:
@@ -477,6 +493,7 @@ func _tests_modele_v12() -> void:
 	var g_posé: float = v.acceleration_ressentie.length() / VaisseauPhysique.G0
 	var v2 = _nouveau(true)
 	v2.orientation = v.orientation
+	_replier_ailes(v2)
 	v2.px = R + 1.05
 	for i in 120 * 10:
 		v2.pas(1.0 / 120.0)
@@ -732,6 +749,7 @@ func _tests_lumiere() -> void:
 		v.relief = func(_x: float, _y: float, _z: float) -> float: return m
 		v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)   # ventre vers le sol (+X ici)
 		v.sortir_train(true)
+		_replier_ailes(v)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 		v.train = 1.0
 		v.px = R + m + 1.61   # juste au-dessus du contact des roues
 		for i in 600:
@@ -1355,12 +1373,17 @@ func _tests_pilote_auto() -> void:
 
 
 func _tests_train_ressorts() -> void:
-	# 34. Posés à différentes vitesses : les ressorts absorbent les posés normaux, un choc trop fort casse
+	# 34. Posés à différentes vitesses : les ressorts absorbent les posés normaux. 10/12/2026 : un choc trop fort
+	#     ne fige plus tout. Une jambe qui arrive en bout de course trop vite casse (le vaisseau retombe sur sa
+	#     coque) ; la coque qui tape trop fort est abîmée selon l'énergie du choc ; détruit seulement à 3 × la
+	#     limite de la coque (9 m/s) ou quand les dégâts s'additionnent jusqu'à 100 %.
 	var lignes := PackedStringArray()
 	var attendu_ok := true
-	for cas in [[1.0, true, false], [2.0, true, false], [3.0, true, false], [4.0, true, false], [5.0, true, true], [6.0, true, true], [8.0, true, true], [2.0, false, false], [5.0, false, true]]:
+	for cas in [[1.0, true, "posé"], [2.0, true, "posé"], [3.0, true, "posé"], [4.0, true, "posé"], [5.0, true, "train cassé"],
+			[8.0, true, "train cassé"], [2.0, false, "posé"], [5.0, false, "abîmé"], [10.0, false, "détruit"]]:
 		var v = _nouveau(true)
 		v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
+		_replier_ailes(v)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 		if cas[1]:
 			v.sortir_train(true)
 			v.train = 1.0
@@ -1372,16 +1395,90 @@ func _tests_train_ressorts() -> void:
 			acc_max = maxf(acc_max, v.acceleration_ressentie.length() / VaisseauPhysique.G0)
 			if v.ecrase:
 				break
-		if v.ecrase != cas[2]:
+		var casse := 0
+		for k in v.train_casse:
+			casse += int(k)
+		var etat := "détruit" if v.ecrase else ("train cassé" if casse > 0 else ("abîmé" if v.degats_coque > 0.0 else "posé"))
+		if etat != String(cas[2]) or not _valide(v):
 			attendu_ok = false
-		lignes.append("%s à %.0f m/s : %s (pic %.1f g)" % ["roues" if cas[1] else "ventre", cas[0], "écrasé" if v.ecrase else "posé", acc_max])
+		lignes.append("%s à %.0f m/s : %s%s (pic %.1f g)" % ["roues" if cas[1] else "ventre", cas[0], etat,
+			(", coque %d %%" % roundi(100.0 * v.degats_coque)) if v.degats_coque > 0.0 and not v.ecrase else "", acc_max])
 	_resultat(attendu_ok, "Posés plus ou moins durs",
-		"; ".join(lignes) + ". Attendu : posés sur les roues jusqu'à 4 m/s (amortisseurs de 12 à 15 cm), sur le ventre jusqu'à 2 m/s, casse au-delà.")
+		"; ".join(lignes) + ". Attendu : posés sur les roues jusqu'à 4 m/s (amortisseurs de 12 à 15 cm), au-delà les jambes cassent ; sur le ventre jusqu'à 3 m/s sans dégât, abîmé au-delà, détruit à 9 m/s.")
+
+	# 34 bis. Après un petit crash, on repart (avant : « écrasé », plus rien ne bougeait, même pour un choc à 4 m/s).
+	#     Tombé sur le ventre à 4 m/s, train rentré : coque abîmée, pas détruite ; moteurs à 10 % : il glisse sur
+	#     le sol et avance. Puis d'autres chocs à 6 m/s : les dégâts s'additionnent jusqu'à le détruire.
+	var b = _nouveau(true)
+	b.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
+	_replier_ailes(b)
+	b.px = R + 1.01
+	b.vx = -4.0
+	for i in 120 * 3:
+		b.pas(1.0 / 120.0)
+	var deg_1: float = b.degats_coque
+	var p_b := Vector3(b.px, b.py, b.pz)
+	for i in 120 * 4:
+		b.commander(0.1, 0.0, 0.0, 0.0)
+		b.pas(1.0 / 120.0)
+	var avance_b := (Vector3(b.px, b.py, b.pz) - p_b).length()
+	var chocs := []   # dégâts après chaque nouveau choc à 6 m/s sur le ventre
+	var deg: float = b.degats_coque
+	for k in 6:
+		var c = _nouveau(true)
+		c.orientation = b.orientation
+		_replier_ailes(c)
+		c.degats_coque = deg
+		c.px = R + 1.01
+		c.vx = -6.0
+		for i in 120 * 2:
+			c.pas(1.0 / 120.0)
+		deg = 1.0 if c.ecrase else c.degats_coque
+		chocs.append(deg)
+		if c.ecrase:
+			break
+	var ok34b: bool = _valide(b) and not b.ecrase and deg_1 > 0.03 and deg_1 < 0.2 and avance_b > 2.0 \
+		and float(chocs[0]) < 1.0 and float(chocs[0]) > deg_1 + 0.2 and chocs.size() >= 2 and chocs.size() <= 4 and deg >= 1.0
+	_resultat(ok34b, "Après un petit crash, on repart",
+		"Tombé sur le ventre à 4 m/s : coque abîmée à %d %% (pas détruit), puis moteurs à 10 %% : %.1f m parcourus en 4 s. Puis des chocs à 6 m/s : %s." % [
+			roundi(100.0 * deg_1), avance_b, ", ".join(chocs.map(func(x): return "détruit" if float(x) >= 1.0 else "%d %%" % roundi(100.0 * float(x))))])
+
+	# 34 ter. Rien ne passe à travers le sol. Ailes ouvertes, le bout des ailes du bas est 95 cm plus bas que les
+	#     roues : posé ainsi, il repose sur le bout de ses ailes (avant, elles s'enfonçaient dans le sol sans rien
+	#     toucher). Posé sur ses roues, ailes repliées, on les ouvre : elles s'arrêtent sur le sol. On rentre le
+	#     train posé : il reste sorti (il porte le vaisseau) ; avant, le vaisseau tombait de 60 cm sur le ventre.
+	var o = _nouveau(true)
+	o.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
+	o.sortir_train(true)
+	o.train = 1.0
+	o.px = R + 2.6
+	for i in 120 * 6:
+		o.pas(1.0 / 120.0)
+	var bas_o := _point_le_plus_bas(o)
+	var a = _nouveau(true)
+	a.orientation = o.orientation
+	a.sortir_train(true)
+	a.train = 1.0
+	_replier_ailes(a)
+	a.px = R + 1.6
+	for i in 120 * 3:
+		a.pas(1.0 / 120.0)
+	a.ouvrir_ailes(true)
+	a.sortir_train(false)
+	for i in 120 * 6:
+		a.pas(1.0 / 120.0)
+	var bas_a := _point_le_plus_bas(a)
+	var ok34t: bool = _valide(o) and _valide(a) and o.au_sol and not o.ecrase and bas_o > -0.06 and o.distance_centre() - R > 2.3 \
+		and a.ailes > 0.2 and a.ailes < 0.8 and bas_a > -0.05 and a.train == 1.0 and not a.ecrase and a.degats_coque == 0.0
+	_resultat(ok34t, "Rien ne passe à travers le sol",
+		"Posé ailes ouvertes : il repose sur le bout de ses ailes (centre à %.2f m du sol, point le plus bas à %+.3f m). Ailes ouvertes une fois posé : arrêtées à %d %% par le sol (point le plus bas %+.3f m). Train rentré posé : %s." % [
+			o.distance_centre() - R, bas_o, roundi(100.0 * a.ailes), bas_a, "il reste sorti" if a.train == 1.0 else "il rentre (%.2f)" % a.train])
 
 	# 35. Temps accéléré x1000 posé au sol : le calcul est découpé, le vaisseau reste posé et calme
 	var w = _nouveau(true)
 	w.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
 	w.sortir_train(true)
+	_replier_ailes(w)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 	w.train = 1.0
 	w.px = R + 1.6
 	for i in 240:
@@ -1409,6 +1506,7 @@ func _pose_sur_pente(angle_deg: float, sens: String, duree: float, omega_p := 0.
 	v.omega_planete = omega_p
 	v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)
 	v.sortir_train(true)
+	_replier_ailes(v)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 	v.train = 1.0
 	v.px = R + 1.75
 	if v_descente > 0.0:
@@ -1466,19 +1564,24 @@ func _tests_pente() -> void:
 	# 37 bis. Trop de pente : 35° nez vers le haut, posé sans freiner, il part en arrière (v26 : les
 	#     patins glissaient, tan 35° = 0,70 > frottement 0,5 ; v27 : les roues roulent avant que le
 	#     frein de parc ait pu se serrer) ;
-	#     posé à plat à 1 m/s sur 16° de côté, le patin du haut le fait trop rouler : il se couche
-	#     (sans exploser : le calcul reste propre).
+	#     sol qui penche doucement jusqu'à 30° de côté : il bascule. 10/12/2026 : les bouts des ailes sont solides,
+	#     il repose alors sur le bout de son aile repliée (avant, sans eux, il se couchait sur le flanc, l'aile
+	#     passant à travers le sol), sans dégâts, et le calcul reste propre.
 	var w = _pose_sur_pente(35.0, "avant", 6.0)
 	var depart: Vector3 = w.get_meta("depart")
 	var parcouru := (Vector3(w.px, w.py, w.pz) - depart).length()
-	var c = _pose_sur_pente(16.0, "cote", 20.0, 0.0, 0.0, 1.0)
-	var couche := _penche(c) > 60.0
+	var c = _pose_sur_pente(30.0, "cote", 30.0, 0.0, 20.0)
+	var sur_aile := false
+	for k in c._touchait:
+		var ic := int(k) - 1000
+		sur_aile = sur_aile or (ic >= 0 and ic < c.coque_points.size() and String(c._coque_art[ic]).begins_with("aile"))
+	var couche: bool = _penche(c) > 38.0 and sur_aile and not c.ecrase
 	var sur_coque := false
 	for k in w._touchait:
 		sur_coque = sur_coque or int(k) >= 10
 	_resultat(_valide(w) and _valide(c) and parcouru > 3.0 and couche, "Une pente trop forte : il glisse ou se couche",
-		"35° nez vers le haut : %.1f m parcourus en 6 s (il ne tient pas ; sur la coque : %s). Posé à 1 m/s sur 16° de côté : penché de %.0f° (il se couche sur le flanc)." % [
-			parcouru, "oui" if sur_coque else "non", _penche(c)])
+		"35° nez vers le haut : %.1f m parcourus en 6 s (il ne tient pas ; sur la coque : %s). Sol qui penche jusqu'à 30° de côté : penché de %.0f°, il repose sur le bout de son aile : %s." % [
+			parcouru, "oui" if sur_coque else "non", _penche(c), "oui" if sur_aile else "NON"])
 
 	# 38. Le sol tourne avec la planète (jour de 2 h) : posé, le vaisseau tourne avec lui, sans glisser
 	#     par rapport au sol. Sa vitesse dans l'espace = celle du sol (ω × r).
@@ -1500,6 +1603,7 @@ func _pose_a_plat(angle := 0.0):
 	var rot := Quaternion(Vector3.UP, angle)
 	v.orientation = rot * Quaternion(Vector3(0, 0, 1), -PI / 2)
 	v.sortir_train(true)
+	_replier_ailes(v)   # 10/12/2026 : ailes repliées pour se poser (ouvertes, leurs bouts touchent le sol)
 	v.train = 1.0
 	var p := Basis(rot) * Vector3(R + 1.56, 0.0, 0.0)
 	v.px = p.x
@@ -2851,6 +2955,7 @@ func _tests_lune() -> void:
 	r.entrer_lune(v)
 	v.reactivite_moteurs = 0.3
 	v.train = 1.0
+	_replier_ailes(v)
 	v.train_consigne = 1.0
 	v.orientation = Quaternion(Vector3(0, 0, 1), -PI / 2)   # le haut du vaisseau vers +X
 	v.px = LumiereJeu.RAYON_LUNE + v.hauteur_train + 1.5

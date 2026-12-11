@@ -1319,6 +1319,199 @@
 			"module": "fuselage"
 		},
 		{
+			"id": "coque_aile_bas_droit_bout_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.52, -2.27, 1.4],
+			"articulation": "aile_bas_droit",
+			"module": "aile_bas_droit"
+		},
+		{
+			"id": "coque_aile_bas_droit_bout_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.6, -2.26, 2.85],
+			"articulation": "aile_bas_droit",
+			"module": "aile_bas_droit"
+		},
+		{
+			"id": "coque_aile_bas_droit_nacelle_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.39, -2.55, 2.1],
+			"articulation": "aile_bas_droit",
+			"module": "aile_bas_droit"
+		},
+		{
+			"id": "coque_aile_bas_droit_nacelle_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.39, -2.55, 2.8],
+			"articulation": "aile_bas_droit",
+			"module": "aile_bas_droit"
+		},
+		{
+			"id": "coque_aile_bas_droit_racine",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [1.56, -1.06, 2.5],
+			"articulation": "aile_bas_droit",
+			"module": "aile_bas_droit"
+		},
+		{
+			"id": "coque_aile_bas_gauche_bout_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.52, -2.27, 1.4],
+			"articulation": "aile_bas_gauche",
+			"module": "aile_bas_gauche"
+		},
+		{
+			"id": "coque_aile_bas_gauche_bout_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.6, -2.26, 2.85],
+			"articulation": "aile_bas_gauche",
+			"module": "aile_bas_gauche"
+		},
+		{
+			"id": "coque_aile_bas_gauche_nacelle_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.39, -2.55, 2.1],
+			"articulation": "aile_bas_gauche",
+			"module": "aile_bas_gauche"
+		},
+		{
+			"id": "coque_aile_bas_gauche_nacelle_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.39, -2.55, 2.8],
+			"articulation": "aile_bas_gauche",
+			"module": "aile_bas_gauche"
+		},
+		{
+			"id": "coque_aile_bas_gauche_racine",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-1.56, -1.06, 2.5],
+			"articulation": "aile_bas_gauche",
+			"module": "aile_bas_gauche"
+		},
+		{
+			"id": "coque_aile_haut_droit_bout_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.52, 2.27, 1.4],
+			"articulation": "aile_haut_droit",
+			"module": "aile_haut_droit"
+		},
+		{
+			"id": "coque_aile_haut_droit_bout_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.6, 2.26, 2.85],
+			"articulation": "aile_haut_droit",
+			"module": "aile_haut_droit"
+		},
+		{
+			"id": "coque_aile_haut_droit_nacelle_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.39, 2.55, 2.1],
+			"articulation": "aile_haut_droit",
+			"module": "aile_haut_droit"
+		},
+		{
+			"id": "coque_aile_haut_droit_nacelle_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [5.39, 2.55, 2.8],
+			"articulation": "aile_haut_droit",
+			"module": "aile_haut_droit"
+		},
+		{
+			"id": "coque_aile_haut_gauche_bout_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.52, 2.27, 1.4],
+			"articulation": "aile_haut_gauche",
+			"module": "aile_haut_gauche"
+		},
+		{
+			"id": "coque_aile_haut_gauche_bout_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.6, 2.26, 2.85],
+			"articulation": "aile_haut_gauche",
+			"module": "aile_haut_gauche"
+		},
+		{
+			"id": "coque_aile_haut_gauche_nacelle_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.39, 2.55, 2.1],
+			"articulation": "aile_haut_gauche",
+			"module": "aile_haut_gauche"
+		},
+		{
+			"id": "coque_aile_haut_gauche_nacelle_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-5.39, 2.55, 2.8],
+			"articulation": "aile_haut_gauche",
+			"module": "aile_haut_gauche"
+		},
+		{
+			"id": "coque_verriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [0.0, 1.04, -0.3],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_derive_droite",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [0.76, 1.51, 4.3],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_derive_gauche",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-0.76, 1.51, 4.3],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_flanc_droit_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [0.9, 0.0, -2.5],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_flanc_gauche_avant",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-0.9, 0.0, -2.5],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_flanc_droit_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [0.9, 0.0, 2.5],
+			"module": "fuselage"
+		},
+		{
+			"id": "coque_flanc_gauche_arriere",
+			"type": "contact_coque",
+			"flotte": false,
+			"point": [-0.9, 0.0, 2.5],
+			"module": "fuselage"
+		},
+		{
 			"id": "air_aile_haut_gauche_1",
 			"type": "surface_air",
 			"point": [-1.5255471, 0.3786325, 1.68],

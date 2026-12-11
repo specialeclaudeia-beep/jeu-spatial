@@ -147,6 +147,8 @@ func amortir(v, delta: float) -> void:
 	for a in amortisseurs:
 		if a[2] < c.size():
 			(a[0] as Node3D).position = (a[1] as Vector3) + Vector3(0, c[a[2]], 0)
+			# 10/12/2026 : une jambe cassée (choc trop fort) n'est plus là : sa roue et son amortisseur disparaissent
+			(a[0] as Node3D).visible = a[2] >= v.train_casse.size() or v.train_casse[a[2]] == 0
 	for r in ressorts:
 		if r[2] >= c.size():
 			continue

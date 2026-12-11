@@ -304,6 +304,10 @@ func _calculer_arret(v, duree_s: float) -> void:
 	var atterrit := mode == ATTERRIR
 	if atterrit and v.train_consigne < 0.5 and e.hs < 1500.0 + 10.0 * absf(e.vv):
 		v.sortir_train(true)
+	# 10/12/2026 : les ailes du bas ouvertes descendent plus bas que les roues (leurs bouts touchent le sol) :
+	# comme le train, il les replie avant de se poser
+	if atterrit and v.ailes_consigne > 0.5 and e.hs < 1500.0 + 10.0 * absf(e.vv):
+		v.ouvrir_ailes(false)
 	# Sol trop en pente sous lui : il va d'abord au-dessus d'un endroit plus plat (le train tient 24°).
 	# Il « vise » alors une vitesse horizontale vers cet endroit au lieu de zéro : tant qu'il glisse,
 	# il ne descend pas sous H_ARRET_LATERAL (60 m), comme d'habitude.

@@ -368,6 +368,13 @@ func _tests_affichage() -> void:
 	j.vue_interieure = true
 	j._appliquer_vue()
 	_resultat(not j.hud_court.visible and not j.hud.visible and not j.aide.visible, "Cockpit épuré : aucun bloc de texte", "")
+	j.vaisseau.degats_coque = 0.2
+	j._appliquer_infos()
+	var cockpit_degats: String = j.hud_court.text
+	j.vaisseau.degats_coque = 0.0
+	j._appliquer_infos()
+	_resultat(j.hud_court.visible == false and cockpit_degats.begins_with("DÉGÂTS") and cockpit_degats.split("\n").size() == 1,
+		"Cockpit : seuls les dégâts restent écrits", "« %s »" % cockpit_degats)
 	# touche de l'aide : touches, puis tous les chiffres (aussi dans le cockpit), puis retour à l'épuré
 	j.changer_niveau_infos()
 	var lignes_aide: PackedStringArray = String(j.aide.text).split("\n")

@@ -252,6 +252,7 @@ var hud_court: Label                # l'essentiel (vitesse, altitude, gaz), en h
 var astuce: Label                   # « H : touches… », quelques secondes puis plus rien
 var _astuce_fin := 0
 var _hud_court_t := 0.0
+var _hud_court_actif := true
 var _pose_fin := 0                  # « Posé » ne reste écrit que quelques secondes
 var _etait_au_sol := true      # (au départ devant le hangar, pas de « Posé »)
 var aide: Label
@@ -977,9 +978,9 @@ func _appliquer_infos() -> void:
 	if hud != null:
 		hud.visible = niveau_infos == INFOS_TOUT
 	if hud_court != null:
-		hud_court.visible = niveau_infos != INFOS_TOUT and not vue_interieure
-		if hud_court.visible:
-			_hud_court_t = 1.0   # (tout de suite à jour)
+		_hud_court_actif = niveau_infos != INFOS_TOUT
+		hud_court.text = texte_infos_courtes() if _hud_court_actif else ""
+		hud_court.visible = hud_court.text != ""
 	if compteur != null:
 		compteur.visible = niveau_infos != INFOS_TOUT   # le tableau complet a sa propre ligne IMAGES/S
 
@@ -2031,9 +2032,10 @@ func _process(delta: float) -> void:
 	if hud != null and hud.visible:   # seulement au niveau « tous les chiffres » : inutile de recomposer ses 30 lignes sinon
 		_mettre_a_jour_hud()
 	_hud_court_t += delta
-	if hud_court != null and hud_court.visible and _hud_court_t >= 0.1:
+	if hud_court != null and _hud_court_actif and _hud_court_t >= 0.1:
 		_hud_court_t = 0.0
 		hud_court.text = texte_infos_courtes()
+		hud_court.visible = hud_court.text != ""   # (dans le cockpit : seulement s'il y a des dégâts)
 	if astuce != null and astuce.visible and Time.get_ticks_msec() > _astuce_fin:
 		astuce.visible = false
 	_mettre_a_jour_message()
@@ -2406,7 +2408,11 @@ func _ligne_ceinture() -> String:
 ## L'essentiel, en 3 à 5 lignes (niveaux « épuré » et « touches », vue extérieure). Près du sol, la vitesse
 ## qui compte est celle par rapport au sol ; plus haut, celle du vaisseau et son orbite.
 func texte_infos_courtes() -> String:
+	if vaisseau == null:
+		return ""
 	var lignes := PackedStringArray()
+	if vue_interieure:
+		return _ligne_degats()   # dans le cockpit, les écrans du tableau donnent le reste ; les dégâts, eux, restent écrits
 	var alt: float = vaisseau.altitude()
 	var pres_du_sol: bool = vaisseau.au_sol or alt < 30000.0
 	if pres_du_sol:
@@ -2424,6 +2430,9 @@ func texte_infos_courtes() -> String:
 		lignes.append("TEMPS     " + ("PAUSE" if en_pause else "x%s" % _nombre(acc_effectif)))
 	if mode_code:
 		lignes.append("COMMANDES DU CODE (HELIOS-9)")
+	var degats := _ligne_degats()
+	if degats != "":
+		lignes.append(degats)
 	return "\n".join(lignes)
 
 
@@ -2456,6 +2465,8 @@ func _mettre_a_jour_hud() -> void:
 	if circ != "":
 		lignes.append(circ)
 	lignes.append("RESSENTI      %.2f g" % (vaisseau.acceleration_ressentie.length() / VaisseauPhysique.G0))
+	if _degats_txt() != "":
+		lignes.append("DÉGÂTS        " + _degats_txt().trim_prefix("Dégâts : "))
 	lignes.append("GAZ           %s %3d %%" % [_barre(gaz), int(round(gaz * 100.0))])
 	# moteurs : ceux du plan, quels qu'ils soient (l'atelier peut en enlever ou en ajouter)
 	var principaux := PackedStringArray()
@@ -2502,6 +2513,42 @@ func _mettre_a_jour_hud() -> void:
 	helios_hud.visible = false
 
 
+## Dégâts (10/12/2026) : une ligne courte, vide s'il n'y en a pas.
+func _ligne_degats() -> String:
+	var d := _degats_txt()
+	return ("DÉGÂTS    " + d.trim_prefix("Dégâts : ")) if d != "" else ""
+
+
+func _degats_txt() -> String:
+	var morceaux := []
+	var casses := 0
+	for k in vaisseau.train_casse:
+		casses += int(k)
+	if casses > 0:
+		morceaux.append("train cassé")
+	if vaisseau.degats_coque > 0.005:
+		morceaux.append("coque abîmée %d %%" % maxi(1, roundi(100.0 * vaisseau.degats_coque)))
+	return ("Dégâts : " + ", ".join(morceaux)) if not morceaux.is_empty() else ""
+
+
+## Les dégâts s'écrivent au milieu quelques secondes quand ils changent ; ensuite, ils restent dans le petit
+## cadre en haut à gauche (et dans « tous les chiffres »), pas en grand au milieu de l'écran.
+var _degats_vus := ""
+var _degats_fin := 0
+
+
+func _degats_recents() -> String:
+	var d := _degats_txt()
+	if d != _degats_vus:
+		_degats_vus = d
+		_degats_fin = Time.get_ticks_msec() + 4000
+	return d if Time.get_ticks_msec() < _degats_fin else ""
+
+
+static func _joindre(morceaux: Array) -> String:
+	return "\n".join(morceaux.filter(func(m): return String(m) != ""))
+
+
 func _mettre_a_jour_message() -> void:
 	var cabine := _alarme_cabine()
 	if vaisseau.au_sol and not _etait_au_sol:
@@ -2510,15 +2557,15 @@ func _mettre_a_jour_message() -> void:
 	if vaisseau.avale:
 		message.text = "TOMBÉ DANS LE TROU NOIR\n(l'horizon est franchi : rien n'en ressort, pas même la lumière)\nR pour recommencer"
 	elif vaisseau.ecrase:
-		message.text = "ÉCRASÉ (impact à %.0f m/s)\nR pour recommencer" % vaisseau.vitesse_impact
+		message.text = "DÉTRUIT (choc à %.0f m/s)\nR pour recommencer" % vaisseau.vitesse_impact
 	elif vaisseau.au_sol:
 		# « Posé » quelques secondes au moment de toucher le sol, puis plus rien (09/12 : moins de texte)
 		var pose := ""
 		if Time.get_ticks_msec() < _pose_fin:
 			pose = ("Posé (impact à %.1f m/s)" % vaisseau.vitesse_impact if vaisseau.vitesse_impact >= 0.05 else "Posé")
-		message.text = pose + ("\n" if pose != "" and cabine != "" else "") + cabine
+		message.text = _joindre([pose, _degats_recents(), cabine])
 	else:
-		message.text = cabine
+		message.text = _joindre([_degats_recents(), cabine])
 	# HELIOS-9 : le résultat de F6 et le changement de mode s'affichent quelques secondes (plus de cadre en vol)
 	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
 		message.text = (message.text + "\n" if message.text != "" else "") + _helios_info
