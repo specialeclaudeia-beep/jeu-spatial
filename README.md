@@ -350,6 +350,33 @@ aussi leurs deux prises, à côté de leur tuyère.
 Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur débordé. Captures :
 `outils/captures_appareils.gd`.
 
+### Le catalogue en images, la peinture, le « Sterne » (10/12/2026)
+
+- **Catalogue en images** : chaque pièce à poser a sa petite image (son vrai dessin, `scripts/atelier/vignettes.gd`,
+  faite une fois puis gardée dans `user://vignettes/`). Clic : nom et chiffres, bouton « Poser » ; double-clic : poser.
+- **Peinture** (bouton « Peinture ▾ ») : une seule couleur pour le fuselage (panneaux et coques lisses posés, et la
+  coque du chasseur). Les vitres et la céramique gardent la leur. Seule la couleur du dessin change (ni masse, ni air,
+  ni plus de choses à dessiner). Dans le plan : `"peinture": {"couleur": [r, g, b]}`.
+- **Sterne** (`vaisseaux/sterne.plan.json`) : un vaisseau fait de A à Z avec les outils de l'atelier
+  (`outils/construire_sterne.gd` le refait) : châssis en aluminium-lithium, fuselage lisse, ailes delta et dérives en
+  carbone qui portent, 2 moteurs-fusées de 150 kN, 4 moteurs de levage escamotables (vol vertical), 12 petits
+  propulseurs, train tricycle, altimètre radar, centrale de navigation, câblage d'office, peinture bleue. Essais en vol
+  dans le vrai jeu : `outils/essais_vol_sterne.gd`.
+
+### Les cockpits : 7 tout faits et « Créer un cockpit » (11/12/2026)
+
+- Bouton **« Cockpit ▾ »** dans l'atelier : le cockpit d'origine, 7 cockpits tout faits en images (bulle compacte,
+  bulle de chasseur, goutte longue, facettes furtives, panoramique, cabine de navette, grand poste de cargo), et
+  **« Créer un cockpit »** : forme (bulle, goutte, facettes, cabine, panoramique), longueur 5 à 10 m, largeur 1,95 à
+  3,4 m, hauteur de la verrière, nombre d'arceaux, matière de la coque. Annulable (Ctrl + Z).
+- Le cockpit est une vraie coque (`scripts/atelier/cockpits.gd`) : sa masse, son air, ses appuis au sol, le volume
+  de la cabine sous pression et l'épaisseur de ses parois viennent de sa forme. Le poste du pilote tient toujours
+  dedans (la verrière monte si besoin). Dans le plan : `"cockpit": {"reglages": …, "avant": …}`.
+- Le contrôle avant le vol prévient si un gros cockpit fait **partir le vaisseau en travers** au-dessus d'une
+  vitesse (trop de surface de côté devant, les petits propulseurs ne tiennent plus). Les dérives du Sterne ont été
+  agrandies pour cela.
+- Images : `outils/captures_cockpits.gd` ; essai en vol avec un cockpit : `outils/essais_vol_sterne.gd -- <dossier> bulle_chasseur`.
+
 ## Commandes
 Toutes les commandes se changent dans le jeu : **F2** (ou **Options** sur la manette) ouvre l'écran
 de configuration. On clique sur une case (ou on la choisit avec la croix directionnelle puis Croix),

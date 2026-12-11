@@ -69,6 +69,7 @@ var _piece_v27 := {}             # MeshInstance3D → id de la pièce du plan de
 var _moteur_v27 := {}            # lueur / jet du modèle → id du moteur ou propulseur de départ
 var _maillages := []             # les maillages du chasseur (sans le droïde)
 var _maillage_origine := {}      # maillage caché → son maillage (pour le remettre : annuler) ; seulement ceux-là
+var _peinture_chasseur := "-"    # couleur posée sur la coque du chasseur (et nombre de pièces cachées) : refaite si elle change
 
 
 static var _ids_depart := {}
@@ -149,6 +150,68 @@ static func _relatif(n: Node3D, racine: Node) -> Transform3D:
 
 
 # =====================================================================
+# PEINTURE (10/12/2026, demande de Gwenaël : « une peinture qui change que la couleur du fuselage, pour ne
+# pas faire trop de calcul »). Le plan garde une couleur : {"peinture": {"couleur": [r, g, b]}}. Elle change
+# SEULEMENT la couleur des morceaux de fuselage (les panneaux et coques lisses posés dans l'atelier, et la
+# coque du chasseur : ses matières « Coque… » du modèle Blender). Les vitres et le bouclier thermique en
+# céramique (des tuiles, qu'on ne peint pas) gardent la leur. Rien d'autre ne change : ni la masse (une
+# couche de peinture pèse environ 0,1 kg/m², négligée), ni l'air, ni le nombre de choses à dessiner.
+# =====================================================================
+const METAL_PEINTURE := 0.3        # une peinture de carrosserie, un peu métallisée
+const RUGOSITE_PEINTURE := 0.42
+const MATIERES_PAS_PEINTES := ["verre_aluminosilicate", "ceramique"]
+
+
+## La couleur de la peinture d'un plan (null : pas de peinture, chaque matière a sa couleur).
+static func couleur_peinture(donnees: Dictionary) -> Variant:
+	var p = donnees.get("peinture", null)
+	if not p is Dictionary or not (p as Dictionary).has("couleur"):
+		return null
+	var c: Array = p["couleur"]
+	if c.size() < 3:
+		return null
+	return Color(float(c[0]), float(c[1]), float(c[2]))
+
+
+## Vrai si cet élément de l'armature prend la peinture (un panneau de fuselage, pas une vitre ni une tuile).
+static func peint(e: Dictionary) -> bool:
+	if String(e.get("modele", "")) != Armature.PANNEAU:
+		return false
+	var p: Array = e.get("pieces", [])
+	var mat := String((p[0] as Dictionary).get("matiere", "")) if not p.is_empty() else String(e.get("reglages", {}).get("matiere", ""))
+	return not MATIERES_PAS_PEINTES.has(mat)
+
+
+## Peint la coque du chasseur (modèle Blender) : ses surfaces « Coque… » reçoivent une copie de leur matière,
+## de la couleur de la peinture ; sans peinture, elles reprennent la leur. Ne fait rien si rien n'a changé.
+func _peindre_chasseur() -> void:
+	var c = couleur_peinture(plan.donnees)
+	var cle := ("" if c == null else (c as Color).to_html(false)) + "|%d" % _maillage_origine.size()
+	if cle == _peinture_chasseur:
+		return
+	_peinture_chasseur = cle
+	var copies := {}   # matière d'origine → sa copie peinte (une seule par matière : pas plus à dessiner)
+	for mi in _maillages:
+		if not is_instance_valid(mi) or (mi as MeshInstance3D).mesh == null:
+			continue   # pièce enlevée : rien à peindre (repeinte si elle revient : la clé compte les cachées)
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		for i in m.get_surface_count():
+			var orig := m.surface_get_material(i) as BaseMaterial3D
+			if orig == null or not String(orig.resource_name).begins_with("Coque"):
+				continue
+			if c == null:
+				(mi as MeshInstance3D).set_surface_override_material(i, null)
+				continue
+			if not copies.has(orig):
+				var cp := orig.duplicate() as BaseMaterial3D
+				cp.albedo_color = c
+				cp.metallic = METAL_PEINTURE
+				cp.roughness = RUGOSITE_PEINTURE
+				copies[orig] = cp
+			(mi as MeshInstance3D).set_surface_override_material(i, copies[orig])
+
+
+# =====================================================================
 # CE QU'IL Y A À DESSINER (sans le modèle Blender)
 # =====================================================================
 ## Les éléments d'un plan à dessiner en formes simples : les pièces posées dans l'atelier, et les pièces
@@ -159,12 +222,19 @@ static func _relatif(n: Node3D, racine: Node) -> Transform3D:
 ## Le même calcul sert au dessin (construire) et au compte de ce que le PC devra dessiner (compter).
 static func elements(p_plan) -> Array:
 	var sortie := []
+	var peinture = couleur_peinture(p_plan.donnees)
 	var ids := ids_depart()
 	for e in p_plan.donnees.get("pieces", []):
 		if Armature.est(e):
 			if not (e.get("pieces", []) as Array).is_empty():
+				var fa := Armature.dessin(e)
+				if peinture != null and peint(e):
+					for f in fa:
+						f["couleur"] = peinture
+						f["metal"] = METAL_PEINTURE
+						f["rugosite"] = RUGOSITE_PEINTURE
 				sortie.append({"id": String(e["id"]), "genre": "ajout", "articulation": String(e.get("articulation", "")),
-					"xf": Edition.xf_de(e), "formes": Armature.dessin(e), "armature": true})
+					"xf": Edition.xf_de(e), "formes": fa, "armature": true})
 			continue
 		if not (e is Dictionary and e.has("modele")) or not Pieces.existe(String(e["modele"])):
 			continue
@@ -198,6 +268,12 @@ static func elements(p_plan) -> Array:
 		if p.has("ajout") or ids.has(id) or not TYPES_DESSINES.has(String(p.get("type", ""))):
 			continue
 		var el := _element_brut(p)
+		if not el.is_empty() and peinture != null and id == "Cockpit_coque":
+			# (11/12) la coque d'un cockpit fabriqué prend la peinture du fuselage
+			for f in el["formes"]:
+				f["couleur"] = peinture
+				f["metal"] = METAL_PEINTURE
+				f["rugosite"] = RUGOSITE_PEINTURE
 		if not el.is_empty():
 			sortie.append(el)
 	return sortie
@@ -349,6 +425,7 @@ func construire(p_plan, v, fusion := false) -> void:
 			caches.append(mi)
 	if droide != null:
 		droide.visible = presents.has("Masse_droide") or not ids_depart().has("Masse_droide")
+	_peindre_chasseur()
 	# 2. les pièces posées et les pièces sans dessin Blender
 	for n in _racines:
 		if is_instance_valid(n) and (n as Node).get_parent() != null:

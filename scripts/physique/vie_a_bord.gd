@@ -523,6 +523,8 @@ static func _paroi_coque(w: Dictionary, p: Dictionary) -> Dictionary:
 	var d: Dictionary = Catalogue.MATIERES.get(mat, Catalogue.MATIERES["aluminium"])
 	var surface := float(p.get("surface_m2", paroi["surface_m2"]))
 	var e := float(p.get("masse_kg", 0.0)) / (float(d["densite"]) * maxf(surface, 1e-6))
+	if p.has("epaisseur_m"):
+		e = float(p["epaisseur_m"])   # (11/12) coque fabriquée (cockpit sur mesure) : son épaisseur est écrite
 	paroi["matiere"] = mat
 	paroi["surface_m2"] = surface
 	paroi["epaisseur_m"] = e

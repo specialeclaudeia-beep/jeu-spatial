@@ -38,12 +38,14 @@ const ModeleVaisseau = preload("res://scripts/modele_vaisseau.gd")
 const AtelierScript = preload("res://scripts/atelier/atelier.gd")
 const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
+const Vignettes = preload("res://scripts/atelier/vignettes.gd")
 const Objets = preload("res://scripts/lumiere/objets.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
 const Circuits = preload("res://scripts/physique/circuits.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const AirCoque = preload("res://scripts/physique/air_coque.gd")
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 const SCENE_ACCUEIL := "res://scenes/accueil.tscn"
 const DOSSIER_ESSAI := "user://essais_atelier_etape3/"
 const SCENE_ATELIER := "res://scenes/atelier.tscn"
@@ -101,6 +103,8 @@ func _ready() -> void:
 	_tests_de_a_a_z()
 	_tests_electronique()
 	_tests_appareils()
+	_tests_sterne_et_peinture()
+	_tests_cockpits()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -905,6 +909,111 @@ func _tests_ecran_atelier() -> void:
 	var pieces_trouvees := feuilles.filter(func(m): return m["genre"] == "piece")
 	ok = pieces_trouvees.size() > 0 and pieces_trouvees.all(func(m): return String(m["id"]).to_lower().contains("tuyere"))
 	_resultat(ok, "Atelier : recherche dans la liste", "« tuyere » : %d pièces dans la liste" % pieces_trouvees.size())
+	# 09/12 : les pièces à poser sont des IMAGES (une par proposition), la recherche les filtre aussi
+	var images_tuyere: int = at._boutons_pieces.size()
+	at.recherche.text = ""
+	at.remplir_catalogue()
+	var toutes: int = at._boutons_pieces.size()
+	var sans_texte_liste := true
+	var itl: TreeItem = at.arbre.get_root()
+	while itl != null:
+		var ml = itl.get_metadata(0)
+		if ml is Dictionary and String(ml["genre"]) in ["modele", "modele_armature"]:
+			sans_texte_liste = false
+		itl = itl.get_next_in_tree()
+	ok = toutes == Pieces.PROPOSITIONS.size() + Armature.PROPOSITIONS.size() and images_tuyere < toutes and sans_texte_liste
+	_resultat(ok, "Atelier : pièces à poser en images", "%d images (%d pièces + %d d'armature), %d avec « tuyere » ; plus de noms dans la liste : %s" % [
+		toutes, Pieces.PROPOSITIONS.size(), Armature.PROPOSITIONS.size(), images_tuyere, sans_texte_liste])
+	# un clic sur l'image du moteur ionique moyen : sa carte (nom, poussée, masse) ; rien n'est encore posé
+	var k_moteur := -1
+	for k in Pieces.PROPOSITIONS.size():
+		if Pieces.PROPOSITIONS[k][2] == "moteur_ionique" and float(Pieces.PROPOSITIONS[k][3].get("poussee_kn", 0.0)) == 200.0:
+			k_moteur = k
+	var b_moteur: Button = at._boutons_pieces[Vignettes.cle("modele", k_moteur)][0]
+	b_moteur.button_pressed = true
+	b_moteur.pressed.emit()
+	await get_tree().process_frame
+	var carte_ok: bool = at.carte_piece.visible and at.carte_nom.text == "Moteur ionique moyen (200 kN)" \
+		and at.carte_stats.text.contains("200 kN") and at.carte_stats.text.contains("kg") and at.pose.is_empty()
+	_resultat(carte_ok, "Atelier : clic sur une image = nom et stats", "carte « %s » : %s" % [at.carte_nom.text, at.carte_stats.text.replace("\n", " / ")])
+	# 2e clic sur la même image : la carte se referme ; « Poser » commence la pose
+	b_moteur.button_pressed = false
+	b_moteur.pressed.emit()
+	var fermee: bool = not at.carte_piece.visible
+	b_moteur.button_pressed = true
+	b_moteur.pressed.emit()
+	at.carte_poser.pressed.emit()
+	await get_tree().process_frame
+	ok = fermee and not at.pose.is_empty() and String(at.pose["modele"]) == "moteur_ionique"
+	_resultat(ok, "Atelier : « Poser » depuis la carte", "carte refermée au 2e clic : %s ; pose en cours : %s" % [fermee, at.pose.get("modele", "")])
+	at.finir_pose()
+	at.fermer_carte_catalogue()
+	# chaque image a quelque chose à dessiner (le vrai dessin de la pièce, ou un bout d'armature)
+	var vides := []
+	for k in Pieces.PROPOSITIONS.size():
+		if Vignettes.formes_pieces(k).is_empty():
+			vides.append(Pieces.PROPOSITIONS[k][1])
+	for k in Armature.PROPOSITIONS.size():
+		if Vignettes.formes_armature(k).is_empty():
+			vides.append(Armature.PROPOSITIONS[k][1])
+	var cles := {}
+	for k in Pieces.PROPOSITIONS.size():
+		cles[Vignettes.cle("modele", k)] = true
+	for k in Armature.PROPOSITIONS.size():
+		cles[Vignettes.cle("modele_armature", k)] = true
+	_resultat(vides.is_empty() and cles.size() == toutes, "Atelier : chaque pièce a son image", "sans dessin : %s ; %d noms d'images différents" % [vides, cles.size()])
+	# 10/12 : la PEINTURE ne change que la couleur du fuselage (la coque du chasseur, les panneaux posés)
+	var coques := []
+	for mi in at.exterieur.find_children("*", "MeshInstance3D", true, false):
+		var mm: Mesh = (mi as MeshInstance3D).mesh
+		if mm == null or (at.droide != null and at.droide.is_ancestor_of(mi)):
+			continue   # (le droïde a son modèle à lui : pas peint)
+		for si in mm.get_surface_count():
+			var mo := mm.surface_get_material(si)
+			if mo != null and String(mo.resource_name).begins_with("Coque"):
+				coques.append([mi, si])
+	var rouge := Color(0.68, 0.08, 0.07)
+	var masse_avant: float = at.analyse.v.masse
+	at.peindre(rouge)
+	at._rafraichir()
+	var peintes := 0
+	for c in coques:
+		var om := (c[0] as MeshInstance3D).get_surface_override_material(int(c[1])) as BaseMaterial3D
+		if om != null and om.albedo_color.is_equal_approx(rouge):
+			peintes += 1
+	var masse_apres: float = at.analyse.v.masse
+	at.edition.annuler()
+	at._rafraichir()
+	var remises := 0
+	for c in coques:
+		if (c[0] as MeshInstance3D).get_surface_override_material(int(c[1])) == null:
+			remises += 1
+	ok = coques.size() > 0 and peintes == coques.size() and remises == coques.size() and masse_apres == masse_avant \
+		and not at.edition.donnees.has("peinture")
+	_resultat(ok, "Atelier : peinture du chasseur", "%d surfaces de coque peintes en rouge sur %d, masse inchangée (%s), Ctrl + Z la retire (%d remises)" % [
+		peintes, coques.size(), masse_apres == masse_avant, remises])
+	# 11/12 : le bouton « Cockpit ▾ » : modèles en images, cockpit sur mesure, Ctrl + Z
+	var bck: Button = null
+	for b in at.ui.find_children("*", "Button", true, false):
+		if (b as Button).text == "Cockpit ▾":
+			bck = b
+	var masse_ck: float = at.analyse.v.masse
+	at._ouvrir_menu_cockpit(bck)
+	var cases: int = at._boutons_cockpit.size()
+	var menu_ouvert: bool = at.menu_cockpit != null and at.menu_cockpit.visible
+	at.menu_cockpit.hide()
+	at.changer_cockpit(Cockpits.MODELES[5]["reglages"])
+	at._rafraichir()
+	var vitre_cachee: bool = (at.cockpit.find_child("Cockpit_verriere", true, false) as MeshInstance3D).mesh == null
+	var dessinee: bool = at.dessin.bruts.has("Cockpit_vitrage") and at.dessin.bruts.has("Cockpit_coque")
+	var masse_cabine: float = at.analyse.v.masse
+	at.edition.annuler()
+	at._rafraichir()
+	var vitre_remise: bool = (at.cockpit.find_child("Cockpit_verriere", true, false) as MeshInstance3D).mesh != null
+	ok = bck != null and menu_ouvert and cases == Cockpits.MODELES.size() and vitre_cachee and dessinee and masse_cabine > masse_ck + 300.0 \
+		and vitre_remise and is_equal_approx(at.analyse.v.masse, masse_ck) and not at.edition.donnees.has("cockpit")
+	_resultat(ok, "Atelier : changer de cockpit", "menu %s, %d images de cockpits ; cabine de navette : ancienne verrière cachée %s, nouvelle dessinée %s, masse %.0f → %.0f kg ; Ctrl + Z : verrière d'origine %s, masse %.0f kg" % [
+		menu_ouvert, cases, vitre_cachee, dessinee, masse_ck, masse_cabine, vitre_remise, at.analyse.v.masse])
 	at.recherche.text = ""
 	at.remplir_catalogue()
 	# fond neutre, centre de gravité, flèches de poussée
@@ -2208,23 +2317,28 @@ func _tests_armature() -> void:
 
 
 
-## Les propositions d'armature du catalogue (la liste est refaite à chaque changement : les chercher à nouveau).
+## Les images d'armature du catalogue (09/12 : des boutons-images ; la grille est refaite à chaque changement).
 static func _propositions_armature(at) -> Array:
 	var props := []
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		var m = it.get_metadata(0)
-		if m is Dictionary and String(m["genre"]) == "modele_armature":
-			props.append(it)
-		it = it.get_next_in_tree()
+	for cle in at._boutons_pieces:
+		var e: Array = at._boutons_pieces[cle]
+		if String(e[1]) == "modele_armature" and is_instance_valid(e[0]):
+			props.append(e)
 	return props
 
 
-static func _proposition_armature(at, modele: String) -> TreeItem:
-	for i in _propositions_armature(at):
-		if Armature.PROPOSITIONS[int(i.get_metadata(0)["id"])][2] == modele:
-			return i
+static func _proposition_armature(at, modele: String) -> Button:
+	for e in _propositions_armature(at):
+		if Armature.PROPOSITIONS[int(e[2])][2] == modele:
+			return e[0]
 	return null
+
+
+## Un clic sur une image du catalogue (sa carte s'ouvre), puis sur le bouton vert de la carte.
+static func _cliquer_image_et_poser(at, b: Button) -> void:
+	b.button_pressed = true
+	b.pressed.emit()
+	at.carte_poser.pressed.emit()
 
 
 ## Un rayon (repère du monde) qui tombe d'en haut sur un point du vaisseau (repère du vaisseau).
@@ -2249,7 +2363,7 @@ func _tests_ecran_etape6() -> void:
 	at.case_symetrie.button_pressed = true
 	# 1. le catalogue propose l'armature ; un clic sur « tube carré » lance l'outil de traçage
 	var props: Array = _propositions_armature(at)
-	_proposition_armature(at, Armature.POUTRE).select(0)
+	_cliquer_image_et_poser(at, _proposition_armature(at, Armature.POUTRE))
 	await get_tree().process_frame
 	var ok: bool = props.size() == Armature.PROPOSITIONS.size() and not at.trace.is_empty() and at.trace["outil"] == "poutre" \
 		and at.fiche_titre.text == "Tracer des poutres"
@@ -2282,7 +2396,7 @@ func _tests_ecran_etape6() -> void:
 	ok = lache and at.trace.is_empty()
 	_resultat(ok, "Écran (étape 6) : Échap lâche le départ, puis arrête", "départ lâché : %s ; outil arrêté : %s" % [lache, at.trace.is_empty()])
 	# 3. remplir : la zone sous la souris s'allume, un clic y met un panneau (et sa jumelle)
-	_proposition_armature(at, Armature.PANNEAU).select(0)
+	_cliquer_image_et_poser(at, _proposition_armature(at, Armature.PANNEAU))
 	await get_tree().process_frame
 	_viser(at, Vector3(9.5, 0.0, 0.0))
 	var libre := String(at.trace["texte"])
@@ -2624,10 +2738,11 @@ func _tests_ecran_etape7() -> void:
 	at.case_symetrie.button_pressed = false
 	# 1. le catalogue a la catégorie « Pièces mobiles »
 	var textes: Array = []
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		textes.append(it.get_text(0))
-		it = it.get_next_in_tree()
+	for c in at.grille_pieces.get_children():
+		if c is Label:
+			textes.append(c.text)
+	for cle in at._boutons_pieces:
+		textes.append(at._boutons_pieces[cle][0].tooltip_text)
 	var ok: bool = textes.has("Pièces mobiles") and textes.has("Charnière motorisée (0° → 90°)") and textes.has("Jambe de train (3 t)")
 	_resultat(ok, "Écran (étape 7) : le catalogue", "« Pièces mobiles » : %s" % textes.has("Pièces mobiles"))
 	# 2. une charnière posée à la souris sur le dos du fuselage, puis une boîte posée sur son battant
@@ -3858,3 +3973,168 @@ func _tests_ecran_electronique() -> void:
 	jeu.queue_free()
 	for k in 3:
 		await get_tree().process_frame
+
+
+# =====================================================================
+# 11/12/2026 : les COCKPITS (scripts/atelier/cockpits.gd) : formes, tailles, cockpit sur mesure
+# =====================================================================
+func _tests_cockpits() -> void:
+	# 1. le poste du pilote (siège, manche, écrans… : tout cockpit.glb sauf l'ancienne verrière) tient dans
+	#    chaque cockpit : les modèles tout faits, et chaque forme au plus petit et au plus grand
+	var glb := (load("res://modeles/vaisseau/cockpit.glb") as PackedScene).instantiate()
+	var pts := []
+	for mi in glb.find_children("*", "MeshInstance3D", true, false):
+		if Cockpits.MAILLAGES_CACHES.has(String(mi.name)) or (mi as MeshInstance3D).mesh == null:
+			continue
+		var t := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != glb:
+			t = (n as Node3D).transform * t
+			n = n.get_parent()
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		for si in m.get_surface_count():
+			for q in m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+				pts.append(t * q)
+	glb.free()
+	var essais := Cockpits.MODELES.map(func(x): return x["reglages"])
+	for f in Cockpits.ORDRE_FORMES:
+		essais.append({"forme": f, "longueur": Cockpits.LIMITES["longueur"][0], "largeur": Cockpits.LIMITES["largeur"][0], "hauteur": Cockpits.LIMITES["hauteur"][0]})
+		essais.append({"forme": f, "longueur": Cockpits.LIMITES["longueur"][1], "largeur": Cockpits.LIMITES["largeur"][1], "hauteur": Cockpits.LIMITES["hauteur"][1], "arceaux": 6})
+	var dehors := []
+	for r in essais:
+		var g := Cockpits._gabarit(Cockpits.reglages_complets(r))
+		var nb := 0
+		for q in pts:
+			if not Cockpits._dedans(g, q):
+				nb += 1
+		if nb > 0:
+			dehors.append("%s %.1f m : %d" % [r["forme"], float(r["longueur"]), nb])
+	_resultat(pts.size() > 5000 and dehors.is_empty(), "Cockpits : le pilote tient dedans",
+		"%d points du poste du pilote, %d cockpits essayés (5 formes, petits et grands) ; dépassent : %s" % [pts.size(), essais.size(), dehors])
+	# 2. sur le Sterne : chaque cockpit tout fait est prêt à voler (rien ne bloque, aucun avertissement),
+	#    la cabine tient la pression, la masse et l'air de la cabine suivent la taille
+	var p = Plan.new()
+	p.charger("res://vaisseaux/sterne.plan.json")
+	var ed = Edition.new(p.donnees.duplicate(true), "")
+	var depart := JSON.stringify(ed.donnees)
+	var m0: float = Analyse.new(ed.plan()).v.masse
+	var fautes := []
+	var masses := []
+	var volumes := []
+	for mc in Cockpits.MODELES:
+		ed.changer_cockpit(mc["reglages"])
+		var pl = ed.plan()
+		var cv = ControleVol.new(pl)
+		var vie := VieABord.analyser(pl)
+		var ids := {}
+		for q in pl.pieces:
+			ids[String(q["id"])] = true
+		# (les deux cabines, hautes et larges, sont faites pour de plus gros vaisseaux : sur le Sterne, le
+		#  contrôle doit dire qu'il part en travers à grande vitesse ; les autres : aucun avertissement)
+		var avis: Array = cv.a_montrer().map(func(e): return String(e["titre"]))
+		var grand: bool = String(mc["reglages"]["forme"]) == "cabine"
+		var avis_ok: bool = avis.size() == 1 and avis[0].begins_with("Il part en travers") if grand else avis.is_empty()
+		var bons: bool = pl.valide() and not cv.bloque() and avis_ok and bool(vie["a_cabine"]) \
+			and float(vie["pire_marge"]) > 2.0 and ids.has("Cockpit_vitrage") and ids.has("Cockpit_coque") and ids.has("Cockpit_arceaux") \
+			and not ids.has("Cockpit_verriere") and not ids.has("Verriere") and ids.has("Cockpit_interieur")
+		if not bons:
+			fautes.append("%s (%s, %s)" % [mc["id"], pl.erreurs.slice(0, 1), cv.a_montrer().map(func(e): return e["titre"])])
+		masses.append(roundi(Analyse.new(pl).v.masse - m0))
+		volumes.append(snappedf(float(ed.donnees["vie"]["cabine"]["volume_m3"]), 0.1))
+	_resultat(fautes.is_empty() and masses[0] < masses[-1] and volumes[0] < volumes[-1], "Cockpits : le Sterne avec chacun",
+		"%d cockpits ; masse en plus (kg) %s ; air de la cabine (m³) %s ; à revoir : %s" % [Cockpits.MODELES.size(), masses, volumes, fautes])
+	# 3. revenir au cockpit d'origine : les mêmes pièces, la même cabine ; Ctrl + Z jusqu'au début : le plan exact
+	ed.changer_cockpit(null)
+	var d0 = JSON.parse_string(depart)
+	var tri := func(d): var l: Array = (d["pieces"] as Array).map(func(x): return JSON.stringify(x)); l.sort(); return l
+	var memes: bool = tri.call(JSON.parse_string(JSON.stringify(ed.donnees))) == tri.call(d0) and JSON.stringify(ed.donnees["vie"]) == JSON.stringify(d0["vie"]) and not ed.donnees.has("cockpit")
+	for i in Cockpits.MODELES.size() + 1:
+		ed.annuler()
+	_resultat(memes and JSON.stringify(ed.donnees) == depart, "Cockpits : retour au cockpit d'origine",
+		"mêmes pièces et même cabine : %s ; Ctrl + Z jusqu'au début : plan identique %s" % [memes, JSON.stringify(ed.donnees) == depart])
+	# 4. un cockpit sur mesure : réglages tenus dans leurs limites, la verrière monte pour la tête du pilote ;
+	#    il est dessiné (verrière transparente, coque peinte comme le fuselage)
+	var r := Cockpits.reglages_complets({"forme": "facettes", "longueur": 99.0, "largeur": 0.5, "hauteur": 0.1, "arceaux": 40, "matiere": "plomb"})
+	var tenu: bool = r["longueur"] == Cockpits.LIMITES["longueur"][1] and r["largeur"] == Cockpits.LIMITES["largeur"][0] \
+		and float(r["hauteur"]) >= Cockpits.LIMITES["hauteur"][0] and r["arceaux"] == Cockpits.LIMITES["arceaux"][1] and r["matiere"] == "aluminium_lithium"
+	ed.changer_cockpit(r)
+	ed.peindre(Color(0.68, 0.08, 0.07))
+	var vitre := false
+	var peinte := false
+	for el in DessinVaisseau.elements(ed.plan()):
+		if String(el["id"]) == "Cockpit_vitrage":
+			vitre = el["formes"].all(func(f): return bool(f["vitre"]))
+		elif String(el["id"]) == "Cockpit_coque":
+			peinte = (el["formes"][0]["couleur"] as Color).is_equal_approx(Color(0.68, 0.08, 0.07))
+	_resultat(tenu and vitre and peinte, "Cockpits : cockpit sur mesure",
+		"réglages hors limites ramenés dedans %s (%s) ; verrière transparente %s ; coque peinte %s" % [tenu, r, vitre, peinte])
+	# 5. le modèle du poste : l'ancienne verrière cachée avec un cockpit fabriqué, remise sans
+	var ck := (load("res://modeles/vaisseau/cockpit.glb") as PackedScene).instantiate()
+	Cockpits.adapter_modele(ck, {"cockpit": Cockpits.DEFAUT})
+	var cachees: bool = Cockpits.MAILLAGES_CACHES.all(func(nm): return (ck.find_child(nm, true, false) as MeshInstance3D).mesh == null)
+	Cockpits.adapter_modele(ck, {})
+	var remises: bool = Cockpits.MAILLAGES_CACHES.all(func(nm): return (ck.find_child(nm, true, false) as MeshInstance3D).mesh != null)
+	ck.free()
+	_resultat(cachees and remises, "Cockpits : l'ancienne verrière", "cachée avec un cockpit fabriqué %s, remise sans %s" % [cachees, remises])
+
+
+# =====================================================================
+# 10/12/2026 : le « Sterne » (vaisseau fait de A à Z, outils/construire_sterne.gd) et la PEINTURE
+# =====================================================================
+func _tests_sterne_et_peinture() -> void:
+	# 1. le Sterne : un vaisseau du jeu, prêt à voler, qui ne fait que des pièces de l'atelier
+	var p = Plan.new()
+	var lu: bool = p.charger("res://vaisseaux/sterne.plan.json")
+	var cv = ControleVol.new(p)
+	var a = Analyse.new(p)
+	var dans_liste := Partie.plans_disponibles().any(func(x): return String(x if x is String else x.get("chemin", "")).ends_with("sterne.plan.json"))
+	var ok: bool = lu and p.valide() and not cv.bloque() and cv.nombre_de(ControleVol.AVERTIT) == 0 and dans_liste
+	_resultat(ok, "Sterne : prêt à voler", "lu %s, valide %s, %d blocage(s), %d avertissement(s), dans la liste des vaisseaux : %s ; masse %.0f kg" % [
+		lu, p.valide(), cv.nombre_de(ControleVol.BLOQUE), cv.nombre_de(ControleVol.AVERTIT), dans_liste, a.v.masse])
+	# 2. la peinture : les panneaux du fuselage prennent sa couleur, pas les vitres ni la céramique du culot
+	var peinture = DessinVaisseau.couleur_peinture(p.donnees)
+	var peints := 0
+	var pas_peints := 0
+	var fautes := 0
+	for el in DessinVaisseau.elements(p):
+		var e: Dictionary = p.donnees["pieces"].filter(func(x): return x is Dictionary and String(x.get("id", "")) == String(el["id"])).front() \
+			if el.get("armature", false) else {}
+		if e.is_empty() or String(e.get("modele", "")) != Armature.PANNEAU:
+			continue
+		var mat := String(e["reglages"].get("matiere", ""))
+		var c: Color = el["formes"][0]["couleur"]
+		if DessinVaisseau.MATIERES_PAS_PEINTES.has(mat):
+			pas_peints += 1
+			if c.is_equal_approx(peinture):
+				fautes += 1
+		else:
+			peints += 1
+			if not c.is_equal_approx(peinture):
+				fautes += 1
+	_resultat(peinture != null and peints > 20 and pas_peints >= 6 and fautes == 0, "Peinture : seulement le fuselage",
+		"%d panneaux peints, %d gardent leur couleur (céramique, vitres), %d erreur(s)" % [peints, pas_peints, fautes])
+	# 3. peindre, repeindre, enlever : une seule clé du plan, Ctrl + Z ; la masse et l'air ne changent pas
+	var ed = Edition.new(p.donnees.duplicate(true), "")
+	var m0: float = Analyse.new(ed.plan()).v.masse
+	ed.peindre(Color(0.68, 0.08, 0.07))
+	var rouge = DessinVaisseau.couleur_peinture(ed.donnees)
+	ed.peindre(null)
+	var sans = DessinVaisseau.couleur_peinture(ed.donnees)
+	ed.annuler()
+	var revenu = DessinVaisseau.couleur_peinture(ed.donnees)
+	var m1: float = Analyse.new(ed.plan()).v.masse
+	ok = rouge != null and (rouge as Color).is_equal_approx(Color(0.68, 0.08, 0.07)) and sans == null and revenu != null and is_equal_approx(m0, m1)
+	_resultat(ok, "Peinture : peindre, enlever, annuler", "rouge %s → sans %s → Ctrl + Z %s ; masse %.1f → %.1f kg" % [rouge, sans, revenu, m0, m1])
+	# 4. les couleurs toutes prêtes de l'atelier restent de vraies couleurs (entre le charbon et la neige)
+	var hors := []
+	var At = load("res://scripts/atelier/atelier.gd")
+	for c in At.COULEURS_PEINTURE:
+		var l := (c[1] as Color).srgb_to_linear()
+		var y := 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b
+		if y < ControleVol.ALBEDO_MIN or y > ControleVol.ALBEDO_MAX:
+			hors.append(c[0])
+	_resultat(hors.is_empty(), "Peinture : couleurs réalistes", "%d couleurs ; trop sombres ou trop claires : %s" % [At.COULEURS_PEINTURE.size(), hors])
+	# 5. câblage d'office d'un vaisseau neuf : la batterie et l'ordinateur sont fixés au fond du cockpit
+	var bat: Dictionary = p.donnees["pieces"].filter(func(x): return x is Dictionary and String(x.get("id", "")) == "batterie_bord").front()
+	_resultat(String(bat.get("fixe_a", "")) == "Cockpit_interieur", "Câblage d'office d'un vaisseau neuf",
+		"batterie de bord fixée à « %s »" % bat.get("fixe_a", ""))
