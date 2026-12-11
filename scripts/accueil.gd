@@ -19,6 +19,7 @@ const ControleVol = preload("res://scripts/atelier/controle_vol.gd")
 const Edition = preload("res://scripts/atelier/edition.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
+const EcranParametres = preload("res://scripts/ecran_parametres.gd")
 
 var _etoiles := PackedVector3Array()   # x, y (0..1), éclat
 var liste_plans: ItemList
@@ -45,6 +46,8 @@ var _mode_galaxie := Partie.GALAXIE_VOIE_LACTEE
 ## Reprendre le vol enregistré (06/12/2026, scripts/sauvegarde_vol.gd) : visible seulement s'il y en a un.
 var bouton_reprendre: Button
 var fichier_vol := SauvegardeVol.FICHIER   # (les tests en prennent un autre)
+## Paramètres du jeu (11/12/2026, scripts/ecran_parametres.gd) : graphismes, calculs, systèmes du vaisseau.
+var ecran_parametres: Control = null
 
 
 func _ready() -> void:
@@ -96,7 +99,7 @@ func _creer_interface() -> void:
 	centre.add_child(atelier)
 	var jouer := Style.bouton_principal("▶  JOUER", 22)
 	jouer.custom_minimum_size = Vector2(420, 64)
-	jouer.tooltip_text = "Le vaisseau part posé au sol, devant le hangar (F3 dans le jeu : retour à l'atelier)"
+	jouer.tooltip_text = "Le vaisseau part posé au sol, devant le hangar (Échap dans le jeu : menu, retour à l'atelier)"
 	jouer.pressed.connect(jouer_maintenant)
 	centre.add_child(jouer)
 	bouton_reprendre = _gros_bouton("REPRENDRE LE VOL", "")
@@ -115,6 +118,9 @@ func _creer_interface() -> void:
 	bouton_galaxie = _gros_bouton("GALAXIE", "La Voie lactée, une galaxie inventée à partir d'une graine, ou une nouvelle au hasard à chaque partie")
 	bouton_galaxie.pressed.connect(montrer_galaxies)
 	centre.add_child(bouton_galaxie)
+	var params := _gros_bouton("PARAMÈTRES", "Graphismes (nuages, ombres…), calculs, et couper l'électricité, HELIOS-9 ou R-7 pour tes essais (en vol : Échap)")
+	params.pressed.connect(ouvrir_parametres)
+	centre.add_child(params)
 	texte_vaisseau = Style.label("", 14, Style.TEXTE_DOUX)
 	texte_vaisseau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	centre.add_child(texte_vaisseau)
@@ -496,3 +502,17 @@ func _changer(texte: String, action: Callable) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	action.call()
+
+
+func ouvrir_parametres() -> void:
+	if ecran_parametres != null:
+		return
+	ecran_parametres = EcranParametres.new()
+	ecran_parametres.ferme.connect(fermer_parametres)
+	add_child(ecran_parametres)
+
+
+func fermer_parametres() -> void:
+	if ecran_parametres != null:
+		ecran_parametres.queue_free()
+		ecran_parametres = null

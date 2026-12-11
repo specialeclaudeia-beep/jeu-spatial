@@ -52,6 +52,10 @@ var resultats: PackedStringArray = []   # ce que les fonctions appelées ont ré
 var programme_propose := ""      # dernier programme HEL-Lang écrit par R-7 (vérifié), en attente de « installe-le »
 var fichier_propose := FICHIER_R7   # où l'installer (r7.program, ou le programme du joueur que R-7 a corrigé)
 var bulle: Label
+## Paramètres (11/12/2026) : « court » (6 lignes au plus, le reste coupé), « complet », « cache » (rien d'affiché).
+## Avant, un long programme remplissait la moitié de l'écran et cachait tout.
+var mode_texte := "court"
+const LIGNES_COURT := 6
 
 
 ## couche : CanvasLayer du HUD (null dans les tests). modele_droide : nœud du modèle 3D (ou null).
@@ -82,6 +86,7 @@ func installer(le_jeu, couche: CanvasLayer, modele_droide: Node) -> void:
 	bulle.offset_bottom = -70
 	bulle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	couche.add_child(bulle)
+	regler_mode_texte(mode_texte)
 	saisie = LineEdit.new()
 	saisie.placeholder_text = "Ordre au droïde R-7 (Entrée pour envoyer, Échap pour annuler)"
 	saisie.anchor_left = 0.5
@@ -830,6 +835,9 @@ func installer_programme() -> String:
 		return "Je n'ai pas encore écrit de programme. Demande-moi d'abord d'en écrire un."
 	if jeu.get("helios") == null:
 		return "Pas d'ordinateur HELIOS-9 à bord."
+	var pj = jeu.get("parametres")
+	if pj is Dictionary and not pj.is_empty() and not bool(pj.get("helios", true)):
+		return "HELIOS-9 est coupé dans les paramètres : je ne peux pas installer le programme."
 	var r: Dictionary = jeu.helios.installer(fichier_propose, programme_propose, 0)
 	if not bool(r.get("ok", false)):
 		return "L'ordinateur de bord a refusé le programme."
@@ -843,7 +851,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if saisie == null or ecrit or not (e is InputEventKey and e.is_pressed() and not e.is_echo()):
 		return
 	var k := (e as InputEventKey).keycode
-	if (k == KEY_ENTER or k == KEY_KP_ENTER) and jeu.ecran_touches == null and jeu.get("ecran_helios") == null:
+	var ecran: bool = jeu.ecran_touches != null or jeu.get("ecran_helios") != null or jeu.get("menu_jeu") != null
+	if (k == KEY_ENTER or k == KEY_KP_ENTER) and not ecran:
 		ouvrir_saisie(true)
 		get_viewport().set_input_as_handled()
 
@@ -869,6 +878,19 @@ func _input(e: InputEvent) -> void:
 func _envoyer(t: String) -> void:
 	ouvrir_saisie(false)
 	ordonner(t)
+
+
+## Court / complet / caché (paramètres) : la bulle change tout de suite.
+func regler_mode_texte(m: String) -> void:
+	mode_texte = m
+	if bulle == null:
+		return
+	bulle.visible = m != "cache"
+	var court := m != "complet"
+	bulle.max_lines_visible = LIGNES_COURT if court else -1
+	bulle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if court else TextServer.OVERRUN_NO_TRIMMING
+	bulle.add_theme_font_size_override("font_size", 16 if court else 18)
+	bulle.offset_top = -220 if court else -480
 
 
 func _dire(t: String) -> void:

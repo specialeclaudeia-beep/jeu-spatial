@@ -115,6 +115,8 @@ var meteo = null
 
 
 func activer_vent(graine := 1):
+	if not bool(Engine.get_meta("vent_actif", true)):
+		return self   # paramètres du jeu (11/12/2026) : « Vent et rafales : non », air calme
 	meteo = load("res://scripts/physique/vent.gd").new().regler(rayon, omega, G0, 11000.0, 101325.0,
 		sqrt(GAMMA_AIR * R_AIR * 288.15), graine)
 	return self

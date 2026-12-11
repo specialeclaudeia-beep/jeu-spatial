@@ -1194,6 +1194,18 @@ func piloter_par_programme(ids: Array) -> void:
 ## qui les relient aux propulseurs. null : le plan n'en a pas.
 const Circuits = preload("res://scripts/physique/circuits.gd")
 var circuits = null
+## Paramètres du jeu (11/12/2026) : « Électricité réelle : non ». Le vaisseau vole comme avant l'étape 9 : plus de
+## circuits, chaque propulseur revient au calcul des poussées du pilote (même ceux reliés par un fil).
+var electricite := true
+
+
+func couper_electricite() -> void:
+	electricite = false
+	circuits = null
+	for t in moteurs + rcs:
+		t["circuit"] = false
+	_trouver_roles()
+	_calculer_poussees()
 ## Atelier, étape 8 : la vie à bord (scripts/physique/vie_a_bord.gd) : pression et oxygène de la cabine,
 ## parois qui cèdent, fuites (l'air qui s'échappe pousse le vaisseau). null : le vaisseau n'a pas de cabine.
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")

@@ -179,6 +179,7 @@ var base_monde := Basis.IDENTITY
 var anneaux: Node3D = null
 ## Les arbres de la planète visitée (étape 6 : scripts/forets/arbres_dessin.gd), ou null.
 var arbres: Node3D = null
+var arbres_actifs := true               # paramètres du jeu (11/12/2026) : faux = pas de forêts dessinées
 var _an_q0 := Vector3.ZERO
 var _an_n := Vector3.UP
 var _an_s := Vector3.UP
@@ -256,7 +257,7 @@ func visiter(p: Dictionary) -> void:
 	atmo.regler(_optique)
 	visite = p
 	_retirer_anneaux()
-	if p.has("climat") and float(p["climat"]["foret"]) > 0.0 and pv.arbre.has_method("arbres_autour"):
+	if arbres_actifs and p.has("climat") and float(p["climat"]["foret"]) > 0.0 and pv.arbre.has_method("arbres_autour"):
 		arbres = ArbresDessin.new()
 		arbres.name = "Arbres"
 		arbres.regler(pv.arbre)

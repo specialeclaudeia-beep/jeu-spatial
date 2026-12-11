@@ -65,6 +65,7 @@ var racines_ajouts := {}         # id de la pièce posée → [ses nœuds] (le f
 var _racines: Array = []         # tous les nœuds de pièces dessinés (pour les enlever)
 var _cle_pose := Vector3(-1.0, -1.0, -1.0)   # commandes du dernier poser() des pivots
 var caches: Array = []           # maillages du chasseur cachés (pièces enlevées du plan)
+var fils_visibles := true        # paramètres du jeu (11/12/2026) : faux = les fils électriques ne sont pas dessinés
 var _piece_v27 := {}             # MeshInstance3D → id de la pièce du plan de départ qu'il dessine
 var _moteur_v27 := {}            # lueur / jet du modèle → id du moteur ou propulseur de départ
 var _maillages := []             # les maillages du chasseur (sans le droïde)
@@ -476,7 +477,7 @@ func construire(p_plan, v, fusion := false) -> void:
 
 ## Les fils : la partie posée sur une pièce mobile (aile, train…) bouge avec elle.
 func _dessiner_fils(els: Array, refs: Dictionary) -> void:
-	if plan.fils_lus.is_empty():
+	if plan.fils_lus.is_empty() or not fils_visibles:
 		return
 	var morceaux := morceaux_fils(plan, els)
 	for art in morceaux:
