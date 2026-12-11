@@ -2931,6 +2931,10 @@ func _panneau_catalogue() -> Control:
 	var defile := ScrollContainer.new()
 	defile.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	defile.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# barre de défilement toujours là : sinon, quand elle apparaît, la grille perd sa largeur, les images passent
+	# à la ligne, la grille grandit… puis la barre disparaît et tout recommence : une boucle sans fin qui remplit
+	# la file des messages et fait planter le jeu (vu dans les tests quand les images ne sont pas encore faites)
+	defile.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	defile.custom_minimum_size = Vector2(0, 120)
 	haut.add_child(defile)
 	grille_pieces = VBoxContainer.new()
@@ -3097,6 +3101,7 @@ func _panneau_fiche() -> Control:
 	var defil := ScrollContainer.new()
 	defil.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	defil.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	defil.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS   # même raison que pour le catalogue
 	v.add_child(defil)
 	var interieur := VBoxContainer.new()
 	interieur.size_flags_horizontal = Control.SIZE_EXPAND_FILL

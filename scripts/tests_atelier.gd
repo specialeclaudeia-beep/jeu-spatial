@@ -3954,8 +3954,12 @@ func _tests_ecran_electronique() -> void:
 	appui.physical_keycode = KEY_KP_1
 	appui.pressed = true
 	Input.parse_input_event(appui)
-	for k in 3:
+	# l'appui n'est lu qu'à l'image suivante : si la machine rame (1er lancement, dessins à préparer), plusieurs pas
+	# de physique passent avant ; on attend donc qu'il soit lu (au plus 60 pas), au lieu de 3 pas fixes
+	for k in 60:
 		await get_tree().physics_frame
+		if k >= 2 and float(nez.get("actuel", -1.0)) == 1.0:
+			break
 	var pousse: float = float(nez.get("actuel", -1.0))
 	var ligne: String = jeu.ligne_circuits()
 	var lampes := 0
@@ -3966,8 +3970,10 @@ func _tests_ecran_electronique() -> void:
 	appui = appui.duplicate()
 	appui.pressed = false
 	Input.parse_input_event(appui)
-	for k in 3:
+	for k in 60:
 		await get_tree().physics_frame
+		if k >= 2 and float(nez.get("actuel", -1.0)) == 0.0:
+			break
 	var relache: float = float(nez.get("actuel", -1.0))
 	_resultat(jeu.touches_circuits.size() == 4 and pousse == 1.0 and relache == 0.0 and ligne.contains("MARCHE") and ligne.contains("ALLUMÉ")
 		and lampes >= 5 and aide_ok,
