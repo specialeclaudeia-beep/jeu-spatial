@@ -488,6 +488,8 @@ func _pieces_devant_la_verriere(els: Array) -> Array:
 	for el in els:
 		if el.get("prises", false):   # (09/12) les prises des propulseurs du chasseur : quelques centimètres
 			continue
+		if String(el["id"]) in ["Cockpit_coque", "Cockpit_vitrage", "Cockpit_arceaux"]:
+			continue   # (11/12) le cockpit fabriqué lui-même : c'est la verrière et son cadre
 		var bb := AABB()
 		var premier := true
 		for f in el["formes"]:
@@ -702,6 +704,23 @@ static func _enveloppe(points: Array) -> Array:
 # =====================================================================
 # EN VOL
 # =====================================================================
+## La plus petite vitesse (m/s, air du niveau de la mer, de 100 à 400 m/s) où l'air, arrivant de 5° sur le
+## côté, fait tourner le vaisseau en lacet plus fort que ses petits propulseurs ne le retiennent ; 0 : jamais.
+func vitesse_en_travers() -> float:
+	if v == null or v.aero == null:
+		return 0.0
+	var retenue := float(v.couple_max.y)
+	var b := deg_to_rad(5.0)
+	var vit := 100.0
+	while vit <= 400.0:
+		var f: Array = v.aero.forces(Vector3(-vit * sin(b), 0.0, vit * cos(b)), Vector3.ZERO, 1.225, 340.3, 1.0, 0.0)
+		# air venu de la droite (+X) : un couple positif autour de +Y tourne le nez vers la gauche, loin du vent
+		if float((f[1] as Vector3).y) > maxf(retenue, 1.0):
+			return vit
+		vit += 25.0
+	return 0.0
+
+
 func _en_vol() -> void:
 	var t: Dictionary = analyse.tableau()
 	var poids := float(t["poids"])
@@ -732,6 +751,15 @@ func _en_vol() -> void:
 		_ajouter(AVERTIT, "En vol", "Il ne peut pas tourner sur un axe",
 			"Aucun petit propulseur pour %s : %s." % [" ni ".join(axes),
 				"le roulis n'est possible qu'avec eux" if axes.has("le roulis") else "il ne pourra pas viser"], ", ".join(axes))
+	# (11/12) stabilité en lacet : l'air qui arrive un peu de côté (5°) tourne-t-il le nez DANS le vent
+	# (stable : les dérives l'emportent) ou l'en éloigne-t-il plus fort que les petits propulseurs ne peuvent
+	# le retenir ? (un grand cockpit à l'avant, des dérives trop petites : il part en travers et tournoie)
+	var v_travers := vitesse_en_travers()
+	if v_travers > 0.0:
+		ok = false
+		_ajouter(AVERTIT, "En vol", "Il part en travers au-dessus de %s m/s" % Analyse.nombre(v_travers),
+			"Au-dessus de %s m/s (au niveau de la mer), si l'air arrive un peu de côté, il pousse le nez plus loin du vent que les petits propulseurs ne peuvent le retenir : il se met en travers et tournoie. Agrandis les dérives à l'arrière (ou recule-les), ou prends un cockpit moins haut." % Analyse.nombre(v_travers),
+			"%s m/s" % Analyse.nombre(v_travers))
 	var a_fond := float(t["poussee_moteurs"])
 	var avant := float(t["poussee_avant"])
 	if a_fond > 0.0 and avant < 0.99 * a_fond:

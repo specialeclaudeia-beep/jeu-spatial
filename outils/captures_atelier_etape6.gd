@@ -80,14 +80,12 @@ func _survol(at, p: Vector3) -> void:
 
 
 func _proposition(at, modele: String) -> void:
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		var m = it.get_metadata(0)
-		if m is Dictionary and String(m["genre"]) == "modele_armature" and Armature.PROPOSITIONS[int(m["id"])][2] == modele:
-			it.select(0)
-			at.arbre.scroll_to_item(it)
+	# 09/12 : les pièces à poser sont des images ; clic (nom et stats) puis « Poser »
+	for k in Armature.PROPOSITIONS.size():
+		if Armature.PROPOSITIONS[k][2] == modele:
+			at.choisir_dans_catalogue("modele_armature", k)
+			at._poser_choix_catalogue()
 			return
-		it = it.get_next_in_tree()
 
 
 func _clic_tuile(at, k: int) -> void:

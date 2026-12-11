@@ -70,14 +70,12 @@ func _viser(at, p: Vector3, dir: Vector3) -> void:
 
 
 func _proposition(at, nom: String) -> void:
-	var it: TreeItem = at.arbre.get_root()
-	while it != null:
-		var m = it.get_metadata(0)
-		if m is Dictionary and String(m["genre"]) == "modele" and Pieces.PROPOSITIONS[int(m["id"])][1] == nom:
-			it.select(0)
-			at.arbre.scroll_to_item(it)
+	# 09/12 : les pièces à poser sont des images ; clic (nom et stats) puis « Poser »
+	for k in Pieces.PROPOSITIONS.size():
+		if Pieces.PROPOSITIONS[k][1] == nom:
+			at.choisir_dans_catalogue("modele", k)
+			at._poser_choix_catalogue()
 			return
-		it = it.get_next_in_tree()
 
 
 func _clic_tuile(at, k: int) -> void:
