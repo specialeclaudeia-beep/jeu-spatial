@@ -56,6 +56,7 @@ const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
 const Vignettes = preload("res://scripts/atelier/vignettes.gd")
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 
 const MODELE_EXTERIEUR := "res://modeles/vaisseau/vaisseau_exterieur.glb"
 const MODELE_COCKPIT := "res://modeles/vaisseau/cockpit.glb"
@@ -155,6 +156,10 @@ var carte_stats: Label
 var carte_description: Label
 var carte_poser: Button
 var choix_catalogue := {}                # {genre, id} de l'image cliquée (vide : aucune)
+var _boutons_cockpit := {}               # (11/12) clé de l'image → bouton d'un cockpit tout fait
+var menu_cockpit: PopupPanel = null
+var _cockpit_reglages := {}              # réglages en cours dans « Créer un cockpit »
+var _cockpit_resume: Label = null
 var _boutons_pieces := {}                # clé de l'image → [bouton, genre, id]
 var _groupe_pieces: ButtonGroup
 var fiche: PanelContainer
@@ -348,6 +353,7 @@ func _poser_physique() -> void:
 
 ## Le dessin pour le plan actuel : modules enlevés cachés, pièces posées dessinées, formes cliquables.
 func _dessiner() -> void:
+	Cockpits.adapter_modele(cockpit, plan.donnees)
 	dessin.construire(plan, vaisseau_pose)
 	maillages.clear()
 	_surlignes.clear()
@@ -2724,6 +2730,10 @@ func _barre_haut() -> Control:
 	mouvements.pressed.connect(_ouvrir_menu_mouvements.bind(mouvements))
 	h.add_child(mouvements)
 	bouton_mouvements = mouvements
+	var bouton_ck := Style.bouton("Cockpit ▾", 14)
+	bouton_ck.tooltip_text = "Choisir un autre cockpit (formes et tailles), ou créer le tien"
+	bouton_ck.pressed.connect(_ouvrir_menu_cockpit.bind(bouton_ck))
+	h.add_child(bouton_ck)
 	var peinture := Style.bouton("Peinture ▾", 14)
 	peinture.tooltip_text = "Changer la couleur du fuselage (seulement sa couleur)"
 	peinture.pressed.connect(_ouvrir_menu_peinture.bind(peinture))
@@ -3504,6 +3514,157 @@ func _ouvrir_menu_peinture(bouton: Button) -> void:
 	pp.popup(Rect2i(Vector2i(int(r.position.x), int(r.position.y + r.size.y + 6)), Vector2i(260, 0)))
 
 
+# =====================================================================
+# COCKPITS (11/12/2026) : modèles tout faits, et « Créer un cockpit » (scripts/atelier/cockpits.gd)
+# =====================================================================
+func _ouvrir_menu_cockpit(bouton: Button) -> void:
+	var pp := PopupPanel.new()
+	pp.theme = ui.theme
+	pp.transparent_bg = false
+	pp.add_theme_stylebox_override("panel", Style.boite(Color(Style.FOND_CLAIR, 1.0), Style.BORD, 6, 12.0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	v.custom_minimum_size = Vector2(440, 0)
+	pp.add_child(v)
+	var actuel := Cockpits.reglages_du_plan(edition.donnees)
+	v.add_child(Style.label("COCKPIT : " + ("d'origine (celui du chasseur)" if actuel.is_empty() else Cockpits.nom_reglages(actuel)), 12, Style.TEXTE_DOUX))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	v.add_child(g)
+	_boutons_cockpit.clear()
+	g.add_child(_case_cockpit("D'origine", null, actuel.is_empty(), pp, -1))
+	for i in Cockpits.MODELES.size():
+		var m: Dictionary = Cockpits.MODELES[i]
+		var choisi := not actuel.is_empty() and Cockpits.reglages_complets(m["reglages"]) == Cockpits.reglages_complets(actuel)
+		g.add_child(_case_cockpit(String(m["nom"]), m["reglages"], choisi, pp, i))
+	v.add_child(HSeparator.new())
+	v.add_child(Style.label("CRÉER UN COCKPIT", 12, Style.TEXTE_DOUX))
+	_cockpit_reglages = Cockpits.reglages_complets(actuel if not actuel.is_empty() else Cockpits.DEFAUT)
+	var forme := OptionButton.new()
+	for f in Cockpits.ORDRE_FORMES:
+		forme.add_item(String(Cockpits.FORMES[f]["nom"]))
+	forme.selected = Cockpits.ORDRE_FORMES.find(String(_cockpit_reglages["forme"]))
+	var desc := Style.label(String(Cockpits.FORMES[String(_cockpit_reglages["forme"])]["description"]), 12, Style.TEXTE_DOUX)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(420, 0)
+	forme.item_selected.connect(func(i):
+		_cockpit_reglages["forme"] = Cockpits.ORDRE_FORMES[i]
+		desc.text = String(Cockpits.FORMES[Cockpits.ORDRE_FORMES[i]]["description"])
+		_maj_resume_cockpit())
+	v.add_child(_ligne_reglage("Forme", forme))
+	v.add_child(desc)
+	for r in [["longueur", "Longueur", 0.1, " m"], ["largeur", "Largeur", 0.05, " m"], ["hauteur", "Hauteur de la verrière", 0.05, " m"]]:
+		v.add_child(_curseur_cockpit(r[0], r[1], r[2], r[3]))
+	var arc := SpinBox.new()
+	arc.min_value = Cockpits.LIMITES["arceaux"][0]
+	arc.max_value = Cockpits.LIMITES["arceaux"][1]
+	arc.value = int(_cockpit_reglages["arceaux"])
+	arc.value_changed.connect(func(x): _cockpit_reglages["arceaux"] = int(x); _maj_resume_cockpit())
+	v.add_child(_ligne_reglage("Arceaux", arc))
+	var mat := OptionButton.new()
+	for m2 in Cockpits.MATIERES_COQUE:
+		mat.add_item(String(Catalogue.MATIERES[m2]["nom"]))
+	mat.selected = Cockpits.MATIERES_COQUE.find(String(_cockpit_reglages["matiere"]))
+	mat.item_selected.connect(func(i): _cockpit_reglages["matiere"] = Cockpits.MATIERES_COQUE[i]; _maj_resume_cockpit())
+	v.add_child(_ligne_reglage("Coque en", mat))
+	_cockpit_resume = Style.label("", 13)
+	_cockpit_resume.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cockpit_resume.custom_minimum_size = Vector2(420, 0)
+	v.add_child(_cockpit_resume)
+	_maj_resume_cockpit()
+	var mettre := Style.bouton_principal("Mettre ce cockpit", 15)
+	mettre.pressed.connect(func(): changer_cockpit(_cockpit_reglages.duplicate()); pp.hide())
+	v.add_child(mettre)
+	ui.add_child(pp)
+	menu_cockpit = pp
+	pp.popup_hide.connect(func(): menu_cockpit = null; pp.queue_free())
+	var rr := bouton.get_global_rect()
+	pp.popup(Rect2i(Vector2i(int(rr.position.x), int(rr.position.y + rr.size.y + 6)), Vector2i(460, 0)))
+
+
+func _case_cockpit(nom: String, reglages, choisi: bool, pp: PopupPanel, index: int) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(98, 80)
+	b.focus_mode = Control.FOCUS_NONE
+	b.expand_icon = true
+	b.add_theme_stylebox_override("normal", Style.boite(Style.FOND, Style.SELECTION if choisi else Style.BORD, 6, 2.0, 3 if choisi else 1))
+	b.add_theme_stylebox_override("hover", Style.boite(Style.FOND, Style.ACCENT, 6, 2.0, 2))
+	if index >= 0:
+		var r := Cockpits.reglages_complets(reglages)
+		b.tooltip_text = "%s : %s m de long, %s m de large" % [nom, Analyse.nombre(float(r["longueur"]), 1), Analyse.nombre(float(r["largeur"]), 2)]
+		var tex: Texture2D = vignettes.texture("cockpit", index) if vignettes != null else null
+		if tex != null:
+			b.icon = tex
+		else:
+			b.text = "…"
+		_boutons_cockpit[Vignettes.cle("cockpit", index)] = b
+	else:
+		b.text = "Chasseur"
+		b.tooltip_text = "Le cockpit d'origine (celui du chasseur)"
+	b.pressed.connect(func(): changer_cockpit(reglages); pp.hide())
+	v.add_child(b)
+	var l := Style.label(nom, 11, Style.TEXTE_DOUX)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.custom_minimum_size = Vector2(98, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	return v
+
+
+func _ligne_reglage(nom: String, c: Control) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	var l := Style.label(nom, 13)
+	l.custom_minimum_size = Vector2(150, 0)
+	h.add_child(l)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(c)
+	return h
+
+
+func _curseur_cockpit(cle: String, nom: String, pas: float, unite: String) -> HBoxContainer:
+	var s := HSlider.new()
+	s.min_value = Cockpits.LIMITES[cle][0]
+	s.max_value = Cockpits.LIMITES[cle][1]
+	s.step = pas
+	s.value = float(_cockpit_reglages[cle])
+	s.custom_minimum_size = Vector2(170, 0)
+	var val := Style.label(Analyse.nombre(s.value, 2) + unite, 13)
+	val.custom_minimum_size = Vector2(64, 0)
+	s.value_changed.connect(func(x):
+		_cockpit_reglages[cle] = x
+		val.text = Analyse.nombre(x, 2) + unite
+		_maj_resume_cockpit())
+	var h := _ligne_reglage(nom, s)
+	h.add_child(val)
+	return h
+
+
+func _maj_resume_cockpit() -> void:
+	if _cockpit_resume == null or not is_instance_valid(_cockpit_resume):
+		return
+	var r := Cockpits.resume(_cockpit_reglages)
+	var t := "Masse %s kg (coque %s, verrière %s, arceaux %s) · %s m³ d'air · %s m² de vitres" % [
+		Analyse.nombre(float(r["masse_kg"]), 0), Analyse.nombre(float(r["masse_coque"]), 0), Analyse.nombre(float(r["masse_vitrage"]), 0),
+		Analyse.nombre(float(r["masse_arceaux"]), 0), Analyse.nombre(float(r["volume_air_m3"]), 1), Analyse.nombre(float(r["vitre_m2"]), 1)]
+	if float(r["hauteur"]) > float(_cockpit_reglages["hauteur"]) + 0.005:
+		t += " · verrière montée à %s m pour la tête du pilote" % Analyse.nombre(float(r["hauteur"]), 2)
+	_cockpit_resume.text = t
+
+
+## Change le cockpit (null : celui d'origine). Le poste du pilote ne bouge pas ; masse, air et pression suivent.
+func changer_cockpit(reglages) -> void:
+	edition.changer_cockpit(reglages)
+	if reglages == null:
+		montrer_avis("Cockpit d'origine remis.")
+	else:
+		montrer_avis("Nouveau cockpit : %s." % Cockpits.nom_reglages(reglages))
+
+
 ## Peint le fuselage (null : enlève la peinture). Seule la couleur du dessin change.
 func peindre(couleur) -> void:
 	edition.peindre(couleur)
@@ -3823,6 +3984,9 @@ func _texte_attente(b: Button, nom: String) -> void:
 
 
 func _vignette_prete(cle: String, tex: Texture2D) -> void:
+	if _boutons_cockpit.has(cle) and is_instance_valid(_boutons_cockpit[cle]):
+		(_boutons_cockpit[cle] as Button).text = ""
+		(_boutons_cockpit[cle] as Button).icon = tex
 	if _boutons_pieces.has(cle):
 		var b: Button = _boutons_pieces[cle][0]
 		if is_instance_valid(b):

@@ -363,6 +363,20 @@ Le contrôle avant le vol prévient d'un bouton trop petit ou d'un ordinateur d�
   propulseurs, train tricycle, altimètre radar, centrale de navigation, câblage d'office, peinture bleue. Essais en vol
   dans le vrai jeu : `outils/essais_vol_sterne.gd`.
 
+### Les cockpits : 7 tout faits et « Créer un cockpit » (11/12/2026)
+
+- Bouton **« Cockpit ▾ »** dans l'atelier : le cockpit d'origine, 7 cockpits tout faits en images (bulle compacte,
+  bulle de chasseur, goutte longue, facettes furtives, panoramique, cabine de navette, grand poste de cargo), et
+  **« Créer un cockpit »** : forme (bulle, goutte, facettes, cabine, panoramique), longueur 5 à 10 m, largeur 1,95 à
+  3,4 m, hauteur de la verrière, nombre d'arceaux, matière de la coque. Annulable (Ctrl + Z).
+- Le cockpit est une vraie coque (`scripts/atelier/cockpits.gd`) : sa masse, son air, ses appuis au sol, le volume
+  de la cabine sous pression et l'épaisseur de ses parois viennent de sa forme. Le poste du pilote tient toujours
+  dedans (la verrière monte si besoin). Dans le plan : `"cockpit": {"reglages": …, "avant": …}`.
+- Le contrôle avant le vol prévient si un gros cockpit fait **partir le vaisseau en travers** au-dessus d'une
+  vitesse (trop de surface de côté devant, les petits propulseurs ne tiennent plus). Les dérives du Sterne ont été
+  agrandies pour cela.
+- Images : `outils/captures_cockpits.gd` ; essai en vol avec un cockpit : `outils/essais_vol_sterne.gd -- <dossier> bulle_chasseur`.
+
 ## Commandes
 Toutes les commandes se changent dans le jeu : **F2** (ou **Options** sur la manette) ouvre l'écran
 de configuration. On clique sur une case (ou on la choisit avec la croix directionnelle puis Croix),

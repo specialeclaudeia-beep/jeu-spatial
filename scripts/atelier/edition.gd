@@ -35,6 +35,7 @@ const Armature = preload("res://scripts/atelier/armature.gd")
 const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const Capteurs = preload("res://scripts/physique/capteurs.gd")
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 
 const DOSSIER := "user://vaisseaux/"
 const HISTOIRE_MAX := 80                          # nombre de retours en arrière possibles
@@ -1112,6 +1113,18 @@ func peindre(couleur) -> void:
 		donnees.erase("peinture")
 	else:
 		donnees["peinture"] = apres
+	_apres()
+
+
+## 11/12/2026 : change le cockpit (réglages de scripts/atelier/cockpits.gd ; null : le cockpit d'origine).
+## Le poste du pilote reste ; la coque, la verrière et les arceaux sont fabriqués. Annulable.
+func changer_cockpit(reglages) -> void:
+	var avant := Cockpits.reglages_du_plan(donnees)
+	var apres := {} if reglages == null else Cockpits.reglages_complets(reglages)
+	if str(avant) == str(apres):
+		return
+	_avant()
+	Cockpits.appliquer(donnees, null if reglages == null else apres)
 	_apres()
 
 

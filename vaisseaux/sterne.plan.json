@@ -4371,7 +4371,7 @@
 			"type": "ensemble",
 			"modele": "connecteur",
 			"nom": "Connecteur 27",
-			"position": [1.1, 1.4, 6.85],
+			"position": [1.3, 2.05, 7.3],
 			"rotation_deg": [0.0, 0.0, 0.0],
 			"reglages": {},
 			"pieces": [
@@ -4413,15 +4413,15 @@
 					"type": "poutre",
 					"matiere": "composite_carbone",
 					"position": [0.0, 0.0, 0.0038],
-					"longueur_m": 3.2955,
+					"longueur_m": 3.9463,
 					"largeur_m": 0.05,
 					"hauteur_m": 0.05,
 					"paroi_m": 0.003
 				}
 			],
-			"position": [1.0, 0.96, 5.225],
-			"rotation_deg": [-15.1233, 3.5215, 0.0],
-			"longueur_m": 3.373
+			"position": [1.1, 1.285, 5.45],
+			"rotation_deg": [-22.3484, 6.1702, 0.0],
+			"longueur_m": 4.0238
 		},
 		{
 			"id": "barre_52",
@@ -4444,15 +4444,15 @@
 					"type": "poutre",
 					"matiere": "composite_carbone",
 					"position": [0.0, 0.0, 0.0038],
-					"longueur_m": 1.2096,
+					"longueur_m": 2.0169,
 					"largeur_m": 0.05,
 					"hauteur_m": 0.05,
 					"paroi_m": 0.003
 				}
 			],
-			"position": [0.86, 0.87, 6.575],
-			"rotation_deg": [-55.4456, 41.1121, 0.0],
-			"longueur_m": 1.2871
+			"position": [0.96, 1.195, 6.8],
+			"rotation_deg": [-54.7324, 34.2157, 0.0],
+			"longueur_m": 2.0944
 		},
 		{
 			"id": "connecteur_28",
@@ -4578,7 +4578,7 @@
 			"type": "ensemble",
 			"modele": "connecteur",
 			"nom": "Connecteur 29",
-			"position": [-1.1, 1.4, 6.85],
+			"position": [-1.3, 2.05, 7.3],
 			"rotation_deg": [0.0, 0.0, 0.0],
 			"reglages": {},
 			"pieces": [
@@ -4620,15 +4620,15 @@
 					"type": "poutre",
 					"matiere": "composite_carbone",
 					"position": [0.0, 0.0, 0.0038],
-					"longueur_m": 3.2955,
+					"longueur_m": 3.9463,
 					"largeur_m": 0.05,
 					"hauteur_m": 0.05,
 					"paroi_m": 0.003
 				}
 			],
-			"position": [-1.0, 0.96, 5.225],
-			"rotation_deg": [-15.1233, -3.5215, 0.0],
-			"longueur_m": 3.373
+			"position": [-1.1, 1.285, 5.45],
+			"rotation_deg": [-22.3484, -6.1702, 0.0],
+			"longueur_m": 4.0238
 		},
 		{
 			"id": "barre_57",
@@ -4651,15 +4651,15 @@
 					"type": "poutre",
 					"matiere": "composite_carbone",
 					"position": [0.0, 0.0, 0.0038],
-					"longueur_m": 1.2096,
+					"longueur_m": 2.0169,
 					"largeur_m": 0.05,
 					"hauteur_m": 0.05,
 					"paroi_m": 0.003
 				}
 			],
-			"position": [-0.86, 0.87, 6.575],
-			"rotation_deg": [-55.4456, -41.1121, 0.0],
-			"longueur_m": 1.2871
+			"position": [-0.96, 1.195, 6.8],
+			"rotation_deg": [-54.7324, -34.2157, 0.0],
+			"longueur_m": 2.0944
 		},
 		{
 			"id": "connecteur_30",
@@ -4937,26 +4937,26 @@
 					"type": "panneau",
 					"matiere": "composite_carbone",
 					"sommets": [
-						[-1.5734, 0.0, 0.6072],
-						[1.1471, 0.0, 0.6072],
-						[1.5734, 0.0, -0.6072]
+						[-1.7649, 0.0, 0.9658],
+						[0.9555, 0.0, 0.9658],
+						[1.7649, 0.0, -0.9658]
 					],
 					"epaisseur_m": 0.004
 				},
 				{
 					"id": "air",
 					"type": "surface_air",
-					"point": [0.0292, 0.0, 0.2396],
+					"point": [-0.0368, 0.0, 0.3584],
 					"normale": [0.0, 1.0, 0.0],
-					"surface_m2": 1.6518,
-					"allongement": 0.819,
-					"corde_m": 1.4202,
+					"surface_m2": 2.6275,
+					"allongement": 1.287,
+					"corde_m": 1.4288,
 					"groupe": "panneau_24"
 				}
 			],
-			"position": [1.0, 0.96, 5.225],
-			"rotation_deg": [63.6493, -103.614, -8.5729],
-			"surface_m2": 1.6518
+			"position": [1.1, 1.285, 5.45],
+			"rotation_deg": [65.917, -104.4524, -9.3316],
+			"surface_m2": 2.6275
 		},
 		{
 			"id": "panneau_25",
@@ -5109,26 +5109,26 @@
 					"type": "panneau",
 					"matiere": "composite_carbone",
 					"sommets": [
-						[-1.5734, 0.0, 0.6072],
-						[1.1471, 0.0, 0.6072],
-						[1.5734, 0.0, -0.6072]
+						[-1.7649, 0.0, 0.9658],
+						[0.9555, 0.0, 0.9658],
+						[1.7649, 0.0, -0.9658]
 					],
 					"epaisseur_m": 0.004
 				},
 				{
 					"id": "air",
 					"type": "surface_air",
-					"point": [0.0292, 0.0, 0.2396],
+					"point": [-0.0368, 0.0, 0.3584],
 					"normale": [0.0, 1.0, 0.0],
-					"surface_m2": 1.6518,
-					"allongement": 0.819,
-					"corde_m": 1.4202,
+					"surface_m2": 2.6275,
+					"allongement": 1.287,
+					"corde_m": 1.4288,
 					"groupe": "panneau_28"
 				}
 			],
-			"position": [-1.0, 0.96, 5.225],
-			"rotation_deg": [63.6493, 103.614, -171.4271],
-			"surface_m2": 1.6518
+			"position": [-1.1, 1.285, 5.45],
+			"rotation_deg": [65.917, 104.4524, -170.6684],
+			"surface_m2": 2.6275
 		},
 		{
 			"id": "panneau_29",
@@ -6610,7 +6610,7 @@
 			"reglages": {
 				"poussee_kn": 6.0
 			},
-			"position": [3.6, -0.3038, 5.9001],
+			"position": [3.6, -0.3076, 5.8003],
 			"rotation_deg": [-2.139, 0.0, 0.174],
 			"fixe_a": "panneau_25",
 			"pieces": [
@@ -6860,7 +6860,7 @@
 			"reglages": {
 				"poussee_kn": 6.0
 			},
-			"position": [-3.6, -0.3116, 5.8004],
+			"position": [-3.6, -0.3078, 5.9003],
 			"rotation_deg": [-2.139, 0.0, 179.826],
 			"miroir_x": true,
 			"fixe_a": "panneau_27",
@@ -7263,7 +7263,7 @@
 				"alarme": "en_dessous"
 			},
 			"position": [0.0, -0.69, 2.4],
-			"rotation_deg": [0.0, 0.0, -180.0],
+			"rotation_deg": [0.0, 0.0, 180.0],
 			"miroir_x": true,
 			"fixe_a": "barre_39",
 			"pieces": [

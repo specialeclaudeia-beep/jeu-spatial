@@ -8,23 +8,31 @@ extends SceneTree
 ##  5. il tourne (roulis, tangage) puis se repose (pilote auto « atterrir »).
 ## Écrit le bilan (et des captures) dans <dossier>.
 ## Ligne de commande (Linux, sans écran : xvfb-run) :
-##   xvfb-run -s "-screen 0 1600x900x24" Godot --rendering-driver opengl3 --path . -s outils/essais_vol_sterne.gd -- <dossier>
+##   xvfb-run -s "-screen 0 1600x900x24" Godot --rendering-driver opengl3 --path . -s outils/essais_vol_sterne.gd -- <dossier> [cockpit]
+## [cockpit] (11/12/2026) : un cockpit tout fait (scripts/atelier/cockpits.gd, ex. « cabine_navette ») mis à la
+## place de celui du Sterne avant les essais (copie dans user://, le Sterne du jeu ne change pas), avec deux
+## captures en plus : vue du pilote et vue de dehors.
 
 const Partie = preload("res://scripts/partie.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const PLAN := "res://vaisseaux/sterne.plan.json"
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
+const PLAN_ESSAI := "user://essais_vol_sterne_cockpit.plan.json"
 
 var dossier := "user://essais_vol_sterne/"
 var bilan := []
 var reussis := 0
 var rates := 0
 var jeu
+var cockpit := ""
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		dossier = args[0].trim_suffix("/") + "/"
+	if args.size() > 1:
+		cockpit = args[1]
 	DirAccess.make_dir_recursive_absolute(dossier)
 	DisplayServer.window_set_size(Vector2i(1280, 720))
 	root.size = Vector2i(1280, 720)
@@ -81,7 +89,16 @@ func _penche() -> float:
 func _parcours() -> void:
 	var cfg_avant := FileAccess.get_file_as_string(Partie.FICHIER) if FileAccess.file_exists(Partie.FICHIER) else ""
 	Input.warp_mouse(Vector2(1598, 898))
-	Partie.choisir_plan(PLAN)
+	var plan_vol := PLAN
+	if cockpit != "":
+		var d = JSON.parse_string(FileAccess.get_file_as_string(PLAN))
+		Cockpits.appliquer(d, Cockpits.modele(cockpit)["reglages"])
+		d["nom"] = "Sterne (cockpit %s)" % cockpit
+		var f := FileAccess.open(PLAN_ESSAI, FileAccess.WRITE)
+		f.store_string(JSON.stringify(d, "\t"))
+		f.close()
+		plan_vol = PLAN_ESSAI
+	Partie.choisir_plan(plan_vol)
 	Partie.lancer_jeu(self, Partie.DEPART_HANGAR)
 	var t0 := Time.get_ticks_msec()
 	while not (current_scene != null and current_scene.has_method("ouvrir_ecran_helios") and current_scene.vaisseau != null) \
@@ -94,6 +111,18 @@ func _parcours() -> void:
 	jeu.vue_interieure = false
 	jeu._appliquer_vue()
 	print("plan : ", jeu.vaisseau.plan.donnees.get("nom", "?"), " ; masse ", jeu.vaisseau.masse)
+	if cockpit != "":
+		await _secondes(2.0)
+		jeu.vue_interieure = true
+		jeu._appliquer_vue()
+		for i in 6:
+			await process_frame
+		await _capture("08_vue_du_pilote_" + cockpit)
+		jeu.vue_interieure = false
+		jeu._appliquer_vue()
+		for i in 6:
+			await process_frame
+		await _capture("09_vue_de_dehors_" + cockpit)
 	# 1. posé
 	await _secondes(3.0)
 	var v = _v()

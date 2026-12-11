@@ -132,7 +132,7 @@ func _parcours() -> void:
 		_poutre(ed, b4, bout, "", "", AILE_POUTRE)
 		var d3: Vector3 = cs[2][1 if cote > 0 else 5]
 		var d4: Vector3 = cs[3][1 if cote > 0 else 5]
-		var haut := Vector3(1.1 * cote, 1.4, 6.85)
+		var haut := Vector3(1.3 * cote, 2.05, 7.3)   # (11/12 : plus grandes, il reste stable en lacet avec un grand cockpit)
 		_poutre(ed, d3, haut, "", "", AILE_POUTRE)
 		_poutre(ed, d4, haut, "", "", AILE_POUTRE)
 	# le culot : un connecteur au milieu du dernier cadre, 6 poutres en étoile → 6 triangles (céramique sombre)

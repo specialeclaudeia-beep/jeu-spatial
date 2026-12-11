@@ -268,6 +268,12 @@ static func elements(p_plan) -> Array:
 		if p.has("ajout") or ids.has(id) or not TYPES_DESSINES.has(String(p.get("type", ""))):
 			continue
 		var el := _element_brut(p)
+		if not el.is_empty() and peinture != null and id == "Cockpit_coque":
+			# (11/12) la coque d'un cockpit fabriqué prend la peinture du fuselage
+			for f in el["formes"]:
+				f["couleur"] = peinture
+				f["metal"] = METAL_PEINTURE
+				f["rugosite"] = RUGOSITE_PEINTURE
 		if not el.is_empty():
 			sortie.append(el)
 	return sortie

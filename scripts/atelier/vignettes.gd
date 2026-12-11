@@ -12,6 +12,7 @@ const Pieces = preload("res://scripts/atelier/pieces_toutes_faites.gd")
 const Armature = preload("res://scripts/atelier/armature.gd")
 const Catalogue = preload("res://scripts/atelier/catalogue.gd")
 const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 
 const VERSION := 1
 const TAILLE := 128                          # pixels (affichée en 80 × 80 dans le catalogue)
@@ -25,12 +26,16 @@ var _vue: SubViewport
 var _objet: Node3D
 var _camera: Camera3D
 var _en_cours := false
+var _de_face := false
 
 signal prete(cle: String, texture: Texture2D)
 
 
 ## La clé d'une proposition du catalogue (« modele » : pièce toute faite ; « modele_armature » : armature).
 static func cle(genre: String, index: int) -> String:
+	if genre == "cockpit":   # (11/12) les cockpits tout faits du bouton « Cockpit ▾ »
+		var mc: Dictionary = Cockpits.MODELES[index]
+		return "v%d_c_%s_%08x" % [VERSION, String(mc["id"]), hash(str(Cockpits.reglages_complets(mc["reglages"]))) & 0xffffffff]
 	var p: Array = Pieces.PROPOSITIONS[index] if genre == "modele" else Armature.PROPOSITIONS[index]
 	return "v%d_%s_%s_%08x" % [VERSION, "p" if genre == "modele" else "a", String(p[2]), hash(str(p[2]) + str(p[3])) & 0xffffffff]
 
@@ -129,7 +134,8 @@ func _construire(genre: String, index: int) -> AABB:
 		_objet.free()
 	_objet = Node3D.new()
 	_vue.add_child(_objet)
-	var formes: Array = formes_pieces(index) if genre == "modele" else formes_armature(index)
+	var formes: Array = formes_pieces(index) if genre == "modele" else (formes_cockpit(index) if genre == "cockpit" else formes_armature(index))
+	_de_face = genre == "cockpit"
 	var boite := AABB()
 	var premier := true
 	for f in formes:
@@ -150,6 +156,8 @@ func _cadrer(b: AABB) -> void:
 	var r: float = max(b.size.length() * 0.5, 0.01)
 	var dist := r / tan(deg_to_rad(_camera.fov * 0.5)) * 1.05
 	var dir := Vector3(0.8, 0.6, 1.0).normalized()
+	if _de_face:
+		dir = Vector3(0.9, 0.5, -1.0).normalized()   # cockpit : vu de trois quarts avant
 	if b.size.y < max(b.size.x, b.size.z) * 0.3:
 		dir = Vector3(0.6, 1.1, 0.9).normalized()   # pièces plates (plaques, boutons) : vues plus de dessus
 	_camera.near = dist * 0.02
@@ -188,6 +196,25 @@ static func formes_pieces(index: int) -> Array:
 			m.emission = f["lueur_forte"]
 			m.emission_energy_multiplier = 1.5
 		res.append({"mesh": DessinVaisseau.maillage_forme(f), "xf": f["xf"], "materiau": m})
+	return res
+
+
+## Un cockpit tout fait : sa coque (bleu nuit), sa verrière et ses arceaux.
+static func formes_cockpit(index: int) -> Array:
+	var f := Cockpits.fabriquer(Cockpits.MODELES[index]["reglages"])
+	var res := []
+	for k in ["coque", "vitrage", "arceaux"]:
+		var p: Dictionary = f[k]
+		var m: StandardMaterial3D
+		match k:
+			"coque":
+				m = _materiau(Color(0.16, 0.24, 0.42), 0.3, 0.42)
+			"vitrage":
+				m = _materiau(Color(0.55, 0.75, 0.9, 0.35), 0.0, 0.05)
+			_:
+				m = _materiau(Color(0.62, 0.64, 0.67), 0.8, 0.35)
+		res.append({"mesh": DessinVaisseau.coque_lisse(p["sommets"], p["triangles"], p["normales"], float(p["epaisseur_m"])),
+			"xf": Transform3D.IDENTITY, "materiau": m})
 	return res
 
 

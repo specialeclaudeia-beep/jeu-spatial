@@ -17,6 +17,7 @@ const LumiereJeu = preload("res://scripts/lumiere_jeu.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
 const EcransCockpit = preload("res://scripts/ecrans_cockpit.gd")
+const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 const Droide = preload("res://scripts/droide.gd")
 const Reperes = preload("res://scripts/physique/reperes.gd")
 const TrouVer = preload("res://scripts/physique/trou_de_ver.gd")
@@ -509,7 +510,7 @@ func _brancher_lumiere() -> void:
 	# La coque passe au-dessus du cockpit, sous la verrière : elle ne doit pas lui faire d'ombre.
 	var vitre := cockpit.find_child("Cockpit_verriere", true, false) as MeshInstance3D
 	var coque := exterieur.find_child("Fuselage", true, false) as MeshInstance3D
-	if vitre and coque:
+	if vitre and coque and vitre.mesh != null and coque.mesh != null:
 		var b: AABB = lumiere.objets.boite(vitre, pilote)
 		b = b.grow(0.05)
 		b.position.y -= 0.6
@@ -651,6 +652,9 @@ func _creer_pilote_et_cockpit() -> void:
 	corps.add_child(exterieur)
 	cockpit = (load(MODELE_COCKPIT) as PackedScene).instantiate()
 	corps.add_child(cockpit)
+	# (11/12) cockpit fabriqué dans l'atelier : l'ancienne verrière et son cadre ne sont plus dessinés (la
+	# nouvelle coque, sa verrière et ses arceaux sont des pièces du plan, dessinées avec le reste)
+	Cockpits.adapter_modele(cockpit, vaisseau.plan.donnees)
 	# droïde (modèle v24) : posé au fond de son logement, seule la tête dépasse
 	var logement := exterieur.find_child("Point_droide", true, false) as Node3D
 	if logement != null and ResourceLoader.exists(MODELE_DROIDE):
