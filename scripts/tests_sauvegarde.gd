@@ -27,6 +27,7 @@ func _ready() -> void:
 	await _tests_galaxie_inventee()
 	await _tests_cabine_et_refus()
 	await _tests_accueil()
+	await _tests_affichage()
 	# remettre comme avant : choix de la galaxie du joueur, départ, fichier d'essai
 	Partie.choisir_galaxie(String(_galaxie_avant[0]), int(_galaxie_avant[1]))
 	Partie.choisir_depart("")
@@ -347,3 +348,55 @@ func _tests_accueil() -> void:
 	_resultat(acc.bouton_reprendre.visible and acc.bouton_reprendre.text.contains("km"), "Accueil : bouton « Reprendre le vol »",
 		acc.bouton_reprendre.text.replace("\n", " — "))
 	await _fin([acc])
+
+
+# =====================================================================
+## Moins de texte à l'écran (Gwenaël, 09/12) : 3 niveaux sur la touche de l'aide, « Posé » qui s'efface.
+func _tests_affichage() -> void:
+	var chemin := ProjectSettings.globalize_path("user://affichage.cfg")
+	var avant := FileAccess.get_file_as_bytes(chemin) if FileAccess.file_exists(chemin) else PackedByteArray()
+	DirAccess.remove_absolute(chemin)
+	var j = await _jeu(Partie.DEPART_HANGAR)
+	# au départ : épuré, ni l'aide ni le grand tableau ; dehors, 3 à 5 lignes seulement
+	j.vue_interieure = false
+	j._appliquer_vue()
+	var court: String = j.texte_infos_courtes()
+	var n_court := court.split("\n").size()
+	_resultat(j.niveau_infos == 0 and not j.aide.visible and not j.hud.visible and j.hud_court.visible
+		and n_court >= 3 and n_court <= 5 and court.contains("VITESSE") and court.contains("ALTITUDE") and court.contains("GAZ"),
+		"Affichage épuré au départ", "%d lignes : %s" % [n_court, court.replace("\n", " | ")])
+	j.vue_interieure = true
+	j._appliquer_vue()
+	_resultat(not j.hud_court.visible and not j.hud.visible and not j.aide.visible, "Cockpit épuré : aucun bloc de texte", "")
+	j.vaisseau.degats_coque = 0.2
+	j._appliquer_infos()
+	var cockpit_degats: String = j.hud_court.text
+	j.vaisseau.degats_coque = 0.0
+	j._appliquer_infos()
+	_resultat(j.hud_court.visible == false and cockpit_degats.begins_with("DÉGÂTS") and cockpit_degats.split("\n").size() == 1,
+		"Cockpit : seuls les dégâts restent écrits", "« %s »" % cockpit_degats)
+	# touche de l'aide : touches, puis tous les chiffres (aussi dans le cockpit), puis retour à l'épuré
+	j.changer_niveau_infos()
+	var lignes_aide: PackedStringArray = String(j.aide.text).split("\n")
+	_resultat(j.aide.visible and not j.hud.visible and lignes_aide.size() <= 14, "Niveau 1 : les touches, rangées",
+		"%d lignes" % lignes_aide.size())
+	j.changer_niveau_infos()
+	_resultat(j.hud.visible and not j.aide.visible and not j.hud_court.visible, "Niveau 2 : tous les chiffres, même dans le cockpit", "")
+	var cfg := ConfigFile.new()
+	cfg.load("user://affichage.cfg")
+	var retenu := int(cfg.get_value("affichage", "niveau_infos", -1))
+	j.changer_niveau_infos()
+	_resultat(j.niveau_infos == 0 and not j.hud.visible and not j.aide.visible and retenu == 2, "Retour à l'épuré, choix retenu",
+		"niveau retenu dans le fichier : %d" % retenu)
+	# « Posé » : écrit en touchant le sol, effacé quelques secondes après
+	j._etait_au_sol = false
+	j._mettre_a_jour_message()
+	var pose := String(j.message.text)
+	j._pose_fin = 0
+	j._mettre_a_jour_message()
+	_resultat(pose.begins_with("Posé") and String(j.message.text) == "", "« Posé » s'efface", "« %s » puis « %s »" % [pose, j.message.text])
+	await _fin([j])
+	DirAccess.remove_absolute(chemin)
+	if avant.size() > 0:
+		var f := FileAccess.open(chemin, FileAccess.WRITE)
+		f.store_buffer(avant)

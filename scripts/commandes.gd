@@ -44,7 +44,7 @@ const ACTIONS := [
 	["vue", "Vue cockpit / extérieure", "l:86", "b:20"],             # V, pavé tactile
 	["vol_vertical", "Vol vertical (décollage / atterrissage)", "l:70", "b:15"],  # F, bouton micro
 	["pause", "Pause", "l:80", "b:2"],                                # P, Carré
-	["aide", "Cacher / montrer l'aide", "l:72", "b:1"],               # H, Rond
+	["aide", "Affichage : épuré / touches / tous les chiffres", "l:72", "b:1"],               # H, Rond
 	["recommencer", "Recommencer", "l:82", "b:4"],                    # R, Créer
 	["remettre_orbite", "Remettre en orbite", "l:79", ""],            # O
 	["atelier", "Retour à l'atelier (recharge l'atelier)", "p:4194334", ""],   # F3

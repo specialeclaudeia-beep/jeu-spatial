@@ -138,7 +138,17 @@ var acc_effectif := 1                # accélération du temps réellement appli
 var lissage := not ("--sans-lissage" in OS.get_cmdline_user_args())
 var _orientation_avant := Quaternion.IDENTITY
 var autopilote_actif := false        # le pilote auto calcule les ordres cette image
-var aide_visible := true
+## Ce qu'on voit écrit à l'écran (Gwenaël, 09/12 : « énormément de texte partout, ça porte à confusion et c'est
+## inesthétique »). La touche de l'aide (H, Rond) passe d'un niveau à l'autre ; le choix est retenu.
+##   0 = épuré : vitesse, altitude, gaz (vue extérieure seulement ; dans le cockpit, les écrans du tableau suffisent)
+##   1 = + les touches
+##   2 = tous les chiffres du vol (l'ancien tableau complet), dans les deux vues
+const INFOS_EPURE := 0
+const INFOS_TOUCHES := 1
+const INFOS_TOUT := 2
+const FICHIER_AFFICHAGE := "user://affichage.cfg"
+var niveau_infos := INFOS_EPURE
+var aide_visible := false   # (= niveau_infos == INFOS_TOUCHES ; gardé pour les anciens scripts)
 var ordres := Vector3.ZERO           # tangage, lacet, roulis demandés (-1..1)
 var commandes                        # touches du clavier et de la manette (modifiables, sauvegardées)
 var ecran_touches: Control = null    # écran de configuration, quand il est ouvert
@@ -238,6 +248,13 @@ var planete: MeshInstance3D
 var calotte: MeshInstance3D
 var materiau_planete: ShaderMaterial
 var hud: Label
+var hud_court: Label                # l'essentiel (vitesse, altitude, gaz), en haut à gauche
+var astuce: Label                   # « H : touches… », quelques secondes puis plus rien
+var _astuce_fin := 0
+var _hud_court_t := 0.0
+var _hud_court_actif := true
+var _pose_fin := 0                  # « Posé » ne reste écrit que quelques secondes
+var _etait_au_sol := true      # (au départ devant le hangar, pas de « Posé »)
 var aide: Label
 var compteur: Label                  # images/s, en haut à droite
 var _compteur_t := 0.0
@@ -718,10 +735,7 @@ func _appliquer_vue() -> void:
 		else:
 			(n as Node3D).visible = not vue_interieure
 	# en vue cockpit, les informations sont sur les écrans du tableau de bord ; dehors, en surimpression
-	if hud != null:
-		hud.visible = not vue_interieure
-	if compteur != null:
-		compteur.visible = vue_interieure   # dehors, le tableau a sa propre ligne IMAGES/S
+	_appliquer_infos()
 	tete = Vector2.ZERO
 	if casque:
 		casque.visible = vue_interieure and lumiere.visiere != 0
@@ -880,11 +894,16 @@ func _creer_hud() -> void:
 	var couche := CanvasLayer.new()
 	couche_hud = couche
 	add_child(couche)
-	hud = _label(15)
-	hud.position = Vector2(16, 12)
+	hud = _label(14)
+	hud.position = Vector2(12, 10)
+	hud.add_theme_stylebox_override("normal", _fond_texte())
 	couche.add_child(hud)
+	hud_court = _label(16)
+	hud_court.position = Vector2(12, 10)
+	hud_court.add_theme_stylebox_override("normal", _fond_texte())
+	couche.add_child(hud_court)
 	# compteur d'images/s, en haut à droite, visible dans les deux vues
-	compteur = _label(14, Color(0.8, 0.85, 1.0))
+	compteur = _label(12, Color(0.8, 0.85, 1.0, 0.55))
 	compteur.anchor_left = 1.0
 	compteur.anchor_right = 1.0
 	compteur.offset_left = -300
@@ -907,13 +926,26 @@ func _creer_hud() -> void:
 	helios_hud.add_theme_stylebox_override("normal", cadre)
 	helios_hud.visible = false
 	couche.add_child(helios_hud)
-	aide = _label(14, Color(0.8, 0.85, 1.0))
+	aide = _label(13, Color(0.8, 0.85, 1.0))
 	aide.anchor_top = 1.0
 	aide.anchor_bottom = 1.0
-	aide.offset_left = 16
-	aide.offset_top = -268
+	aide.offset_left = 12
+	aide.offset_top = -12
+	aide.offset_bottom = -12
+	aide.grow_vertical = Control.GROW_DIRECTION_BEGIN   # le cadre grandit vers le haut, depuis le bas de l'écran
+	aide.add_theme_stylebox_override("normal", _fond_texte())
 	couche.add_child(aide)
 	_ecrire_aide()
+	astuce = _label(13, Color(0.8, 0.85, 1.0, 0.7))
+	astuce.anchor_top = 1.0
+	astuce.anchor_bottom = 1.0
+	astuce.offset_left = 16
+	astuce.offset_top = -34
+	astuce.offset_bottom = -14
+	couche.add_child(astuce)
+	_lire_niveau_infos()
+	_appliquer_infos()
+	_montrer_astuce("%s : touches   (encore : tous les chiffres du vol)" % commandes.resume("aide"), 10.0)
 	message = _label(28, Color(1.0, 0.45, 0.4))
 	message.anchor_left = 0.5
 	message.anchor_right = 0.5
@@ -929,29 +961,70 @@ func _creer_hud() -> void:
 	marqueur_arriere.text = "(x)"
 	couche.add_child(marqueur_arriere)
 
+## Un fond sombre et transparent derrière un bloc de texte : lisible sur le ciel clair comme sur le sol.
+func _fond_texte() -> StyleBoxFlat:
+	var f := StyleBoxFlat.new()
+	f.bg_color = Color(0.0, 0.02, 0.05, 0.45)
+	f.set_content_margin_all(6)
+	f.set_corner_radius_all(4)
+	return f
+
+
+## Montre ce qu'il faut pour le niveau d'infos et la vue du moment (voir niveau_infos).
+func _appliquer_infos() -> void:
+	aide_visible = niveau_infos == INFOS_TOUCHES
+	if aide != null:
+		aide.visible = aide_visible
+	if hud != null:
+		hud.visible = niveau_infos == INFOS_TOUT
+	if hud_court != null:
+		_hud_court_actif = niveau_infos != INFOS_TOUT
+		hud_court.text = texte_infos_courtes() if _hud_court_actif else ""
+		hud_court.visible = hud_court.text != ""
+	if compteur != null:
+		compteur.visible = niveau_infos != INFOS_TOUT   # le tableau complet a sa propre ligne IMAGES/S
+
+
+## La touche de l'aide : épuré → touches → tous les chiffres → épuré…
+func changer_niveau_infos() -> void:
+	niveau_infos = (niveau_infos + 1) % 3
+	_appliquer_infos()
+	_montrer_astuce(["Affichage épuré", "Touches", "Tous les chiffres du vol"][niveau_infos], 1.5)
+	var cfg := ConfigFile.new()
+	cfg.set_value("affichage", "niveau_infos", niveau_infos)
+	cfg.save(FICHIER_AFFICHAGE)
+
+
+func _lire_niveau_infos() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(FICHIER_AFFICHAGE) == OK:
+		niveau_infos = clampi(int(cfg.get_value("affichage", "niveau_infos", INFOS_EPURE)), 0, 2)
+
+
+func _montrer_astuce(t: String, secondes: float) -> void:
+	if astuce == null:
+		return
+	astuce.text = t
+	astuce.visible = true
+	_astuce_fin = Time.get_ticks_msec() + int(secondes * 1000.0)
+
+
 func _ecrire_aide() -> void:
 	var c = commandes
+	# rangée par thèmes, une idée par ligne (09/12 : l'ancienne aide faisait 22 longues lignes)
 	aide.text = (
-		"%s : plus de poussée   %s : moins   %s : couper la poussée\n" % [c.resume("gaz_plus"), c.resume("gaz_moins"), c.resume("couper_gaz")]
-		+ "Tangage %s      Lacet %s\n" % [_paire("tangage_haut", "tangage_bas"), _paire("lacet_gauche", "lacet_droite")]
-		+ "Roulis %s\n" % _paire("roulis_gauche", "roulis_droite")
-		+ "Pilote auto : %s garder le cap   %s s'arrêter   %s atterrir (une touche de pilotage le coupe)\n" % [c.resume("pilote_cap"), c.resume("pilote_arret"), c.resume("pilote_atterrir")]
-		+ "%s : stabilisateur   %s : pause   Temps : %s %s %s %s %s %s, loin des astres %s %s, ou %s / %s\n" % [c.resume("stabilisateur"), c.resume("pause"), c.resume("temps_x1"), c.resume("temps_x10"), c.resume("temps_x100"), c.resume("temps_x1000"), c.resume("temps_x10000"), c.resume("temps_x100000"), c.resume("temps_x1000000"), c.resume("temps_x10000000"), c.resume("temps_moins"), c.resume("temps_plus")]
-		+ "Puissance des moteurs (relativité) : %s moins   %s plus\n" % [c.resume("poussee_moins"), c.resume("poussee_plus")]
-		+ "%s : remettre en orbite   %s : recommencer (%s)   %s : retour à l'atelier   %s : tests   %s : cacher l'aide\n" % [c.resume("remettre_orbite"), c.resume("recommencer"), "devant le hangar" if depart == Partie.DEPART_HANGAR else "en orbite", c.resume("atelier"), c.resume("tests"), c.resume("aide")]
-		+ "%s : ailes   %s : train d'atterrissage   %s : vol vertical   %s : vue cockpit / extérieure   %s : vanne de la cabine (vider l'air)\n" % [c.resume("ailes"), c.resume("train"), c.resume("vol_vertical"), c.resume("vue"), c.resume("vanne_cabine")]
-		+ "Au sol : le lacet tourne aussi la roue avant   %s (maintenir) : freins des roues (frein de parc automatique à l'arrêt, gaz à zéro)\n" % c.resume("frein")
-		+ "Tourner la tête (ou la caméra) : %s   %s : regarder droit devant   %s (maintenir) : zoom\n" % [_aide_tete(), c.resume("regard_centre"), c.resume("zoom")]
-		+ "%s : projecteur   %s : casque et visière   %s : tête qui bouge avec les G\n" % [c.resume("phares"), c.resume("visiere"), c.resume("tete_g")]
-		+ "Einstein : %s toile de l'espace (courbure)   %s saut d'essai vers le trou noir Gaia BH1   %s trou de ver vers Alpha du Centaure\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
-		+ "Dans le cockpit, on peut aussi cliquer sur les boutons et les interrupteurs\n"
-		+ "Entrée : parler au droïde R-7 (ordres calmes : train, ailes, pilote auto, questions)\n"
-		+ "%s : HELIOS-9, lancer / arrêter les programmes de l'ordinateur de bord   %s : écran de programmation HELIOS-9   %s : commandes normales / du code (la manette va aux programmes)\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
-		+ "%s : carte de la galaxie (%s)\n" % [c.resume("carte_galaxie"), galaxie.nom]
-		+ "%s : carte du système (planètes, lunes)\n" % c.resume("carte_systeme")
-		+ "%s : écran du milieu du cockpit : radar / carte du système\n" % c.resume("ecran_carte")
-		+ "%s : enregistrer le vol (aussi tout seul chaque minute et en quittant ; « Reprendre le vol » à l'accueil)\n" % c.resume("sauver_vol")
-		+ "%s : configurer les commandes (clavier et manette)" % c.resume("ecran_touches")
+		"GAZ        %s plus   %s moins   %s couper\n" % [c.resume("gaz_plus"), c.resume("gaz_moins"), c.resume("couper_gaz")]
+		+ "TOURNER    tangage %s   lacet %s\n" % [_paire("tangage_haut", "tangage_bas"), _paire("lacet_gauche", "lacet_droite")]
+		+ "           roulis %s   (au sol, le lacet tourne la roue avant)\n" % _paire("roulis_gauche", "roulis_droite")
+		+ "AIDES      %s stabilisateur   pilote auto : %s cap  %s s'arrêter  %s atterrir\n" % [c.resume("stabilisateur"), c.resume("pilote_cap"), c.resume("pilote_arret"), c.resume("pilote_atterrir")]
+		+ "VAISSEAU   %s ailes   %s train   %s vol vertical   %s freins (au sol)   %s projecteur   %s vanne cabine\n" % [c.resume("ailes"), c.resume("train"), c.resume("vol_vertical"), c.resume("frein"), c.resume("phares"), c.resume("vanne_cabine")]
+		+ "VUE        %s cockpit / dehors   tête : %s   %s devant   %s zoom   %s casque   %s tête et G\n" % [c.resume("vue"), _aide_tete(), c.resume("regard_centre"), c.resume("zoom"), c.resume("visiere"), c.resume("tete_g")]
+		+ "TEMPS      %s pause   %s %s %s %s %s %s (loin des astres %s %s)   %s / %s   puissance %s / %s\n" % [c.resume("pause"), c.resume("temps_x1"), c.resume("temps_x10"), c.resume("temps_x100"), c.resume("temps_x1000"), c.resume("temps_x10000"), c.resume("temps_x100000"), c.resume("temps_x1000000"), c.resume("temps_x10000000"), c.resume("temps_moins"), c.resume("temps_plus"), c.resume("poussee_moins"), c.resume("poussee_plus")]
+		+ "CARTES     %s galaxie   %s système   %s écran du milieu\n" % [c.resume("carte_galaxie"), c.resume("carte_systeme"), c.resume("ecran_carte")]
+		+ "HELIOS-9   %s programmes   %s écran   %s commandes du code      Entrée : parler à R-7\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
+		+ "EINSTEIN   %s courbure   %s trou noir   %s trou de ver\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
+		+ "PARTIE     %s recommencer   %s orbite   %s atelier   %s enregistrer   %s commandes   %s tests\n" % [c.resume("recommencer"), c.resume("remettre_orbite"), c.resume("atelier"), c.resume("sauver_vol"), c.resume("ecran_touches"), c.resume("tests")]
+		+ "%s : tous les chiffres du vol   (dans le cockpit, on peut aussi cliquer les boutons)" % c.resume("aide")
 		+ aide_circuits())
 
 
@@ -1083,8 +1156,7 @@ func _lire_boutons() -> void:
 		lumiere.changer_visiere()
 		casque.visible = vue_interieure and lumiere.visiere != 0
 	if _appui("aide"):
-		aide_visible = not aide_visible
-		aide.visible = aide_visible
+		changer_niveau_infos()
 	var recommencer := _appui("recommencer")
 	var orbite := _appui("remettre_orbite")
 	if orbite or recommencer:
@@ -1957,13 +2029,20 @@ func _process(delta: float) -> void:
 		_placer_lumiere(delta)
 	else:
 		_placer_planete()
-	if hud != null and hud.visible:   # caché en vue cockpit : inutile de recomposer ses 20 lignes à chaque image
+	if hud != null and hud.visible:   # seulement au niveau « tous les chiffres » : inutile de recomposer ses 30 lignes sinon
 		_mettre_a_jour_hud()
+	_hud_court_t += delta
+	if hud_court != null and _hud_court_actif and _hud_court_t >= 0.1:
+		_hud_court_t = 0.0
+		hud_court.text = texte_infos_courtes()
+		hud_court.visible = hud_court.text != ""   # (dans le cockpit : seulement s'il y a des dégâts)
+	if astuce != null and astuce.visible and Time.get_ticks_msec() > _astuce_fin:
+		astuce.visible = false
 	_mettre_a_jour_message()
 	_compteur_t += delta
 	if compteur and _compteur_t >= 0.25:
 		_compteur_t = 0.0
-		compteur.text = "%d images/s   image 3D à %d %%" % [roundi(Engine.get_frames_per_second()), roundi(echelle_image * 100.0)]
+		compteur.text = "%d i/s" % roundi(Engine.get_frames_per_second())
 	_placer_marqueurs()
 
 
@@ -2326,6 +2405,37 @@ func _ligne_ceinture() -> String:
 		Asteroides._distance(float(c["diametre"])), Asteroides._distance(float(c["distance"])), _vitesse_txt(dv)]
 
 
+## L'essentiel, en 3 à 5 lignes (niveaux « épuré » et « touches », vue extérieure). Près du sol, la vitesse
+## qui compte est celle par rapport au sol ; plus haut, celle du vaisseau et son orbite.
+func texte_infos_courtes() -> String:
+	if vaisseau == null:
+		return ""
+	var lignes := PackedStringArray()
+	if vue_interieure:
+		return _ligne_degats()   # dans le cockpit, les écrans du tableau donnent le reste ; les dégâts, eux, restent écrits
+	var alt: float = vaisseau.altitude()
+	var pres_du_sol: bool = vaisseau.au_sol or alt < 30000.0
+	if pres_du_sol:
+		lignes.append("VITESSE   %s" % _vitesse_txt(vaisseau.vitesse_par_rapport_au_sol().length()))
+	else:
+		lignes.append("VITESSE   %s" % _vitesse_txt(vaisseau.vitesse()))
+	lignes.append("ALTITUDE  %s" % _distance(alt))
+	lignes.append("GAZ       %s %d %%" % [_barre(gaz), int(round(gaz * 100.0))])
+	if not pres_du_sol:
+		var o: Dictionary = vaisseau.orbite()
+		lignes.append("ORBITE    " + ("évasion" if o["apo"] == INF else "%s × %s" % [_distance(o["peri"]), _distance(o["apo"])]))
+	if ordinateur.mode != PiloteAuto.AUCUN:
+		lignes.append("PILOTE    %s" % ordinateur.nom_mode())
+	if en_pause or acc_temps != 1:
+		lignes.append("TEMPS     " + ("PAUSE" if en_pause else "x%s" % _nombre(acc_effectif)))
+	if mode_code:
+		lignes.append("COMMANDES DU CODE (HELIOS-9)")
+	var degats := _ligne_degats()
+	if degats != "":
+		lignes.append(degats)
+	return "\n".join(lignes)
+
+
 func _mettre_a_jour_hud() -> void:
 	var o: Dictionary = vaisseau.orbite()
 	var orbite_txt := ""
@@ -2355,6 +2465,8 @@ func _mettre_a_jour_hud() -> void:
 	if circ != "":
 		lignes.append(circ)
 	lignes.append("RESSENTI      %.2f g" % (vaisseau.acceleration_ressentie.length() / VaisseauPhysique.G0))
+	if _degats_txt() != "":
+		lignes.append("DÉGÂTS        " + _degats_txt().trim_prefix("Dégâts : "))
 	lignes.append("GAZ           %s %3d %%" % [_barre(gaz), int(round(gaz * 100.0))])
 	# moteurs : ceux du plan, quels qu'ils soient (l'atelier peut en enlever ou en ajouter)
 	var principaux := PackedStringArray()
@@ -2402,6 +2514,11 @@ func _mettre_a_jour_hud() -> void:
 
 
 ## Dégâts (10/12/2026) : une ligne courte, vide s'il n'y en a pas.
+func _ligne_degats() -> String:
+	var d := _degats_txt()
+	return ("DÉGÂTS    " + d.trim_prefix("Dégâts : ")) if d != "" else ""
+
+
 func _degats_txt() -> String:
 	var morceaux := []
 	var casses := 0
@@ -2414,17 +2531,41 @@ func _degats_txt() -> String:
 	return ("Dégâts : " + ", ".join(morceaux)) if not morceaux.is_empty() else ""
 
 
+## Les dégâts s'écrivent au milieu quelques secondes quand ils changent ; ensuite, ils restent dans le petit
+## cadre en haut à gauche (et dans « tous les chiffres »), pas en grand au milieu de l'écran.
+var _degats_vus := ""
+var _degats_fin := 0
+
+
+func _degats_recents() -> String:
+	var d := _degats_txt()
+	if d != _degats_vus:
+		_degats_vus = d
+		_degats_fin = Time.get_ticks_msec() + 4000
+	return d if Time.get_ticks_msec() < _degats_fin else ""
+
+
+static func _joindre(morceaux: Array) -> String:
+	return "\n".join(morceaux.filter(func(m): return String(m) != ""))
+
+
 func _mettre_a_jour_message() -> void:
 	var cabine := _alarme_cabine()
+	if vaisseau.au_sol and not _etait_au_sol:
+		_pose_fin = Time.get_ticks_msec() + 3000
+	_etait_au_sol = vaisseau.au_sol
 	if vaisseau.avale:
 		message.text = "TOMBÉ DANS LE TROU NOIR\n(l'horizon est franchi : rien n'en ressort, pas même la lumière)\nR pour recommencer"
 	elif vaisseau.ecrase:
 		message.text = "DÉTRUIT (choc à %.0f m/s)\nR pour recommencer" % vaisseau.vitesse_impact
 	elif vaisseau.au_sol:
-		message.text = ("Posé (impact à %.1f m/s)" % vaisseau.vitesse_impact if vaisseau.vitesse_impact >= 0.05 else "Posé") \
-			+ ("\n" + _degats_txt() if _degats_txt() != "" else "") + ("\n" + cabine if cabine != "" else "")
+		# « Posé » quelques secondes au moment de toucher le sol, puis plus rien (09/12 : moins de texte)
+		var pose := ""
+		if Time.get_ticks_msec() < _pose_fin:
+			pose = ("Posé (impact à %.1f m/s)" % vaisseau.vitesse_impact if vaisseau.vitesse_impact >= 0.05 else "Posé")
+		message.text = _joindre([pose, _degats_recents(), cabine])
 	else:
-		message.text = _degats_txt() + ("\n" if _degats_txt() != "" and cabine != "" else "") + cabine
+		message.text = _joindre([_degats_recents(), cabine])
 	# HELIOS-9 : le résultat de F6 et le changement de mode s'affichent quelques secondes (plus de cadre en vol)
 	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
 		message.text = (message.text + "\n" if message.text != "" else "") + _helios_info
