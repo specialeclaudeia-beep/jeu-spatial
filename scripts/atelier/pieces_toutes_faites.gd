@@ -1035,29 +1035,43 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("panache", Vector3(d * 0.46, d * 0.12, d * 3.0), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(1.0, 0.55, 0.15), 0.0, 1.0, "panache"),
 			]
 		"moteur_orientable":
-			# corps fixe (cerclé), pivot visible sur les côtés, tuyère qui tourne (articulation « tuyere »)
+			# (12/12) corps de moteur cerclé (entrée sombre à l'avant, tuyaux), fourche du cardan et son axe ; la
+			# tuyère tourne (articulation « tuyere ») : rotule, convergent, cloche cuivrée en 3 morceaux et sa lèvre
 			var dor := dimensions_orientable(_f(r, "poussee_kn"))
 			var d := dor.x
 			var l := dor.y
 			var lt := dor.z
+			var cuivre := Color(0.72, 0.45, 0.28)
 			var tuy := [
-				_forme("cylindre", Vector3(d * 0.4, d * 0.4, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.125)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("cylindre", Vector3(d * 0.42, d * 0.36, lt * 0.75), Transform3D(vers_z, Vector3(0, 0, lt * 0.625)), Color(0.72, 0.45, 0.28), 0.9, 0.35),
-				_forme("cylindre", Vector3(d * 0.38, d * 0.38, 0.01), Transform3D(vers_z, Vector3(0, 0, lt - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("boule", Vector3(d * 0.34, d * 0.34, d * 0.34), Transform3D.IDENTITY, SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.3, d * 0.38, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.125)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.34, d * 0.3, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.375)), cuivre, 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.39, d * 0.34, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.625)), cuivre, 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.42, d * 0.39, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.875)), cuivre, 0.9, 0.35),
+				_forme("tore", Vector3(d * 0.395, d * 0.345, 0.0), Transform3D(vers_z, Vector3(0, 0, lt * 0.5)), SOMBRE, 0.6, 0.5),
+				_forme("tore", Vector3(d * 0.44, d * 0.4, 0.0), Transform3D(vers_z, Vector3(0, 0, lt - 0.01)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.39, d * 0.39, 0.004), Transform3D(vers_z, Vector3(0, 0, lt + 0.002)), SOMBRE, 0.6, 0.6),
+				_forme("cylindre", Vector3(d * 0.38, d * 0.38, 0.01), Transform3D(vers_z, Vector3(0, 0, lt + 0.006)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(d * 0.38, d * 0.08, d * 2.5), Transform3D(vers_z, Vector3(0, 0, lt)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
 			for f in tuy:
 				f["articulation"] = "tuyere"
 			var fixes := [
-				_forme("cylindre", Vector3(d * 0.5, d * 0.5, l * 0.94), Transform3D(vers_z, Vector3(0, 0, -l * 0.53)), titane, 0.85, 0.35),
-				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.7)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(d * 0.44, d * 0.44, l * 0.06), Transform3D(vers_z, Vector3(0, 0, -l * 0.03)), sombre, 0.6, 0.5),
-				# deux bras du pivot, de part et d'autre, et l'axe
-				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(-d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("cylindre", Vector3(d * 0.07, d * 0.07, d * 1.06), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+				_forme("cylindre", Vector3(d * 0.48, d * 0.5, l * 0.8), Transform3D(vers_z, Vector3(0, 0, -l * 0.5)), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(d * 0.5, d * 0.36, l * 0.1), Transform3D(vers_z, Vector3(0, 0, -l * 0.95)), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.12, d * 0.12, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.99)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.4, d * 0.48, l * 0.1), Transform3D(vers_z, Vector3(0, 0, -l * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.505, d * 0.505, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.72)), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.5, d * 0.5, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), SOMBRE, 0.6, 0.5),
+				# fourche du cardan (deux bras) et son axe, embouts dorés
+				_forme("boite", Vector3(d * 0.06, d * 0.26, d * 0.42), Transform3D(Basis.IDENTITY, Vector3(-d * 0.45, 0, -d * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("boite", Vector3(d * 0.06, d * 0.26, d * 0.42), Transform3D(Basis.IDENTITY, Vector3(d * 0.45, 0, -d * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.05, d * 0.05, d * 1.0), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO), ACIER_CLAIR, 0.95, 0.25),
 			]
+			for sx in [-1.0, 1.0]:
+				fixes.append(_forme("cylindre", Vector3(d * 0.08, d * 0.08, d * 0.03), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(sx * d * 0.495, 0, 0)), OR_FEUILLE, 0.9, 0.35))
+				# tuyau d'alimentation le long du corps
+				fixes.append(_tube(Vector3(sx * d * 0.36, d * 0.36, -l * 0.85), Vector3(sx * d * 0.36, d * 0.36, -l * 0.12), d * 0.035, GRIS_MECA, 0.9, 0.3))
 			return fixes + tuy
 		"levage_escamotable":
 			# logement fixe (cadre percé et deux rails) ; la soufflante (la même que le moteur de levage) est rangée
@@ -1087,48 +1101,43 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 					fixe.append(_forme("boite", Vector3(0.035, 0.02, 0.1), Transform3D(Basis.IDENTITY, Vector3(sx * dle.x * 0.58, yb, 0)), JAUNE_SECU, 0.2, 0.5))
 			return fixe + mob
 		"micro_propulseur":
-			# (12/12) bloc de fixation, bossage rond, électrovanne (bobine dorée), petite chambre et sa tuyère en cloche
+			# (12/12) socle rond (plus de boîte grise), électrovanne (bobine dorée), petite chambre et sa tuyère en cloche
 			var sm := echelle_micro(_f(r, "poussee_kn"))
 			return [
-				_forme("boite", Vector3(0.07, 0.035, 0.07) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0175 * sm, 0)), GRIS_BLOC, 0.7, 0.45),
-				_forme("cylindre", Vector3(0.024, 0.024, 0.006) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.038, 0) * sm), SOMBRE, 0.6, 0.5),
-				_forme("cylindre", Vector3(0.011, 0.011, 0.026) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.02, 0.05, 0) * sm), OR_FEUILLE, 0.9, 0.35),
-				_forme("cylindre", Vector3(0.013, 0.013, 0.004) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.034, 0.05, 0) * sm), SOMBRE, 0.6, 0.5),
-				_forme("cylindre", Vector3(0.004, 0.004, 0.012) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.007, 0.05, 0) * sm), GRIS_MECA, 0.9, 0.3),
-				_forme("cylindre", Vector3(0.009, 0.009, 0.014) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.048, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
-				_forme("cylindre", Vector3(0.006, 0.009, 0.004) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.057, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
-				_forme("cylindre", Vector3(0.015, 0.006, 0.014) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.066, 0) * sm), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.03, 0.03, 0.006) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.003, 0) * sm), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.017, 0.022, 0.03) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.021, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.011, 0.011, 0.026) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.022, 0.026, 0) * sm), OR_FEUILLE, 0.9, 0.35),
+				_forme("cylindre", Vector3(0.013, 0.013, 0.004) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.036, 0.026, 0) * sm), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.009, 0.009, 0.014) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.043, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.006, 0.009, 0.006) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.053, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.015, 0.006, 0.017) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0645, 0) * sm), GRIS_MECA, 0.9, 0.3),
 				_forme("tore", Vector3(0.016, 0.0135, 0.0) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0725, 0) * sm), GRIS_MECA, 0.9, 0.3),
 				_forme("cylindre", Vector3(0.014 * sm, 0.014 * sm, 0.002), Transform3D(Basis.IDENTITY, Vector3(0, 0.073 * sm, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(0.014, 0.003, 0.15) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.075 * sm, 0)), Color(0.75, 0.85, 1.0), 0.0, 1.0, "panache"),
 			]
 		"propulseur":
-			# (12/12) bloc des vannes, deux électrovannes dorées et leurs tuyaux, chambre, col, tuyère en cloche
-			# (deux troncs de cône) et sa lèvre, 4 vis
+			# (12/12) plus de boîte grise : bride ronde vissée sur la coque, corps rond des vannes, deux électrovannes
+			# dorées sur les côtés et leurs tuyaux, chambre, col, tuyère en cloche (deux troncs de cône) et sa lèvre
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
 			var p := [
-				_forme("boite", Vector3(0.24, 0.1, 0.24) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.05 * s, 0)), GRIS_BLOC, 0.7, 0.45),
-				_forme("boite", Vector3(0.2, 0.012, 0.2) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.106 * s, 0)), SOMBRE, 0.6, 0.5),
-				_forme("cylindre", Vector3(0.05, 0.05, 0.012) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.118 * s, 0)), GRIS_MECA, 0.9, 0.3),
-				_forme("cylindre", Vector3(0.036, 0.036, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.139 * s, 0)), TITANE_DESSIN, 0.85, 0.35),
-				_forme("cylindre", Vector3(0.022, 0.036, 0.014) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.161 * s, 0)), TITANE_DESSIN, 0.85, 0.35),
-				_forme("cylindre", Vector3(0.045, 0.022, 0.028) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.182 * s, 0)), GRIS_MECA, 0.9, 0.3),
-				_forme("cylindre", Vector3(0.066, 0.045, 0.04) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.216 * s, 0)), GRIS_MECA, 0.9, 0.3),
-				_forme("tore", Vector3(0.07, 0.061, 0.0) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.235 * s, 0)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.1, 0.1, 0.016) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.008, 0) * s), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.05, 0.06, 0.09) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.061, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.05, 0.05, 0.012) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.112, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.036, 0.036, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.133, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.022, 0.036, 0.016) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.156, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.045, 0.022, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.179, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.066, 0.045, 0.041) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.2145, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("tore", Vector3(0.07, 0.061, 0.0) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.235, 0) * s), GRIS_MECA, 0.9, 0.3),
 				_forme("cylindre", Vector3(0.06 * s, 0.06 * s, 0.005), Transform3D(Basis.IDENTITY, Vector3(0, 0.235 * s, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(0.06, 0.012, 0.6) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.24 * s, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
 			for sx in [-1.0, 1.0]:
-				p.append(_forme("cylindre", Vector3(0.02, 0.02, 0.05) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.06, 0.137, 0.06) * s), OR_FEUILLE, 0.9, 0.35))
-				p.append(_forme("cylindre", Vector3(0.022, 0.022, 0.008) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.06, 0.166, 0.06) * s), SOMBRE, 0.6, 0.5))
-				# tuyau de la vanne à la chambre
-				var a := Vector3(sx * 0.06, 0.15, 0.06) * s
-				var b := Vector3(sx * 0.02, 0.145, 0.02) * s
-				p.append(_tube(a, b, 0.006 * s, GRIS_MECA, 0.9, 0.3))
+				p.append(_forme("cylindre", Vector3(0.02, 0.02, 0.05) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.075, 0.05, 0) * s), OR_FEUILLE, 0.9, 0.35))
+				p.append(_forme("cylindre", Vector3(0.022, 0.022, 0.008) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.075, 0.079, 0) * s), SOMBRE, 0.6, 0.5))
+				p.append(_tube(Vector3(sx * 0.075, 0.07, 0) * s, Vector3(sx * 0.03, 0.135, 0) * s, 0.006 * s, GRIS_MECA, 0.9, 0.3))
 			for k in 4:
-				var vx := 0.085 * (1.0 if k % 2 == 0 else -1.0)
-				var vz := 0.085 * (1.0 if k < 2 else -1.0)
-				p.append(_forme("cylindre", Vector3(0.01, 0.01, 0.006) * s, Transform3D(Basis.IDENTITY, Vector3(vx, 0.115, vz) * s), ACIER_CLAIR, 0.9, 0.3))
+				var a := TAU * (float(k) + 0.5) / 4.0
+				p.append(_forme("cylindre", Vector3(0.009, 0.009, 0.006) * s, Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.08, 0.019, sin(a) * 0.08) * s), ACIER_CLAIR, 0.9, 0.3))
 			return p
 		"aile":
 			# (12/12) vrai profil d'aile (NACA symétrique de 9 %), bord d'attaque en métal, volet marqué, saumon fermé
@@ -1399,8 +1408,8 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 				ajouter.call("bus", Vector3(x, (to.y * (0.12 - 0.24 * j)) if rangs == 2 else 0.0, to.z * 0.5), Vector3.BACK)
 		"propulseur":
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
-			ajouter.call("commande", Vector3(-0.04, 0.05, 0.12) * s, Vector3.BACK)
-			ajouter.call("bus", Vector3(0.04, 0.05, 0.12) * s, Vector3.BACK)
+			ajouter.call("commande", Vector3(-0.022, 0.06, 0.049) * s, Vector3.BACK)
+			ajouter.call("bus", Vector3(0.022, 0.06, 0.049) * s, Vector3.BACK)
 		"moteur_fusee":
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
@@ -1420,8 +1429,8 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			ajouter.call("bus", Vector3(dle.x * 0.2, -0.04, dle.x * 0.52), Vector3.DOWN)
 		"micro_propulseur":
 			var sm := echelle_micro(_f(r, "poussee_kn"))
-			ajouter.call("commande", Vector3(-0.012, 0.018, 0.035) * sm, Vector3.BACK)
-			ajouter.call("bus", Vector3(0.012, 0.018, 0.035) * sm, Vector3.BACK)
+			ajouter.call("commande", Vector3(-0.009, 0.018, 0.018) * sm, Vector3.BACK)
+			ajouter.call("bus", Vector3(0.009, 0.018, 0.018) * sm, Vector3.BACK)
 		"moteur_ionique":
 			var dl := dimensions_ionique(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dl.x * 0.15, dl.x * 0.25, -dl.y * 0.5), Vector3.FORWARD)
