@@ -44,13 +44,19 @@ func _parcours() -> void:
 	at.case_cg.button_pressed = false
 	at.bulle.visible = false
 	var vues := [["trois_quarts_avant", -140.0, -20.0], ["arriere", 0.0, -12.0], ["trois_quarts_arriere", 40.0, -25.0], ["dessous_arriere", 20.0, 25.0]]
-	for v in vues:
-		at.camera.cadrer(at.boite_visible())
-		at.camera.lacet = deg_to_rad(float(v[1]))
-		at.camera.tangage = deg_to_rad(float(v[2]))
-		at.camera.appliquer()
-		await _attendre(8)
-		await _capture(String(v[0]))
+	for suffixe in ["", "_ailes_ouvertes"]:
+		if suffixe != "":
+			if not at.commandes_utilisees().has("ailes"):
+				break
+			at.essayer_mouvement("ailes", 1.0)
+			await _attendre(400)
+		for v in vues:
+			at.camera.cadrer(at.boite_visible())
+			at.camera.lacet = deg_to_rad(float(v[1]))
+			at.camera.tangage = deg_to_rad(float(v[2]))
+			at.camera.appliquer()
+			await _attendre(8)
+			await _capture(String(v[0]) + suffixe)
 	if cfg_avant != "":
 		var fc := FileAccess.open(Partie.FICHIER, FileAccess.WRITE)
 		fc.store_string(cfg_avant)
