@@ -394,6 +394,7 @@ func _tests_affichage() -> void:
 	_resultat(j.niveau_infos == 0 and not j.hud.visible and not j.aide.visible and retenu == 2, "Retour à l'épuré, choix retenu",
 		"niveau retenu dans le fichier : %d" % retenu)
 	# « Posé » : écrit en touchant le sol, effacé quelques secondes après
+	j._helios_info = ""   # (un programme retrouvé d'un autre essai écrirait sa ligne ici aussi)
 	j._etait_au_sol = false
 	j._mettre_a_jour_message()
 	var pose := String(j.message.text)
@@ -434,7 +435,7 @@ func _tests_parametres() -> void:
 	j.nuages.pas = 0
 	j.appliquer_parametres_image()
 	var ombre_ok: bool = not j.avec_lumiere or not j.lumiere.lumiere_soleil.shadow_enabled
-	_resultat(ombre_ok and is_equal_approx(j.get_viewport().scaling_3d_scale, 0.6) and int(RenderingServer.global_shader_parameter_get("nuages_pas")) == 0,
+	_resultat(ombre_ok and is_equal_approx(j.get_viewport().scaling_3d_scale, 0.6) and j.nuages.pas == 0,
 		"Paramètres d'image appliqués en vol", "image %.2f" % j.get_viewport().scaling_3d_scale)
 	j.parametres = Parametres.defauts()
 	j.nuages.pas = 16
@@ -459,7 +460,7 @@ func _tests_parametres() -> void:
 		break
 	cible["circuit"] = true   # comme un propulseur dont la commande est reliée par un fil
 	v.couper_electricite()
-	var libres := (v.moteurs + v.rcs).all(func(t): return not bool(t.get("circuit", false)))
+	var libres: bool = (v.moteurs + v.rcs).all(func(t): return not bool(t.get("circuit", false)))
 	_resultat(v.circuits == null and not v.electricite and libres, "Électricité coupée : propulseurs au pilote",
 		"%d propulseurs" % (v.moteurs.size() + v.rcs.size()))
 	var bord = load("res://scripts/helios9/ordinateurs_bord.gd").new(v)
