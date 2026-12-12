@@ -670,7 +670,7 @@ static func _plus_grand_cote(forme: String, t: Vector3) -> float:
 			return maxf(2.0 * maxf(t.x, t.y), t.z)
 		"gelule":
 			return maxf(2.0 * t.x, t.y)
-		"boule":
+		"boule", "tore":
 			return 2.0 * t.x
 		"panneau":
 			return maxf(t.x, t.z)
@@ -883,6 +883,14 @@ static func _forme(forme: String, t: Vector3) -> Mesh:
 			g.radial_segments = cotes_cylindre(t.x)
 			g.rings = 6
 			return g
+		"tore":
+			# (12/12) anneau à section ronde (pneu, lèvre d'entrée, bord de tuyère) : rayon dehors, rayon dedans ; axe Y
+			var o := TorusMesh.new()
+			o.outer_radius = maxf(t.x, 0.002)
+			o.inner_radius = clampf(t.y, 0.001, o.outer_radius - 0.001)
+			o.rings = clampi(roundi(cotes_cylindre(t.x) * 1.5), 12, 28)
+			o.ring_segments = 10
+			return o
 	var b := BoxMesh.new()
 	b.size = Vector3(maxf(t.x, 0.001), maxf(t.y, 0.001), maxf(t.z, 0.001))
 	return b

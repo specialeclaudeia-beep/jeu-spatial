@@ -14,7 +14,7 @@ const Catalogue = preload("res://scripts/atelier/catalogue.gd")
 const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
 const Cockpits = preload("res://scripts/atelier/cockpits.gd")
 
-const VERSION := 1
+const VERSION := 2   # 12/12 : pièces redessinées
 const TAILLE := 128                          # pixels (affichée en 80 × 80 dans le catalogue)
 const DOSSIER := "user://vignettes/"
 const FOND := Color(0.13, 0.15, 0.19)
