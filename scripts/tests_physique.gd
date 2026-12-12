@@ -19,6 +19,8 @@ const VieABord = preload("res://scripts/physique/vie_a_bord.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const FusionStatique = preload("res://scripts/fusion_statique.gd")
 const Cockpit = preload("res://scripts/cockpit.gd")
+const Stabilisateur = preload("res://scripts/physique/stabilisateur.gd")
+const Piste = preload("res://scripts/piste.gd")
 const R := 600000.0
 const GM := 9.81 * 600000.0 * 600000.0
 
@@ -340,6 +342,7 @@ func _lancer() -> void:
 	_tests_helios9()
 	_tests_vitesse_images()
 	_tests_sol_vu_de_pres()
+	_tests_decollage()
 
 	var duree := (Time.get_ticks_msec() - debut) / 1000.0
 	var couleur := "#5fe08a" if reussis == total else "#ffcc55"
@@ -4093,3 +4096,212 @@ static func _rayon_triangle(d: Vector3, a: Vector3, b: Vector3, c: Vector3) -> f
 	if w < -1e-6 or u + w > 1.0 + 1e-6:
 		return NAN
 	return e2.dot(q) / det
+
+
+# =====================================================================
+# TESTS : DÉCOLLER (12/12/2026)
+# =====================================================================
+## Gwenaël (12/12) : à plat, le chasseur finissait la piste sans lever le nez, puis tournait sans qu'on puisse le
+## redresser ; à la verticale, il piquait du nez, se retournait et s'écrasait ; et 1 image par seconde au sol.
+
+## Effet des propulseurs pour ces ordres, sans attendre leur temps de réponse : [force, couple, niveaux].
+func _effet_ordres(v, gaz: float, ordre: Vector3) -> Array:
+	v._cle_repartition = []
+	v.commander(gaz, ordre.x, ordre.y, ordre.z)
+	for m in v.moteurs:
+		m["actuel"] = m["consigne"]
+	var e: Array = v.effet_propulseurs()
+	return [e[0], e[1], v._niveaux.duplicate()]
+
+
+## Assiette (degrés, nez au-dessus de l'horizon) et inclinaison sur le côté du vaisseau, au-dessus du sol.
+func _assiette(v) -> Vector2:
+	var b := Basis(v.orientation)
+	var haut := Vector3(v.px, v.py, v.pz).normalized()
+	return Vector2(rad_to_deg(asin(clampf((b * Vector3(0, 0, -1)).dot(haut), -1.0, 1.0))),
+		rad_to_deg(asin(clampf((b * Vector3(1, 0, 0)).dot(haut), -1.0, 1.0))))
+
+
+## Une image de pilotage avec le stabilisateur, comme dans jeu.gd : manche « pilote », gaz, puis un pas.
+func _image_stab(v, stab, gaz: float, pilote: Vector3) -> void:
+	var o: Vector3 = stab.ordres(v, pilote, 1.0 / 120.0)
+	if pilote.y == 0.0 and v.au_sol:
+		v.braquage_consigne = clampf(o.y, -1.0, 1.0)
+	v.commander(gaz, o.x, o.y, o.z)
+	v.pas(1.0 / 120.0)
+
+
+func _tests_decollage() -> void:
+	# D-1. Les gros moteurs aident à tourner quand les petits propulseurs ne suffisent pas (ordre > 1) :
+	#      ailes ouvertes à mi-gaz, ils poussent plus ou moins fort les uns que les autres, sans perdre la poussée.
+	#      Plein gaz ailes repliées (ils sont tous à la même hauteur : ils ne peuvent pas lever le nez), la poussée
+	#      reste (avant : une toute petite rotation demandée coupait tous les moteurs). Chaque moteur n'est que dans
+	#      une seule paire (avant : deux paires partageaient un moteur et le calcul se trompait).
+	var v = _nouveau(false)
+	v.regler_commande("ailes", 1.0)
+	v.placer_pieces_mobiles()
+	v._preparer_repartition()
+	v._calculer_poussee_max()
+	var dir_p: Vector3 = v.direction_poussee()
+	var e1: Array = _effet_ordres(v, 0.5, Vector3(3.0, 0.0, 0.0))
+	var f1: Vector3 = e1[0]
+	var c1: Vector3 = e1[1]
+	var pousse1: float = f1.dot(dir_p)
+	var cote1: float = (f1 - dir_p * pousse1).length()
+	var e1b: Array = _effet_ordres(v, 0.5, Vector3(0.0, -3.0, 0.0))
+	var c1b: Vector3 = e1b[1]
+	var w = _nouveau(false)
+	_replier_ailes(w)
+	w._preparer_repartition()
+	w._calculer_poussee_max()
+	var e2: Array = _effet_ordres(w, 1.0, Vector3(-3.1, 0.0, 0.0))
+	var pousse2: float = (e2[0] as Vector3).dot(w.direction_poussee())
+	var vus := {}
+	var uniques := true
+	for g in w._groupes:
+		for i in g:
+			uniques = uniques and not vus.has(i)
+			vus[i] = true
+	var ok1: bool = c1.x > 2.5 * v.couple_max.x and pousse1 > 0.9 * 0.5 * v.poussee_avant_max and cote1 < 0.02 * pousse1 \
+		and c1b.y < -2.5 * v.couple_max.y and pousse2 > 0.99 * w.poussee_avant_max and uniques
+	_resultat(ok1, "Décollage : les gros moteurs aident à tourner",
+		"Ailes ouvertes, mi-gaz : tangage ×3 → %.0f kN·m (petits propulseurs seuls : %.0f), poussée %.0f kN sur %.0f demandés, %.1f kN de côté ; lacet ×3 → %.0f kN·m. Plein gaz ailes repliées, ordre −3,1 : poussée %.1f %% (avant : presque 0). Chaque moteur dans une seule paire : %s." % [
+			c1.x / 1000.0, v.couple_max.x / 1000.0, pousse1 / 1000.0, 0.5 * v.poussee_avant_max / 1000.0, cote1 / 1000.0,
+			c1b.y / 1000.0, 100.0 * pousse2 / w.poussee_avant_max, "oui" if uniques else "NON"])
+
+	# D-2. Les moteurs de levage seuls (sans tourner la tuyère) lèvent le nez : ailes repliées, il faut ~81 kN·m pour
+	#      soulever la roue avant ; les petits propulseurs n'en donnent que 55. Les deux moteurs poussent autant
+	#      (le vaisseau ne penche pas) et les gaz poussent toujours vers l'avant.
+	var u = _nouveau(false)
+	_replier_ailes(u)
+	u.sortir_levage(true)
+	for i in 3 * 120:
+		u.commander(0.0, 0.0, 0.0, 0.0)
+		u.pas(1.0 / 120.0)
+	u._preparer_repartition()
+	u._calculer_poussee_max()
+	var e3: Array = _effet_ordres(u, 1.0, Vector3(3.1, 0.0, 0.0))
+	var c3: Vector3 = e3[1]
+	var n3: PackedFloat64Array = e3[2]
+	var pousse3: float = (e3[0] as Vector3).dot(u.direction_poussee())
+	var ok2: bool = u.levage_seul() and absf(u.vertical - u.phase_levage()) < 1e-6 and c3.x > 81000.0 \
+		and n3[5] > 0.1 and absf(n3[5] - n3[6]) < 0.02 and absf(c3.z) < 0.05 * c3.x and pousse3 > 0.95 * u.poussee_avant_max \
+		and u.direction_poussee().z < -0.99
+	_resultat(ok2, "Décollage : les moteurs de levage lèvent le nez",
+		"Sortis seuls (commande vol vertical à %.2f, tuyère droite) : tangage ×3,1 → %.0f kN·m (il en faut ~81 pour lever la roue avant), moteurs de levage à %.0f %% et %.0f %%, roulis %.1f kN·m, poussée vers l'avant %.0f %%." % [
+			u.vertical, c3.x / 1000.0, n3[5] * 100.0, n3[6] * 100.0, c3.z / 1000.0, 100.0 * pousse3 / u.poussee_avant_max])
+
+	# D-3. Décoller à plat (ailes repliées, train sorti, 30 % de gaz), stabilisateur allumé : à 60 m/s on tire le
+	#      manche. Le nez ne se lève pas tout seul : il sort les moteurs de levage, le nez monte, le vaisseau décolle.
+	#      Manche lâché à 20° : il garde l'assiette (l'air ne la fait plus tourner).
+	var p = _pose_a_plat()
+	p.atmosphere = Atmosphere.new(R, 0.0)
+	p.reactivite_moteurs = 0.3
+	var stab = Stabilisateur.new()
+	var phase := 0
+	var levage_vu := false
+	var decolle_v := 0.0
+	var lache := 0.0
+	var ecart_max := 0.0
+	var roulis_max := 0.0
+	var gaz := 0.0
+	for i in 40 * 120:
+		gaz = minf(0.3, gaz + 0.5 / 120.0)
+		var vs: float = p.vitesse_par_rapport_au_sol().length()
+		var a := _assiette(p)
+		var manche := 0.0
+		if phase == 0 and vs >= 60.0:
+			phase = 1
+		if phase == 1:
+			manche = 1.0
+			if a.x >= 10.0:
+				phase = 2
+		elif phase == 2 and not p.au_sol and p.altitude() > 30.0:
+			phase = 3
+		if phase == 3:
+			manche = 1.0
+			if a.x >= 20.0:
+				phase = 4
+				lache = 0.0
+		_image_stab(p, stab, gaz, Vector3(manche, 0.0, 0.0))
+		levage_vu = levage_vu or stab.levage
+		if decolle_v == 0.0 and not p.au_sol and p.altitude() > 5.0:
+			decolle_v = vs
+		if phase == 4:
+			lache += 1.0 / 120.0
+			if lache > 1.5:   # (le temps de freiner la rotation)
+				ecart_max = maxf(ecart_max, absf(_assiette(p).x - 20.0))
+			roulis_max = maxf(roulis_max, absf(_assiette(p).y))
+			if lache > 8.0:
+				break
+		if p.ecrase:
+			break
+	var ok3: bool = levage_vu and phase == 4 and lache > 8.0 and not p.ecrase and decolle_v > 0.0 and ecart_max < 5.0 \
+		and roulis_max < 2.0 and p.altitude() > 100.0 and _valide(p)
+	_resultat(ok3, "Décollage à plat avec le stabilisateur",
+		"Ailes repliées, 30 %% de gaz, manche tiré à 60 m/s : moteurs de levage sortis par le stabilisateur : %s ; décollé à %.0f m/s. Manche lâché à 20° : assiette tenue à %.1f° près pendant 6,5 s, penché d'au plus %.1f°, à %.0f m d'altitude. Écrasé : %s." % [
+			"oui" if levage_vu else "NON", decolle_v, ecart_max, roulis_max, p.altitude(), "OUI" if p.ecrase else "non"])
+
+	# D-4. Vol vertical (F) puis plein gaz, stabilisateur allumé, sans toucher au manche : il monte à plat (avant :
+	#      l'air qui arrive par le dessus faisait piquer le nez, puis le vaisseau se retournait et s'écrasait).
+	var q = _pose_a_plat()
+	q.atmosphere = Atmosphere.new(R, 0.0)
+	q.reactivite_moteurs = 0.3
+	var stab2 = Stabilisateur.new()
+	q.passer_vol_vertical(true)
+	for i in int(4.5 * 120):
+		_image_stab(q, stab2, 0.0, Vector3.ZERO)
+	gaz = 0.0
+	var pire := Vector2.ZERO
+	for i in 20 * 120:
+		gaz = minf(1.0, gaz + 0.5 / 120.0)
+		_image_stab(q, stab2, gaz, Vector3.ZERO)
+		var a := _assiette(q)
+		pire = Vector2(maxf(pire.x, absf(a.x)), maxf(pire.y, absf(a.y)))
+		if q.ecrase:
+			break
+	var ok4: bool = not q.ecrase and q.altitude() > 300.0 and pire.x < 5.0 and pire.y < 3.0 and _valide(q)
+	_resultat(ok4, "Vol vertical avec le stabilisateur",
+		"Plein gaz en vol vertical, 20 s sans toucher au manche : %.0f m d'altitude, à %.0f m/s vers le haut ; nez au plus à %.1f° de l'horizon (5° au plus ; avant : il piquait du nez et se retournait), penché d'au plus %.1f°. Écrasé : %s." % [
+			q.altitude(), q.vitesse_verticale(), pire.x, pire.y, "OUI" if q.ecrase else "non"])
+
+	# D-5. La piste : le sol dessiné est exactement le sol de la physique (sans zone fine : elle ne se calcule plus sur
+	#      la piste, c'était ce qui faisait tomber à 1 image par seconde au sol). Ailleurs, rien ne change.
+	if not ClassDB.class_exists("ArbreLumiere") or not ClassDB.class_has_method("ArbreLumiere", "lieu_piste"):
+		_resultat(false, "Piste : sol dessiné = sol de la physique", "partie C++ absente ou ancienne (pas de lieu_piste)")
+		return
+	var rt := 6371000.0
+	var pire_piste := 0.0
+	var details := PackedStringArray()
+	for s in [60.0, 1000.0]:
+		var arbre = ClassDB.instantiate("ArbreLumiere")
+		arbre.configurer(rt, 7, 1024)
+		Piste.tracer(arbre)
+		var dir: Vector3 = Piste.direction(s, 0.0, rt)
+		var h: float = arbre.hauteur_sol(PackedFloat64Array([dir.x, dir.y, dir.z]))
+		var sol := PackedFloat64Array([dir.x * (rt + h), dir.y * (rt + h), dir.z * (rt + h)])
+		var c := Piste.CENTRE.normalized()
+		var ax := (Piste.AXE - c * Piste.AXE.dot(c)).normalized()
+		var vers := (ax - dir * ax.dot(dir)).normalized()
+		var dc := dir * 5.0 - vers * 24.0   # vue de dehors
+		var cam := PackedFloat64Array([sol[0] + dc.x, sol[1] + dc.y, sol[2] + dc.z])
+		var devant := (-dc).normalized()
+		var droite := devant.cross(dir).normalized()
+		var haut := droite.cross(devant)
+		var axes := PackedFloat32Array([devant.x, devant.y, devant.z, droite.x, droite.y, droite.z, haut.x, haut.y, haut.z])
+		for k in 30:
+			arbre.choisir(cam, axes, 0.7 * 16.0 / 9.0, 0.7, 720.0, float(k))
+			arbre.eclairer(96, 50.0)
+		var d := _sol_dessine(arbre, sol, dir)
+		pire_piste = maxf(pire_piste, absf(float(d[0]) - h))
+		details.append("à %.0f m : %.1f mm" % [s, absf(float(d[0]) - h) * 1000.0])
+	var arbre2 = ClassDB.instantiate("ArbreLumiere")
+	arbre2.configurer(rt, 7, 1024)
+	Piste.tracer(arbre2)
+	var d_piste: Vector3 = Piste.direction(500.0, 0.0, rt) * rt
+	var d_loin: Vector3 = Piste.direction(5000.0, 0.0, rt) * rt
+	var sur: bool = Jeu.sur_la_piste(arbre2, d_piste, 10.0)
+	var pas_loin: bool = not Jeu.sur_la_piste(arbre2, d_loin, 10.0)
+	_resultat(pire_piste < 0.005 and sur and pas_loin, "Piste : sol dessiné = sol de la physique",
+		"Écart entre le sol dessiné et celui des roues sur la piste, vue de dehors, sans zone fine : %s (attendu moins de 5 mm). Sur la piste : %s ; à 5 km : %s." % [
+			", ".join(details), "reconnue" if sur else "NON reconnue", "hors piste" if pas_loin else "PRISE POUR LA PISTE"])

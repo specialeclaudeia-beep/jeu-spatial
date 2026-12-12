@@ -46,6 +46,11 @@ constexpr int NB_AZIMUTS = 4;          // horizon mesuré vers l'est, le nord, l
 // Étape 7 : cailloux (des blocs de 1,5 m aux graviers de 1 cm) pour ces détails du relief.
 constexpr int OCTAVE_CAILLOUX_MIN = 17;
 constexpr int OCTAVE_CAILLOUX_MAX = 25;
+// 12/12/2026 : sur la piste, la droite des détails du relief à partir de celui-ci (+ décalage) est reportée sur
+// le détail d'avant (130 m de long sur la Terre) : tout coin de morceau plus fin que ~800 m a toute la piste.
+constexpr int PISTE_REPORT = 12;
+// Zone fine sous le vaisseau : morceaux calculés au plus par passe (le temps permis est vérifié entre deux passes).
+constexpr int ZONE_PAR_PASSE = 32;
 constexpr int TEXELS_PAR_COIN = 2;     // position de départ, position visée
 
 struct Vec3d {

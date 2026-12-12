@@ -591,6 +591,22 @@ void ArbreLumiere::definir_piste(const PackedFloat64Array &p_centre, const Packe
 		}
 		pente = std::fabs(pente);
 		z.k_pente = pente > p_pente_max ? p_pente_max / pente : 1.0;
+		// 12/12/2026 (les roues semblaient s'enfoncer) : la droite des détails fins (plus petits que ~130 m sur
+		// la Terre) est reportée sur un détail plus grand. La somme ne change pas : la physique des roues voit
+		// exactement la même piste. Mais un coin du dessin n'a que les détails de son niveau : avant, un morceau
+		// vu d'un peu loin (vue de dehors) oubliait ceux des détails fins (leur moyenne le long de la piste, les
+		// cailloux surtout) et dessinait la piste 6 cm plus haut que le sol des roues. Maintenant, tout coin plus
+		// fin que ~800 m a toute la hauteur de la piste : sol dessiné = sol des roues, à toutes les distances.
+		const int fin = std::min(28 + decalage, 40);
+		const int report = std::min(PISTE_REPORT + decalage, fin) - 1;
+		for (int n = report + 1; n < 40; n++) {
+			if (n < fin) {
+				z.v0[report] += z.v0[n];
+				z.v1[report] += z.v1[n];
+			}
+			z.v0[n] = 0;
+			z.v1[n] = 0;
+		}
 		pistes.push_back(z);
 	}
 	tout_oublier();
@@ -1395,7 +1411,7 @@ int ArbreLumiere::preparer_zone(double p_budget_ms) {
 	for (int passe = 0; passe < 12; passe++) {
 		std::vector<std::pair<Morceau *, int>> manque;
 		for (int f = 0; f < 20; f++) {
-			chercher_zone(assurer((1ULL << 5) | (uint64_t)f), manque, 256);
+			chercher_zone(assurer((1ULL << 5) | (uint64_t)f), manque, ZONE_PAR_PASSE);
 		}
 		if (manque.empty()) {
 			break;
