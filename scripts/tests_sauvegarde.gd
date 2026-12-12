@@ -9,6 +9,10 @@ const Partie = preload("res://scripts/partie.gd")
 const SauvegardeVol = preload("res://scripts/sauvegarde_vol.gd")
 const Commandes = preload("res://scripts/commandes.gd")
 const PiloteAuto = preload("res://scripts/physique/pilote_auto.gd")
+const Parametres = preload("res://scripts/parametres.gd")
+const Plan = preload("res://scripts/atelier/plan.gd")
+const VaisseauPhysique = preload("res://scripts/physique/vaisseau_physique.gd")
+const Atmosphere = preload("res://scripts/physique/atmosphere.gd")
 
 const FICHIER_ESSAI := "user://tests_vol.json"
 
@@ -28,6 +32,7 @@ func _ready() -> void:
 	await _tests_cabine_et_refus()
 	await _tests_accueil()
 	await _tests_affichage()
+	await _tests_parametres()
 	# remettre comme avant : choix de la galaxie du joueur, départ, fichier d'essai
 	Partie.choisir_galaxie(String(_galaxie_avant[0]), int(_galaxie_avant[1]))
 	Partie.choisir_depart("")
@@ -389,6 +394,7 @@ func _tests_affichage() -> void:
 	_resultat(j.niveau_infos == 0 and not j.hud.visible and not j.aide.visible and retenu == 2, "Retour à l'épuré, choix retenu",
 		"niveau retenu dans le fichier : %d" % retenu)
 	# « Posé » : écrit en touchant le sol, effacé quelques secondes après
+	j._helios_info = ""   # (un programme retrouvé d'un autre essai écrirait sa ligne ici aussi)
 	j._etait_au_sol = false
 	j._mettre_a_jour_message()
 	var pose := String(j.message.text)
@@ -400,3 +406,68 @@ func _tests_affichage() -> void:
 	if avant.size() > 0:
 		var f := FileAccess.open(chemin, FileAccess.WRITE)
 		f.store_buffer(avant)
+
+
+## Paramètres du jeu (11/12/2026) : menu Échap, électricité coupée, vent coupé, texte de R-7, réglages par défaut
+## dans les essais.
+func _tests_parametres() -> void:
+	var j = await _jeu(Partie.DEPART_HANGAR)
+	_resultat(j.parametres == Parametres.defauts(), "Paramètres : les essais prennent les réglages de départ",
+		"%d réglages" % j.parametres.size())
+	# Échap : le menu du vol s'ouvre et fige le vol ; Échap le referme
+	var e := InputEventKey.new()
+	e.keycode = KEY_ESCAPE
+	e.pressed = true
+	j._unhandled_input(e)
+	var ouvert: bool = j.menu_jeu != null and j._vol_fige() and j._ecran_ouvert()
+	j.menu_jeu.ouvrir_parametres()
+	await _attendre(1)
+	var avec_params: bool = j.menu_jeu.ecran_parametres != null
+	j._unhandled_input(e)   # ferme les paramètres
+	var params_fermes: bool = j.menu_jeu != null and j.menu_jeu.ecran_parametres == null
+	j._unhandled_input(e)   # ferme le menu
+	_resultat(ouvert and avec_params and params_fermes and j.menu_jeu == null and not j._vol_fige(),
+		"Menu Échap : ouvre, paramètres, referme", "")
+	# nuages, ombres, taille d'image changés en plein vol
+	j.parametres["nuages"] = "non"
+	j.parametres["ombres"] = false
+	j.parametres["resolution"] = "60"
+	j.nuages.pas = 0
+	j.appliquer_parametres_image()
+	var ombre_ok: bool = not j.avec_lumiere or not j.lumiere.lumiere_soleil.shadow_enabled
+	_resultat(ombre_ok and is_equal_approx(j.get_viewport().scaling_3d_scale, 0.6) and j.nuages.pas == 0,
+		"Paramètres d'image appliqués en vol", "image %.2f" % j.get_viewport().scaling_3d_scale)
+	j.parametres = Parametres.defauts()
+	j.nuages.pas = 16
+	j.appliquer_parametres_image()
+	j.get_viewport().scaling_3d_scale = 1.0
+	# texte de R-7 : court, caché, complet
+	if j.droide != null and j.droide.bulle != null:
+		j.droide.regler_mode_texte("court")
+		var court: bool = j.droide.bulle.max_lines_visible == 6 and j.droide.bulle.visible
+		j.droide.regler_mode_texte("cache")
+		var cache: bool = not j.droide.bulle.visible
+		j.droide.regler_mode_texte("complet")
+		_resultat(court and cache and j.droide.bulle.max_lines_visible == -1, "Texte de R-7 : court, caché, complet", "")
+	await _fin([j])
+	# électricité coupée : un propulseur relié par un fil revient au pilote
+	var p = Plan.new()
+	p.charger("res://vaisseaux/sterne.plan.json")
+	var v = VaisseauPhysique.new(p)
+	var cible := {}
+	for t in v.moteurs + v.rcs:
+		cible = t
+		break
+	cible["circuit"] = true   # comme un propulseur dont la commande est reliée par un fil
+	v.couper_electricite()
+	var libres: bool = (v.moteurs + v.rcs).all(func(t): return not bool(t.get("circuit", false)))
+	_resultat(v.circuits == null and not v.electricite and libres, "Électricité coupée : propulseurs au pilote",
+		"%d propulseurs" % (v.moteurs.size() + v.rcs.size()))
+	var bord = load("res://scripts/helios9/ordinateurs_bord.gd").new(v)
+	_resultat(not bord.cables, "Électricité coupée : HELIOS-9 sans câbles", "")
+	# vent coupé : air calme
+	Engine.set_meta("vent_actif", false)
+	var calme = Atmosphere.new(6371000.0, 7.29e-5).activer_vent(1)
+	Engine.set_meta("vent_actif", true)
+	var venteux = Atmosphere.new(6371000.0, 7.29e-5).activer_vent(1)
+	_resultat(calme.meteo == null and venteux.meteo != null, "Vent coupé : air calme", "")

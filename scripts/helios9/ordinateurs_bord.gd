@@ -190,6 +190,8 @@ func _lire_cables(vaisseau) -> void:
 	if vaisseau == null or not ("plan" in vaisseau) or vaisseau.plan == null:
 		return
 	cables = int(vaisseau.plan.donnees.get("version", 0)) >= 6
+	if "electricite" in vaisseau and not bool(vaisseau.electricite):
+		cables = false   # paramètres : électricité coupée, les ordinateurs voient tout sans câbles (avant l'étape 9)
 	if "circuits" in vaisseau:
 		circuits = vaisseau.circuits
 	for o in Pieces.ordinateurs_du_plan(vaisseau.plan.pieces):

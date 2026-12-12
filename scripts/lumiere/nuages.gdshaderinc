@@ -251,13 +251,16 @@ float nuages_ombre(vec3 p, vec3 s) {
 	float base = nuages_reglage.z;
 	float ep = nuages_reglage.w - base;
 	float od = 0.0;
-	for (int i = 0; i < 4; i++) {
-		float h = base + ep * (float(i) + 0.5) / 4.0;
+	// (11/12/2026, paramètres « nuages légers » : moins de 12 points par regard → un seul point pour l'ombre au sol ;
+	// mesuré sur le PC de Gwenaël : c'est cette ombre, calculée sur chaque point du sol, qui coûte le plus)
+	int n_o = nuages_pas >= 12 ? 4 : 1;
+	for (int i = 0; i < n_o; i++) {
+		float h = base + ep * (float(i) + 0.5) / float(n_o);
 		vec3 x = x0 + sp * ((h - (length(q) - atmo_rayon)) / cs);
 		float rx = length(x);
 		float cov = nuages_couverture(x / rx);
 		// Soleil bas : le chemin en biais est plus long (au plus ×4 : au-delà, la lumière du ciel l'emporte)
-		od += nuages_densite_gros(x, rx - atmo_rayon, cov) * (ep / 4.0) / max(cs, 0.25);
+		od += nuages_densite_gros(x, rx - atmo_rayon, cov) * (ep / float(n_o)) / max(cs, 0.25);
 	}
 	// la lumière diffusée vers l'avant traverse mieux qu'un faisceau : ombre adoucie
 	return mix(exp(-od * nuages_matiere.a), 1.0, 0.15);

@@ -28,6 +28,8 @@ const ModeleVaisseau = preload("res://scripts/modele_vaisseau.gd")
 const DessinVaisseau = preload("res://scripts/dessin_vaisseau.gd")
 const Partie = preload("res://scripts/partie.gd")
 const Plan = preload("res://scripts/atelier/plan.gd")
+const Parametres = preload("res://scripts/parametres.gd")
+const MenuJeu = preload("res://scripts/menu_jeu.gd")
 const OrdinateursBord = preload("res://scripts/helios9/ordinateurs_bord.gd")
 const Galaxie = preload("res://scripts/galaxie/galaxie.gd")
 const CarteGalaxie = preload("res://scripts/galaxie/carte_galaxie.gd")
@@ -171,6 +173,10 @@ var corps_vaisseau: Node3D           # le dessin du vaisseau, décalé pour que 
 # système de lumière (étape 8)
 var lumiere = null                   # scripts/lumiere_jeu.gd (null : ancien affichage)
 var nuages = preload("res://scripts/nuages.gd").new()   # les nuages (07/12/2026)
+## Les paramètres du joueur (scripts/parametres.gd, 11/12/2026) : ceux de user://parametres.cfg quand le jeu est
+## l'écran en cours ; les réglages par défaut dans les essais automatiques et les mesures.
+var parametres := {}
+var menu_jeu: Control = null         # le menu du vol (Échap) : reprendre, paramètres, atelier, accueil
 var avec_lumiere := false
 var tete_g := true                   # la tête bouge avec les G (touche I)
 var tete_g_pos := Vector3.ZERO       # m, repère du vaisseau
@@ -355,6 +361,11 @@ func _ready() -> void:
 		# Synchronisation « adaptative » : à 60 i/s, l'image attend l'écran (pas de déchirure) ; en dessous,
 		# elle part tout de suite au lieu d'attendre l'image suivante de l'écran (sinon 50 i/s tombent à 30-45).
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ADAPTIVE)
+	parametres = Parametres.pour_jeu(self)
+	Engine.set_meta("vent_actif", bool(parametres["vent"]))   # lu par atmosphere.gd et air_planete.gd (activer_vent)
+	var args0 := OS.get_cmdline_user_args()
+	if not ("--sans-nuages" in args0 or "--nuages-pas" in args0):
+		nuages.pas = int(Parametres.NUAGES_PAS.get(String(parametres["nuages"]), nuages.pas))
 	commandes = Commandes.new()
 	commandes.charger()      # réglages de la dernière partie (sinon : disposition par défaut)
 	commandes.appliquer()
@@ -373,6 +384,8 @@ func _ready() -> void:
 		else:
 			push_warning("Plan « %s » illisible : chasseur de départ. %s" % [chemin_plan, "; ".join(autre.erreurs)])
 	vaisseau = VaisseauPhysique.new(plan)
+	if not bool(parametres["electricite"]):
+		vaisseau.couper_electricite()   # paramètres : les propulseurs obéissent au pilote, comme avant l'étape 9
 	nom_vaisseau = String(plan.donnees.get("nom", ""))
 	# lancé depuis l'atelier ou l'accueil : devant le hangar ; lancé tout seul (ou --mesure) : en orbite
 	if Partie.depart() == Partie.DEPART_HANGAR and _mesure.is_empty():
@@ -401,21 +414,27 @@ func _ready() -> void:
 	_brancher_circuits()   # étape 9 : les touches des boutons et des leviers
 	# le catalogue des programmes de ce vaisseau (Gwenaël, 02/12) : les versions installées la dernière fois
 	# reviennent, arrêtées (F6 ou RUN dans l'écran HELIOS-9 les lancent)
-	helios.brancher_catalogue(nom_vaisseau)
-	var retrouves: String = helios.restaurer()
-	if retrouves != "":
-		_helios_info = retrouves
-		_helios_info_fin = Time.get_ticks_msec() + 8000
-	droide = Droide.new()
-	add_child(droide)
-	droide.installer(self, couche_hud, modele_droide)
+	if bool(parametres["helios"]):
+		helios.brancher_catalogue(nom_vaisseau)
+		var retrouves: String = helios.restaurer()
+		if retrouves != "":
+			_helios_info = retrouves
+			_helios_info_fin = Time.get_ticks_msec() + 8000
+	if bool(parametres["r7"]):
+		droide = Droide.new()
+		droide.mode_texte = String(parametres["r7_texte"])
+		add_child(droide)
+		droide.installer(self, couche_hud, modele_droide)
 	# le son du cockpit (phase 1) : il lit la physique après chaque pas, sans jamais la modifier
-	son = MoteurAudio.new()
-	son.name = "Son"
-	add_child(son)
-	son.installer(vaisseau, pilote, camera, oeil_pilote)
+	if bool(parametres["son"]):
+		son = MoteurAudio.new()
+		son.name = "Son"
+		add_child(son)
+		son.installer(vaisseau, pilote, camera, oeil_pilote)
 	if not reprise.is_empty():
 		reprendre(reprise)
+	elif _helios_info == "" and _mesure.is_empty() and get_tree().current_scene == self:
+		_info("Échap : menu du vol (paramètres, retour à l'atelier)", 6000)
 
 
 ## Remet le vol enregistré (sauvegarde_vol.gd) : en cas de souci, le vol reste au départ normal.
@@ -510,9 +529,12 @@ func _brancher_lumiere() -> void:
 	lumiere = LumiereJeu.new()
 	lumiere.name = "Lumiere"
 	add_child(lumiere)
+	lumiere.arbres_actifs = bool(parametres["arbres"])
+	reperes.arbres_actifs = bool(parametres["arbres"])
 	avec_lumiere = lumiere.preparer(camera, RAYON_PLANETE, vaisseau.gm)
 	if avec_lumiere:
 		nuages.preparer()   # les nuages (07/12/2026)
+		appliquer_parametres_image()
 	if not avec_lumiere:
 		lumiere.queue_free()
 		lumiere = null
@@ -730,6 +752,7 @@ func _creer_pilote_et_cockpit() -> void:
 	# l'atelier) ; dans le jeu, les pièces posées de même matière sont FUSIONNÉES (moins d'appels de dessin
 	# pour la carte graphique : étape 5)
 	dessin = DessinVaisseau.new(exterieur, modele, modele_droide)
+	dessin.fils_visibles = parametres.is_empty() or bool(parametres["fils"])
 	dessin.construire(vaisseau.plan, vaisseau, true)
 	_trouver_lueurs()
 	var oeil := cockpit.find_child("Oeil_pilote", true, false) as Node3D
@@ -1070,7 +1093,7 @@ func _ecrire_aide() -> void:
 		+ "CARTES     %s galaxie   %s système   %s écran du milieu\n" % [c.resume("carte_galaxie"), c.resume("carte_systeme"), c.resume("ecran_carte")]
 		+ "HELIOS-9   %s programmes   %s écran   %s commandes du code      Entrée : parler à R-7\n" % [c.resume("helios9"), c.resume("helios9_ecran"), c.resume("mode_code")]
 		+ "EINSTEIN   %s courbure   %s trou noir   %s trou de ver\n" % [c.resume("toile"), c.resume("trou_noir"), c.resume("trou_de_ver")]
-		+ "PARTIE     %s recommencer   %s orbite   %s atelier   %s enregistrer   %s commandes   %s tests\n" % [c.resume("recommencer"), c.resume("remettre_orbite"), c.resume("atelier"), c.resume("sauver_vol"), c.resume("ecran_touches"), c.resume("tests")]
+		+ "PARTIE     Échap menu (paramètres)   %s recommencer   %s orbite   %s atelier   %s enregistrer   %s commandes   %s tests\n" % [c.resume("recommencer"), c.resume("remettre_orbite"), c.resume("atelier"), c.resume("sauver_vol"), c.resume("ecran_touches"), c.resume("tests")]
 		+ "%s : tous les chiffres du vol   (dans le cockpit, on peut aussi cliquer les boutons)" % c.resume("aide")
 		+ aide_circuits())
 
@@ -1128,12 +1151,15 @@ func _lire_boutons() -> void:
 		clics.clear()
 		return
 	if _appui("mode_code"):
-		basculer_mode_code()
+		if _helios_coupe():
+			pass
+		else:
+			basculer_mode_code()
 	if _appui("ecran_touches"):
 		_ouvrir_ecran_touches()
 		clics.clear()
 		return
-	if _appui("helios9_ecran") and helios != null:
+	if _appui("helios9_ecran") and helios != null and not _helios_coupe():
 		ouvrir_ecran_helios()
 		clics.clear()
 		return
@@ -1175,7 +1201,7 @@ func _lire_boutons() -> void:
 	if _appui("train"): vaisseau.sortir_train(vaisseau.train_consigne < 0.5)
 	if _appui("vol_vertical"): vaisseau.passer_vol_vertical(vaisseau.vertical_consigne < 0.5)
 	if _appui("vanne_cabine") and vaisseau.vie != null: vaisseau.vie.ouvrir_vanne(not vaisseau.vie.vanne_ouverte)
-	if _appui("helios9") and helios != null:
+	if _appui("helios9") and helios != null and not _helios_coupe():
 		_helios_info = helios.basculer()
 		_helios_info_fin = Time.get_ticks_msec() + 8000
 		helios.appliquer(vaisseau)   # propulseurs pris ou rendus tout de suite
@@ -1304,6 +1330,15 @@ func basculer_mode_code() -> void:
 
 ## Clic gauche en vue cockpit : on cherche la commande visée (bouton, interrupteur, poignée).
 func _unhandled_input(e: InputEvent) -> void:
+	# Échap : le menu du vol (11/12/2026). Un écran ouvert (commandes, HELIOS-9, cartes) se ferme d'abord lui-même.
+	if e is InputEventKey and e.is_pressed() and not e.is_echo() and (e as InputEventKey).keycode == KEY_ESCAPE:
+		if menu_jeu != null:
+			menu_jeu.retour()
+			get_viewport().set_input_as_handled()
+		elif not _ecran_ouvert() and Engine.get_process_frames() != image_fermeture and not (droide != null and droide.ecrit):
+			ouvrir_menu_jeu()
+			get_viewport().set_input_as_handled()
+		return
 	if not vue_interieure or _ecran_ouvert():
 		return
 	if e is InputEventMouseButton and e.pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -1318,6 +1353,74 @@ func _unhandled_input(e: InputEvent) -> void:
 		if b != "":
 			_clics_circuits[b] = DUREE_CLIC_BOUTON
 			get_viewport().set_input_as_handled()
+
+
+# =====================================================================
+# MENU DU VOL (Échap) ET PARAMÈTRES (11/12/2026)
+# =====================================================================
+## Le menu du vol : le vol s'arrête pendant qu'il est ouvert (comme l'écran des commandes).
+func ouvrir_menu_jeu() -> void:
+	if menu_jeu != null:
+		return
+	menu_jeu = MenuJeu.new()
+	menu_jeu.jeu = self
+	menu_jeu.ferme.connect(fermer_menu_jeu)
+	couche_hud.add_child(menu_jeu)
+
+
+func fermer_menu_jeu() -> void:
+	if menu_jeu == null:
+		return
+	menu_jeu.queue_free()
+	menu_jeu = null
+	image_fermeture = Engine.get_process_frames()
+
+
+## Quitte le vol (il est enregistré pour « Reprendre le vol ») vers l'atelier, l'accueil, ou un vol neuf.
+func quitter_vol(vers: String) -> void:
+	if _sauvegarde_auto_permise():
+		sauver_vol(false)
+	match vers:
+		"atelier":
+			Partie.aller_atelier(get_tree())
+		"accueil":
+			Partie.aller_accueil(get_tree())
+		_:
+			Partie.lancer_jeu(get_tree(), depart if depart != "" else Partie.DEPART_HANGAR)
+
+
+## Un paramètre vient de changer dans le menu : ce qui peut changer en plein vol change tout de suite.
+func parametre_change(cle: String) -> void:
+	parametres = Parametres.pour_jeu(self)
+	match cle:
+		"nuages", "ombres", "resolution":
+			if not ("--sans-nuages" in OS.get_cmdline_user_args()):
+				nuages.pas = int(Parametres.NUAGES_PAS.get(String(parametres["nuages"]), nuages.pas))
+			appliquer_parametres_image()
+		"r7_texte":
+			if droide != null:
+				droide.regler_mode_texte(String(parametres["r7_texte"]))
+
+
+## Nuages, ombres, taille de l'image : réglés d'après les paramètres (au départ, puis à chaque changement).
+func appliquer_parametres_image() -> void:
+	if parametres.is_empty():
+		return
+	RenderingServer.global_shader_parameter_set("nuages_pas", nuages.pas)
+	if avec_lumiere and lumiere.lumiere_soleil != null:
+		lumiere.lumiere_soleil.shadow_enabled = bool(parametres["ombres"])
+	var r := String(parametres["resolution"])
+	if r != "auto":
+		echelle_image = float(r) / 100.0
+	get_viewport().scaling_3d_scale = echelle_image
+
+
+## HELIOS-9 coupé dans les paramètres : ses touches le disent au lieu de rien faire.
+func _helios_coupe() -> bool:
+	if parametres.is_empty() or bool(parametres["helios"]):
+		return false
+	_info("HELIOS-9 est coupé dans les paramètres (Échap → Paramètres → Systèmes du vaisseau).", 4000)
+	return true
 
 
 func _ouvrir_ecran_touches() -> void:
@@ -1336,7 +1439,7 @@ func _fermer_ecran_touches() -> void:
 
 ## Un écran plein (commandes F2 ou HELIOS-9 F7) est ouvert : le clavier lui appartient.
 func _ecran_ouvert() -> bool:
-	return ecran_touches != null or ecran_helios != null or carte_galaxie != null or carte_systeme != null
+	return ecran_touches != null or ecran_helios != null or carte_galaxie != null or carte_systeme != null or menu_jeu != null
 
 
 ## La galaxie : où est le vaisseau dans la galaxie (repère G, parsecs), et depuis combien d'années on vole.
@@ -1366,6 +1469,7 @@ func _suivre_ciel_galaxie() -> void:
 
 
 func _exit_tree() -> void:
+	Engine.set_meta("vent_actif", true)   # (paramètres : le vent coupé ne vaut que pour ce vol)
 	if ciel_galaxie != null:
 		ciel_galaxie.finir()
 	if _carte_cockpit != null:
@@ -1588,7 +1692,7 @@ func fermer_carte_galaxie() -> void:
 ## Le vol est figé : seulement l'écran des commandes (F2). L'écran HELIOS-9 (F7) ne fige plus le vol (Gwenaël,
 ## 02/12) : le vaisseau continue de voler et les programmes de tourner pendant qu'on écrit.
 func _vol_fige() -> bool:
-	return ecran_touches != null
+	return ecran_touches != null or menu_jeu != null
 
 
 ## HELIOS-9 (étape F) : l'écran de programmation, posé par-dessus le vol, avec le VRAI ordinateur de bord (le
@@ -2066,6 +2170,8 @@ var _resolution_t := 0.0
 func _regler_resolution(delta: float) -> void:
 	if not _mesure.is_empty():
 		return
+	if not parametres.is_empty() and String(parametres["resolution"]) != "auto":
+		return   # taille fixe choisie dans les paramètres (appliquer_parametres_image)
 	var vp := get_viewport().get_viewport_rid()
 	if _resolution_t == 0.0:
 		RenderingServer.viewport_set_measure_render_time(vp, true)

@@ -47,6 +47,7 @@ const LUX_EFFACE := -40.0
 var systemes: Array = []     # chaque système : Dictionary (voir _systeme)
 var courant := 0             # système où se trouve le vaisseau (0 = la maison)
 var changements := 0         # nombre de changements de repère (tests, affichage)
+var arbres_actifs := true    # paramètres du jeu (11/12/2026) : faux = pas de troncs à toucher (forêts coupées)
 ## Gravité de la maison (planète, sa lune, le Soleil…), gardée pendant que le vaisseau est ailleurs.
 var _maison := {}
 var _angle_depart := 0.0     # angle de la planète (rotation) au départ de la maison
@@ -1283,7 +1284,7 @@ func entrer_planete(v, k: int) -> void:
 	v.atmosphere = AirPlanete.depuis_planete(p, r, om).activer_vent(Planetes.graine_relief(p)) if float(p.get("pression", 0.0)) != 0.0 else null
 	v.relief = relief_planete if relief_planete.is_valid() and bool(p["sol"]) else Callable()
 	v.eau_locale = eau_planete if eau_planete.is_valid() and bool(p["sol"]) else Callable()
-	v.arbres_locaux = arbres_planete if arbres_planete.is_valid() and bool(p["sol"]) else Callable()
+	v.arbres_locaux = arbres_planete if arbres_actifs and arbres_planete.is_valid() and bool(p["sol"]) else Callable()
 	v.arbres_proches = PackedFloat64Array()
 	# les étoiles et les lunes, vues de la planète (elles bougent)
 	var autres := []
