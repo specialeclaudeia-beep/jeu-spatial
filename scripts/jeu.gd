@@ -72,6 +72,7 @@ const OEIL_PILOTE_DEFAUT := Vector3(0.0, 0.58, 0.38)   # remplacé par le point 
 # vue extérieure : caméra qui tourne autour du vaisseau (stick droit), à cette distance du centre
 const VUE_EXT_DISTANCE := 24.0
 const VUE_EXT_HAUTEUR := deg_to_rad(-12.0)    # un peu au-dessus du vaisseau
+const CAMERA_HAUTEUR_MIN := 1.0               # m : la caméra extérieure reste au moins à 1 m au-dessus du sol
 const FOV_NORMAL := 75.0
 const FOV_ZOOM := 25.0        # zoom pour lire les instruments (3 fois plus gros)
 const ACCELERATIONS_TEMPS := [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000]
@@ -550,6 +551,52 @@ func _brancher_lumiere() -> void:
 			func(p: PackedFloat64Array) -> float: return lune_planete.hauteur_sol(p))
 	_creer_casque()
 	_appliquer_vue()
+
+
+## 11/12/2026 : sol dessiné fin sous le vaisseau. Le dessin de la planète met moins de détails du relief
+## dans les gros morceaux ; près du sol, vu de 24 m (vue de dehors) ou en roulant vite, le sol dessiné sous
+## les roues était jusqu'à 30 cm plus haut que le vrai (celui de la physique) : les roues s'y enfonçaient,
+## puis ressortaient quand les morceaux fins arrivaient. Près du sol, la partie C++ coupe donc d'abord les
+## morceaux qui touchent le vaisseau, jusqu'à des côtés de ZONE_SOL_COTE (écart restant : 1 à 2 cm).
+const ZONE_SOL_ALTITUDE := 40.0   # m : plus haut, rien de spécial
+const ZONE_SOL_COTE := 1.7        # m : côté des morceaux sous le vaisseau (la Terre : niveau 22 de l'arbre)
+const ZONE_SOL_MARGE := 1.5       # m autour des roues
+var _zone_sol_rayon := -1.0
+
+
+## Rayon de la zone fine : la roue (ou le point de coque, sans train) la plus loin du centre, plus la marge.
+func zone_sol_rayon() -> float:
+	if _zone_sol_rayon < 0.0:
+		var pts: Array = vaisseau.roues if not vaisseau.roues.is_empty() else vaisseau.coque_points
+		var r := 3.0
+		for p in pts:
+			var d: Vector3 = (p as Vector3) - vaisseau.centre_gravite
+			r = maxf(r, Vector2(d.x, d.z).length())
+		_zone_sol_rayon = minf(r, 15.0) + ZONE_SOL_MARGE
+	return _zone_sol_rayon
+
+
+## En roulant, la zone part un peu en avant (le chemin parcouru pendant deux images, au plus 10 m) : le sol
+## fin est prêt quand les roues y arrivent.
+func _regler_zone_sol(delta: float) -> void:
+	var cible = lumiere.lune if reperes.sur_lune else lumiere.planete
+	var autre = lumiere.planete if reperes.sur_lune else lumiere.lune
+	if autre != null and autre.arbre != null and autre.arbre.has_method("regler_zone_fine"):
+		autre.arbre.regler_zone_fine(PackedFloat64Array(), 0.0, ZONE_SOL_COTE)
+	if cible == null or cible.arbre == null or not cible.arbre.has_method("regler_zone_fine"):
+		return   # (ancienne partie C++ : pas de zone fine)
+	if vaisseau.altitude() > ZONE_SOL_ALTITUDE:
+		cible.arbre.regler_zone_fine(PackedFloat64Array(), 0.0, ZONE_SOL_COTE)
+		return
+	# position du vaisseau dans le repère de l'astre (comme le relief de la physique : il a tourné de angle_planete)
+	var c := cos(vaisseau.angle_planete)
+	var s := sin(vaisseau.angle_planete)
+	var avance: Vector3 = vaisseau.vitesse_par_rapport_au_sol() * clampf(2.0 * delta, 0.0, 0.3)
+	avance = avance.limit_length(10.0) * 0.5   # centre au milieu du chemin, rayon agrandi de la moitié
+	var x: float = vaisseau.px + avance.x
+	var z: float = vaisseau.pz + avance.z
+	var p := PackedFloat64Array([c * x - s * z, vaisseau.py + avance.y, s * x + c * z])
+	cible.arbre.regler_zone_fine(p, zone_sol_rayon() + avance.length(), ZONE_SOL_COTE)
 
 
 ## Ce qui brille dans le modèle v25 (écrans, voyants, lueurs et jets des moteurs) passe aussi par le
@@ -1596,6 +1643,38 @@ func _bouger_tete(delta: float) -> void:
 		var b := Basis.from_euler(Vector3(clampf(VUE_EXT_HAUTEUR - tete.x, -1.5, 1.5), tete.y, 0.0))
 		camera.position = b * Vector3(0, 0, VUE_EXT_DISTANCE)
 		camera.basis = b
+		# 11/12/2026 : la caméra ne passe plus sous le sol (avant, en la tournant vers le bas, on voyait
+		# le dessous du terrain). Trop basse, elle remonte au-dessus du sol et regarde toujours le vaisseau.
+		var haute := camera_hors_sol(camera.position)
+		if haute != camera.position:
+			camera.position = haute
+			var vise := -haute.normalized()
+			var haut_vue := b.y if absf(vise.dot(b.y)) < 0.99 else b.z
+			camera.basis = Basis.looking_at(vise, haut_vue)
+
+
+## Vue extérieure : position de la caméra (repère du vaisseau) remontée au besoin pour rester au moins
+## CAMERA_HAUTEUR_MIN au-dessus du sol (ou de l'eau) qui est juste sous elle. Le sol est celui de la
+## physique (64 bits) : le même que celui où roulent les roues.
+func camera_hors_sol(pos: Vector3) -> Vector3:
+	return remonter_camera(vaisseau, pos, CAMERA_HAUTEUR_MIN)
+
+
+## Même chose pour n'importe quel vaisseau v (tests) : pos = caméra dans le repère du vaisseau.
+static func remonter_camera(v, pos: Vector3, h_min: float) -> Vector3:
+	var base := Basis(v.orientation)
+	var w := base * pos
+	var qx: float = v.px + w.x
+	var qy: float = v.py + w.y
+	var qz: float = v.pz + w.z
+	var r := sqrt(qx * qx + qy * qy + qz * qz)
+	if r <= 0.0:
+		return pos
+	var alt: float = r - v.rayon_planete - v.hauteur_surface(qx, qy, qz)
+	if alt >= h_min:
+		return pos
+	var haut := base.inverse() * Vector3(qx / r, qy / r, qz / r)
+	return pos + haut * (h_min - alt)
 
 
 ## Lit le clavier et la manette. Sticks et gâchettes sont analogiques : à moitié = la moitié.
@@ -2112,6 +2191,7 @@ func _placer_lumiere(delta: float) -> void:
 		gaz_moteurs += float(m["actuel"])
 	gaz_moteurs /= maxf(vaisseau.moteurs.size(), 1)
 	var t0 := Time.get_ticks_usec()
+	_regler_zone_sol(delta)
 	lumiere.angle_planete = vaisseau.angle_planete if sur_monde else reperes.angle_planete_maison(vaisseau, ev[0])
 	lumiere.temps_astres = ev[0]
 	lumiere.mettre_a_jour(delta, oeil_dessin if sur_monde else oeil64, Vector3(vm[0], vm[1], vm[2]), pilote.basis,
