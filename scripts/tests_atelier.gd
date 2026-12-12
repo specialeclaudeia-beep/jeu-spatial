@@ -2666,7 +2666,7 @@ func _tests_pieces_mobiles() -> void:
 	d.montrer_ajout(ch[0], false)
 	var caches: bool = racines.all(func(n): return not (n as Node3D).visible)
 	ok = pv != null and racines.size() == 2 and (racines[1] as Node).get_parent() == pv and aile_sous and place and caches \
-		and (d.maillages_ajouts[ch[0]] as Array).size() == 3
+		and (d.maillages_ajouts[ch[0]] as Array).size() == Pieces.dessin("charniere", {}).size()   # (12/12 : chaque forme du dessin)
 	_resultat(ok, "Pièces mobiles : le dessin suit", "%d pivots ; charnière en %d morceaux (le battant sous son pivot) ; aile sous le pivot : %s ; pivot placé comme la physique : %s ; cachée en entier : %s" % [
 		d.pivots.size(), racines.size(), aile_sous, place, caches])
 	ext.free()

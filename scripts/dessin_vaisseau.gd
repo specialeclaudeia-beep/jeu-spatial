@@ -288,6 +288,7 @@ static func _element_brut(p: Dictionary) -> Dictionary:
 	var mat := String(p.get("matiere", ""))
 	var couleur := Pieces._couleur(mat) if mat != "" else Color(0.55, 0.57, 0.6)
 	var metal := Pieces._metal(mat) if mat != "" else 0.5
+	var rug_m := Pieces._rugosite(mat, -1.0) if mat != "" else -1.0   # < 0 : la valeur habituelle de la forme
 	var vitre := mat == "verre_aluminosilicate"
 	var formes := []
 	var xf := Transform3D.IDENTITY
@@ -298,23 +299,23 @@ static func _element_brut(p: Dictionary) -> Dictionary:
 			var dim: Array = p["dimensions_m"]
 			if String(p["forme"]) == "cylindre":
 				var r := float(dim[0]) * 0.5
-				formes.append(_f("cylindre", Vector3(r, r, float(dim[1])), Transform3D(vers_z, Vector3.ZERO), couleur, metal, 0.45, vitre))
+				formes.append(_f("cylindre", Vector3(r, r, float(dim[1])), Transform3D(vers_z, Vector3.ZERO), couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 			elif String(p["forme"]) == "boule":
 				var rb := float(dim[0]) * 0.5
-				formes.append(_f("boule", Vector3(rb, rb, rb), Transform3D.IDENTITY, couleur, metal, 0.45, vitre))
+				formes.append(_f("boule", Vector3(rb, rb, rb), Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 			else:
-				formes.append(_f("boite", Vector3(float(dim[0]), float(dim[1]), float(dim[2])), Transform3D.IDENTITY, couleur, metal, 0.45, vitre))
+				formes.append(_f("boite", Vector3(float(dim[0]), float(dim[1]), float(dim[2])), Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 		"poutre":
 			xf = Transform3D(base, Catalogue.vecteur(p["position"]))
 			formes.append(_f("boite", Vector3(float(p["largeur_m"]), float(p["hauteur_m"]), float(p["longueur_m"])), Transform3D.IDENTITY,
-				couleur, metal, 0.45, vitre))
+				couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 		"plaque":
 			xf = Transform3D(base, Catalogue.vecteur(p["position"]))
 			formes.append(_f("boite", Vector3(float(p["largeur_m"]), float(p["epaisseur_m"]), float(p["longueur_m"])), Transform3D.IDENTITY,
-				couleur, metal, 0.5, vitre))
+				couleur, metal, rug_m if rug_m >= 0.0 else 0.5, vitre))
 		"panneau":
 			# coins déjà placés dans le repère du vaisseau : dessinés tels quels (épaisseur le long de la normale)
-			var fp := _f("panneau", Vector3.ONE, Transform3D.IDENTITY, couleur, metal, 0.5, vitre)
+			var fp := _f("panneau", Vector3.ONE, Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.5, vitre)
 			fp["sommets"] = (p["sommets"] as Array).duplicate()
 			fp["epaisseur"] = float(p["epaisseur_m"])
 			if p.has("triangles"):   # coque lisse (fuselage courbe)
@@ -670,7 +671,7 @@ static func _plus_grand_cote(forme: String, t: Vector3) -> float:
 			return maxf(2.0 * maxf(t.x, t.y), t.z)
 		"gelule":
 			return maxf(2.0 * t.x, t.y)
-		"boule":
+		"boule", "tore":
 			return 2.0 * t.x
 		"panneau":
 			return maxf(t.x, t.z)
@@ -883,6 +884,14 @@ static func _forme(forme: String, t: Vector3) -> Mesh:
 			g.radial_segments = cotes_cylindre(t.x)
 			g.rings = 6
 			return g
+		"tore":
+			# (12/12) anneau à section ronde (pneu, lèvre d'entrée, bord de tuyère) : rayon dehors, rayon dedans ; axe Y
+			var o := TorusMesh.new()
+			o.outer_radius = maxf(t.x, 0.002)
+			o.inner_radius = clampf(t.y, 0.001, o.outer_radius - 0.001)
+			o.rings = clampi(roundi(cotes_cylindre(t.x) * 1.5), 12, 28)
+			o.ring_segments = 10
+			return o
 	var b := BoxMesh.new()
 	b.size = Vector3(maxf(t.x, 0.001), maxf(t.y, 0.001), maxf(t.z, 0.001))
 	return b

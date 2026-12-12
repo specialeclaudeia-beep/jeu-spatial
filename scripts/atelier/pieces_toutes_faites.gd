@@ -1013,20 +1013,10 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("panache", Vector3(d * 0.42, d * 0.08, d * 2.5), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
 		"moteur_levage":
+			# (12/12) soufflante de levage : carter, lèvre d'entrée arrondie, soufflante (moyeu et 14 pales) vue par
+			# le dessus, volets de sortie dessous
 			var dh := dimensions_levage(_f(r, "poussee_kn"))
-			return [
-				_forme("cylindre", Vector3(dh.x * 0.5, dh.x * 0.5, dh.y), Transform3D.IDENTITY, titane, 0.85, 0.35),
-				_forme("cylindre", Vector3(dh.x * 0.44, dh.x * 0.44, 0.03), Transform3D(Basis.IDENTITY, Vector3(0, -dh.y * 0.5 - 0.015, 0)), sombre, 0.6, 0.6),
-				_forme("cylindre", Vector3(dh.x * 0.4, dh.x * 0.4, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -dh.y * 0.5 - 0.035, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
-				# (09/12) son modèle à lui : bord renforcé, entrée grillagée sur le dessus, moyeu au milieu
-				_forme("cylindre", Vector3(dh.x * 0.52, dh.x * 0.52, dh.y * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.44, 0)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(dh.x * 0.12, dh.x * 0.12, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.01, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(dh.x * 0.9, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, -dh.x * 0.2)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(dh.x * 0.98, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(dh.x * 0.9, 0.012, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, dh.x * 0.2)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(0.02, 0.012, dh.x * 0.98), Transform3D(Basis.IDENTITY, Vector3(0, dh.y * 0.5 + 0.006, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("panache", Vector3(dh.x * 0.4, dh.x * 0.1, dh.x * 2.0), Transform3D(vers_bas, Vector3(0, -dh.y * 0.5 - 0.03, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
-			]
+			return _corps_levage(dh.x, dh.y, 0.0)
 		"moteur_fusee":
 			# chambre de combustion (avant), col, grande cloche cuivrée (arrière), pompe et tuyau sur le côté
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
@@ -1045,97 +1035,120 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("panache", Vector3(d * 0.46, d * 0.12, d * 3.0), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(1.0, 0.55, 0.15), 0.0, 1.0, "panache"),
 			]
 		"moteur_orientable":
-			# corps fixe (cerclé), pivot visible sur les côtés, tuyère qui tourne (articulation « tuyere »)
+			# (12/12) corps de moteur cerclé (entrée sombre à l'avant, tuyaux), fourche du cardan et son axe ; la
+			# tuyère tourne (articulation « tuyere ») : rotule, convergent, cloche cuivrée en 3 morceaux et sa lèvre
 			var dor := dimensions_orientable(_f(r, "poussee_kn"))
 			var d := dor.x
 			var l := dor.y
 			var lt := dor.z
+			var cuivre := Color(0.72, 0.45, 0.28)
 			var tuy := [
-				_forme("cylindre", Vector3(d * 0.4, d * 0.4, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.125)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("cylindre", Vector3(d * 0.42, d * 0.36, lt * 0.75), Transform3D(vers_z, Vector3(0, 0, lt * 0.625)), Color(0.72, 0.45, 0.28), 0.9, 0.35),
-				_forme("cylindre", Vector3(d * 0.38, d * 0.38, 0.01), Transform3D(vers_z, Vector3(0, 0, lt - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
+				_forme("boule", Vector3(d * 0.34, d * 0.34, d * 0.34), Transform3D.IDENTITY, SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.3, d * 0.38, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.125)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.34, d * 0.3, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.375)), cuivre, 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.39, d * 0.34, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.625)), cuivre, 0.9, 0.35),
+				_forme("cylindre", Vector3(d * 0.42, d * 0.39, lt * 0.25), Transform3D(vers_z, Vector3(0, 0, lt * 0.875)), cuivre, 0.9, 0.35),
+				_forme("tore", Vector3(d * 0.395, d * 0.345, 0.0), Transform3D(vers_z, Vector3(0, 0, lt * 0.5)), SOMBRE, 0.6, 0.5),
+				_forme("tore", Vector3(d * 0.44, d * 0.4, 0.0), Transform3D(vers_z, Vector3(0, 0, lt - 0.01)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.39, d * 0.39, 0.004), Transform3D(vers_z, Vector3(0, 0, lt + 0.002)), SOMBRE, 0.6, 0.6),
+				_forme("cylindre", Vector3(d * 0.38, d * 0.38, 0.01), Transform3D(vers_z, Vector3(0, 0, lt + 0.006)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(d * 0.38, d * 0.08, d * 2.5), Transform3D(vers_z, Vector3(0, 0, lt)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
 			for f in tuy:
 				f["articulation"] = "tuyere"
 			var fixes := [
-				_forme("cylindre", Vector3(d * 0.5, d * 0.5, l * 0.94), Transform3D(vers_z, Vector3(0, 0, -l * 0.53)), titane, 0.85, 0.35),
-				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.7)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(d * 0.515, d * 0.515, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(d * 0.44, d * 0.44, l * 0.06), Transform3D(vers_z, Vector3(0, 0, -l * 0.03)), sombre, 0.6, 0.5),
-				# deux bras du pivot, de part et d'autre, et l'axe
-				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(-d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(d * 0.06, d * 0.3, d * 0.36), Transform3D(Basis.IDENTITY, Vector3(d * 0.47, 0, -d * 0.02)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("cylindre", Vector3(d * 0.07, d * 0.07, d * 1.06), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+				_forme("cylindre", Vector3(d * 0.48, d * 0.5, l * 0.8), Transform3D(vers_z, Vector3(0, 0, -l * 0.5)), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(d * 0.5, d * 0.36, l * 0.1), Transform3D(vers_z, Vector3(0, 0, -l * 0.95)), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.12, d * 0.12, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.99)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.4, d * 0.48, l * 0.1), Transform3D(vers_z, Vector3(0, 0, -l * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.505, d * 0.505, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.72)), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(d * 0.5, d * 0.5, l * 0.04), Transform3D(vers_z, Vector3(0, 0, -l * 0.3)), SOMBRE, 0.6, 0.5),
+				# fourche du cardan (deux bras) et son axe, embouts dorés
+				_forme("boite", Vector3(d * 0.06, d * 0.26, d * 0.42), Transform3D(Basis.IDENTITY, Vector3(-d * 0.45, 0, -d * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("boite", Vector3(d * 0.06, d * 0.26, d * 0.42), Transform3D(Basis.IDENTITY, Vector3(d * 0.45, 0, -d * 0.05)), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(d * 0.05, d * 0.05, d * 1.0), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3.ZERO), ACIER_CLAIR, 0.95, 0.25),
 			]
+			for sx in [-1.0, 1.0]:
+				fixes.append(_forme("cylindre", Vector3(d * 0.08, d * 0.08, d * 0.03), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(sx * d * 0.495, 0, 0)), OR_FEUILLE, 0.9, 0.35))
+				# tuyau d'alimentation le long du corps
+				fixes.append(_tube(Vector3(sx * d * 0.36, d * 0.36, -l * 0.85), Vector3(sx * d * 0.36, d * 0.36, -l * 0.12), d * 0.035, GRIS_MECA, 0.9, 0.3))
 			return fixes + tuy
 		"levage_escamotable":
-			# logement fixe (plaque percée et deux rails) ; moteur rangé au-dessus de la plaque (dans la coque), qui descend (articulation « rails »)
+			# logement fixe (cadre percé et deux rails) ; la soufflante (la même que le moteur de levage) est rangée
+			# au-dessus du cadre (dans la coque) et descend le long des rails (articulation « rails »)
 			var dle := dimensions_levage(_f(r, "poussee_kn"))
 			var cl := _f(r, "course_m")
 			var hr := dle.y * 0.6 + cl + 0.04
 			var yr := (cl - dle.y * 0.6 - 0.04) * 0.5   # milieu des rails : du bas du moteur sorti jusqu'en haut du logement
-			var mob := [
-				_forme("cylindre", Vector3(dle.x * 0.5, dle.x * 0.5, dle.y), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y * 0.5 + cl, 0)), titane, 0.85, 0.35),
-				_forme("cylindre", Vector3(dle.x * 0.52, dle.x * 0.52, dle.y * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y * 0.06 + cl, 0)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(dle.x * 0.44, dle.x * 0.44, 0.03), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y - 0.015 + cl, 0)), sombre, 0.6, 0.6),
-				_forme("cylindre", Vector3(dle.x * 0.4, dle.x * 0.4, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - dle.y - 0.035 + cl, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
-				_forme("panache", Vector3(dle.x * 0.4, dle.x * 0.1, dle.x * 2.0), Transform3D(vers_bas, Vector3(0, -0.04 - dle.y - 0.03 + cl, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
-				# patins qui glissent dans les rails
-				_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.53, -0.04 - dle.y * 0.5 + cl, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.53, -0.04 - dle.y * 0.5 + cl, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-			]
+			var yc := -0.04 - dle.y * 0.5 + cl
+			var mob := _corps_levage(dle.x * 0.96, dle.y, yc)
+			# patins qui glissent dans les rails
+			mob.append(_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.53, yc, 0)), GRIS_MECA, 0.9, 0.3))
+			mob.append(_forme("boite", Vector3(0.04, dle.y * 0.6, 0.06), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.53, yc, 0)), GRIS_MECA, 0.9, 0.3))
 			for f in mob:
 				f["articulation"] = "rails"
-			return [
-				# cadre percé (le moteur passe au milieu)
-				_forme("boite", Vector3(dle.x * 1.2, 0.04, dle.x * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, -dle.x * 0.54)), sombre, 0.6, 0.5),
-				_forme("boite", Vector3(dle.x * 1.2, 0.04, dle.x * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, dle.x * 0.54)), sombre, 0.6, 0.5),
-				_forme("boite", Vector3(dle.x * 0.12, 0.04, dle.x * 0.96), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.54, -0.02, 0)), sombre, 0.6, 0.5),
-				_forme("boite", Vector3(dle.x * 0.12, 0.04, dle.x * 0.96), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.54, -0.02, 0)), sombre, 0.6, 0.5),
-				_forme("boite", Vector3(0.03, hr, 0.1), Transform3D(Basis.IDENTITY, Vector3(-dle.x * 0.58, yr, 0)), Color(0.92, 0.72, 0.15), 0.2, 0.5),
-				_forme("boite", Vector3(0.03, hr, 0.1), Transform3D(Basis.IDENTITY, Vector3(dle.x * 0.58, yr, 0)), Color(0.92, 0.72, 0.15), 0.2, 0.5),
-			] + mob
+			var fixe := []
+			# cadre percé (le moteur passe au milieu), bord chanfreiné
+			for sz in [-1.0, 1.0]:
+				fixe.append(_forme("boite", Vector3(dle.x * 1.2, 0.04, dle.x * 0.12), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, sz * dle.x * 0.54)), SOMBRE, 0.6, 0.5))
+				fixe.append(_forme("boite", Vector3(dle.x * 0.12, 0.04, dle.x * 0.96), Transform3D(Basis.IDENTITY, Vector3(sz * dle.x * 0.54, -0.02, 0)), SOMBRE, 0.6, 0.5))
+			for sx in [-1.0, 1.0]:
+				# rail en U (deux joues et un fond) et ses butées
+				fixe.append(_forme("boite", Vector3(0.012, hr, 0.1), Transform3D(Basis.IDENTITY, Vector3(sx * dle.x * 0.595, yr, 0)), ACIER_CLAIR, 0.9, 0.35))
+				fixe.append(_forme("boite", Vector3(0.03, hr, 0.012), Transform3D(Basis.IDENTITY, Vector3(sx * dle.x * 0.58, yr, 0.044)), ACIER_CLAIR, 0.9, 0.35))
+				fixe.append(_forme("boite", Vector3(0.03, hr, 0.012), Transform3D(Basis.IDENTITY, Vector3(sx * dle.x * 0.58, yr, -0.044)), ACIER_CLAIR, 0.9, 0.35))
+				for yb in [yr - hr * 0.5 + 0.01, yr + hr * 0.5 - 0.01]:
+					fixe.append(_forme("boite", Vector3(0.035, 0.02, 0.1), Transform3D(Basis.IDENTITY, Vector3(sx * dle.x * 0.58, yb, 0)), JAUNE_SECU, 0.2, 0.5))
+			return fixe + mob
 		"micro_propulseur":
-			# socle, vanne (bobine), petite buse
+			# (12/12) socle rond (plus de boîte grise), électrovanne (bobine dorée), petite chambre et sa tuyère en cloche
 			var sm := echelle_micro(_f(r, "poussee_kn"))
 			return [
-				_forme("boite", Vector3(0.07, 0.035, 0.07) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0175 * sm, 0)), Color(0.5, 0.51, 0.54), 0.7, 0.45),
-				_forme("cylindre", Vector3(0.014, 0.014, 0.03) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.02, 0.048, 0) * sm), Color(0.92, 0.72, 0.15), 0.2, 0.5),
-				_forme("cylindre", Vector3(0.008, 0.008, 0.012) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.041, 0) * sm), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("cylindre", Vector3(0.016, 0.006, 0.026) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.06, 0) * sm), Color(0.3, 0.3, 0.33), 0.9, 0.3),
+				_forme("cylindre", Vector3(0.03, 0.03, 0.006) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.003, 0) * sm), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.017, 0.022, 0.03) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.021, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.011, 0.011, 0.026) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.022, 0.026, 0) * sm), OR_FEUILLE, 0.9, 0.35),
+				_forme("cylindre", Vector3(0.013, 0.013, 0.004) * sm, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.036, 0.026, 0) * sm), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.009, 0.009, 0.014) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.043, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.006, 0.009, 0.006) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.053, 0) * sm), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.015, 0.006, 0.017) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0645, 0) * sm), GRIS_MECA, 0.9, 0.3),
+				_forme("tore", Vector3(0.016, 0.0135, 0.0) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.0725, 0) * sm), GRIS_MECA, 0.9, 0.3),
 				_forme("cylindre", Vector3(0.014 * sm, 0.014 * sm, 0.002), Transform3D(Basis.IDENTITY, Vector3(0, 0.073 * sm, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(0.014, 0.003, 0.15) * sm, Transform3D(Basis.IDENTITY, Vector3(0, 0.075 * sm, 0)), Color(0.75, 0.85, 1.0), 0.0, 1.0, "panache"),
 			]
 		"propulseur":
+			# (12/12) plus de boîte grise : bride ronde vissée sur la coque, corps rond des vannes, deux électrovannes
+			# dorées sur les côtés et leurs tuyaux, chambre, col, tuyère en cloche (deux troncs de cône) et sa lèvre
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
-			return [
-				_forme("boite", Vector3(0.24, 0.1, 0.24) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.05 * s, 0)), Color(0.5, 0.51, 0.54), 0.7, 0.45),
-				_forme("cylindre", Vector3(0.07, 0.035, 0.14) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.17 * s, 0)), Color(0.56, 0.57, 0.6), 0.85, 0.35),
-				# (09/12) bride vissée, chambre et vanne
-				_forme("cylindre", Vector3(0.06, 0.06, 0.015) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.1075 * s, 0)), sombre, 0.6, 0.5),
-				_forme("cylindre", Vector3(0.03, 0.03, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.12 * s, 0)), Color(0.3, 0.3, 0.33), 0.9, 0.3),
-				_forme("boite", Vector3(0.05, 0.04, 0.05) * s, Transform3D(Basis.IDENTITY, Vector3(0.07, 0.12, -0.05) * s), Color(0.92, 0.72, 0.15), 0.2, 0.5),
+			var p := [
+				_forme("cylindre", Vector3(0.1, 0.1, 0.016) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.008, 0) * s), SOMBRE, 0.6, 0.5),
+				_forme("cylindre", Vector3(0.05, 0.06, 0.09) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.061, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.05, 0.05, 0.012) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.112, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.036, 0.036, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.133, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.022, 0.036, 0.016) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.156, 0) * s), TITANE_DESSIN, 0.85, 0.35),
+				_forme("cylindre", Vector3(0.045, 0.022, 0.03) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.179, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("cylindre", Vector3(0.066, 0.045, 0.041) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.2145, 0) * s), GRIS_MECA, 0.9, 0.3),
+				_forme("tore", Vector3(0.07, 0.061, 0.0) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.235, 0) * s), GRIS_MECA, 0.9, 0.3),
 				_forme("cylindre", Vector3(0.06 * s, 0.06 * s, 0.005), Transform3D(Basis.IDENTITY, Vector3(0, 0.235 * s, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(0.06, 0.012, 0.6) * s, Transform3D(Basis.IDENTITY, Vector3(0, 0.24 * s, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
 			]
+			for sx in [-1.0, 1.0]:
+				p.append(_forme("cylindre", Vector3(0.02, 0.02, 0.05) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.075, 0.05, 0) * s), OR_FEUILLE, 0.9, 0.35))
+				p.append(_forme("cylindre", Vector3(0.022, 0.022, 0.008) * s, Transform3D(Basis.IDENTITY, Vector3(sx * 0.075, 0.079, 0) * s), SOMBRE, 0.6, 0.5))
+				p.append(_tube(Vector3(sx * 0.075, 0.07, 0) * s, Vector3(sx * 0.03, 0.135, 0) * s, 0.006 * s, GRIS_MECA, 0.9, 0.3))
+			for k in 4:
+				var a := TAU * (float(k) + 0.5) / 4.0
+				p.append(_forme("cylindre", Vector3(0.009, 0.009, 0.006) * s, Transform3D(Basis.IDENTITY, Vector3(cos(a) * 0.08, 0.019, sin(a) * 0.08) * s), ACIER_CLAIR, 0.9, 0.3))
+			return p
 		"aile":
-			var b := _f(r, "envergure_m")
-			var c := _f(r, "corde_m")
-			var t := 0.09 * c
-			return [
-				_forme("boite", Vector3(b, t, c * 0.82), Transform3D(Basis.IDENTITY, Vector3(b * 0.5, 0, c * 0.09)), _couleur("composite_carbone"), 0.1, 0.55),
-				# bord d'attaque arrondi, volet du bord de fuite
-				_forme("cylindre", Vector3(t * 0.5, t * 0.5, b), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(b * 0.5, 0, -c * 0.41)), _couleur("composite_carbone").lightened(0.08), 0.1, 0.5),
-				_forme("boite", Vector3(b * 0.96, t * 0.55, c * 0.16), Transform3D(Basis.IDENTITY, Vector3(b * 0.5, 0, c * 0.42)), Color(0.24, 0.25, 0.28), 0.2, 0.6),
-			]
+			# (12/12) vrai profil d'aile (NACA symétrique de 9 %), bord d'attaque en métal, volet marqué, saumon fermé
+			return _aile_profilee(_f(r, "envergure_m"), _f(r, "corde_m"))
 		"poutre":
 			var sc := _f(r, "section_m")
-			return [_forme("boite", Vector3(sc, sc, _f(r, "longueur_m")), Transform3D.IDENTITY, _couleur(String(r["matiere"])), _metal(String(r["matiere"])), 0.45)]
+			return [_forme("boite", Vector3(sc, sc, _f(r, "longueur_m")), Transform3D.IDENTITY, _couleur(String(r["matiere"])), _metal(String(r["matiere"])), _rugosite(String(r["matiere"])))]
 		"plaque":
 			# une plaque en verre est une vitre (transparente ; le jeu en fait une vraie vitre, étape 5)
 			var vitre := _forme("boite", Vector3(_f(r, "largeur_m"), _f(r, "epaisseur_m"), _f(r, "longueur_m")), Transform3D.IDENTITY,
-				_couleur(String(r["matiere"])), _metal(String(r["matiere"])), 0.5)
+				_couleur(String(r["matiere"])), _metal(String(r["matiere"])), _rugosite(String(r["matiere"]), 0.5))
 			vitre["vitre"] = String(r["matiere"]) == "verre_aluminosilicate"
 			return [vitre]
 		"boite":
@@ -1145,50 +1158,100 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("boite", Vector3(t2.x + 0.01, 0.02, t2.z + 0.01), Transform3D(Basis.IDENTITY, Vector3(0, t2.y * 0.5 - 0.05, 0)), Color(0.85, 0.62, 0.1), 0.2, 0.6),
 			]
 		"charniere":
+			# (12/12) deux ferrures d'acier et des nœuds qui s'emboîtent (un sur deux suit le battant), axe et vis
 			var lh := _f(r, "longueur_m")
 			var dc := dimensions_charniere(lh)
 			var acier := _couleur("acier")
-			var battant := _forme("boite", Vector3(lh, dc.y, dc.x), Transform3D(Basis.IDENTITY, Vector3(0, dc.z, -dc.x * 0.5)), acier.lightened(0.12), 0.85, 0.4)
-			battant["articulation"] = "mouvement"
-			return [
-				_forme("boite", Vector3(lh, dc.y, dc.x), Transform3D(Basis.IDENTITY, Vector3(0, dc.y * 0.5, dc.x * 0.5)), acier, 0.9, 0.45),
-				_forme("cylindre", Vector3(dc.z, dc.z, lh), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0, dc.z, 0)), Color(0.85, 0.62, 0.1), 0.6, 0.45),
-				battant,
-			]
+			var mob := [_forme("boite", Vector3(lh, dc.y, dc.x - dc.z * 0.6), Transform3D(Basis.IDENTITY, Vector3(0, dc.z, -dc.x * 0.5 - dc.z * 0.3)), acier.lightened(0.12), 0.85, 0.4)]
+			var fixe := [_forme("boite", Vector3(lh, dc.y, dc.x - dc.z * 0.6), Transform3D(Basis.IDENTITY, Vector3(0, dc.y * 0.5, dc.x * 0.5 + dc.z * 0.3)), acier, 0.9, 0.45)]
+			var n := clampi(roundi(lh / maxf(dc.z * 3.0, 0.02)), 3, 9) | 1   # nombre impair de nœuds
+			var pas := lh / float(n)
+			var axe := Basis(Vector3.BACK, PI * 0.5)
+			for k in n:
+				var x := -lh * 0.5 + pas * (float(k) + 0.5)
+				var noeud := _forme("cylindre", Vector3(dc.z, dc.z, pas * 0.94), Transform3D(axe, Vector3(x, dc.z, 0)), acier.darkened(0.15) if k % 2 == 0 else acier.lightened(0.12), 0.9, 0.4)
+				(fixe if k % 2 == 0 else mob).append(noeud)
+			for sx in [-1.0, 1.0]:
+				fixe.append(_forme("cylindre", Vector3(dc.z * 0.55, dc.z * 0.55, 0.006), Transform3D(axe, Vector3(sx * (lh * 0.5 + 0.003), dc.z, 0)), ACIER_CLAIR, 0.95, 0.25))
+			var nv := clampi(roundi(lh / 0.12), 2, 8)
+			for k in nv:
+				var xv := -lh * 0.5 + lh * (float(k) + 0.5) / float(nv)
+				fixe.append(_forme("cylindre", Vector3(dc.y * 0.9, dc.y * 0.9, 0.003), Transform3D(Basis.IDENTITY, Vector3(xv, dc.y + 0.0015, dc.x * 0.62)), ACIER_CLAIR, 0.95, 0.25))
+				mob.append(_forme("cylindre", Vector3(dc.y * 0.9, dc.y * 0.9, 0.003), Transform3D(Basis.IDENTITY, Vector3(xv, dc.z + dc.y * 0.5 + 0.0015, -dc.x * 0.62)), ACIER_CLAIR, 0.95, 0.25))
+			for f in mob:
+				f["articulation"] = "mouvement"
+			return fixe + mob
 		"verin":
+			# (12/12) vérin à tirants : fond et tête d'acier, tube peint, 4 tirants, 2 raccords d'huile, tige chromée,
+			# racleur, et la bride ronde qui porte
 			var dv := _f(r, "diametre_m")
 			var lc := longueur_verin(_f(r, "course_m"))
-			var tige := _forme("cylindre", Vector3(dv * 0.22, dv * 0.22, lc), Transform3D(Basis.IDENTITY, Vector3(0, lc * 0.5 + 0.04, 0)), Color(0.82, 0.83, 0.85), 0.95, 0.2)
-			tige["articulation"] = "tige"
-			var plateau := _forme("boite", Vector3(1.6 * dv, 0.02, 1.6 * dv), Transform3D(Basis.IDENTITY, Vector3(0, lc + 0.05, 0)), _couleur("acier"), 0.9, 0.45)
-			plateau["articulation"] = "tige"
-			return [
-				_forme("cylindre", Vector3(dv * 0.5, dv * 0.5, lc), Transform3D(Basis.IDENTITY, Vector3(0, lc * 0.5, 0)), Color(0.85, 0.62, 0.1), 0.5, 0.5),
-				tige,
-				plateau,
-			]
+			var corps := Color(0.2, 0.27, 0.36)
+			var tige := _forme("cylindre", Vector3(dv * 0.22, dv * 0.22, lc), Transform3D(Basis.IDENTITY, Vector3(0, lc * 0.5 + 0.04, 0)), ACIER_CLAIR, 0.95, 0.2)
+			var bride := _forme("cylindre", Vector3(0.78 * dv, 0.78 * dv, 0.02), Transform3D(Basis.IDENTITY, Vector3(0, lc + 0.05, 0)), _couleur("acier"), 0.9, 0.45)
+			var bossage := _forme("cylindre", Vector3(dv * 0.32, dv * 0.32, 0.03), Transform3D(Basis.IDENTITY, Vector3(0, lc + 0.03, 0)), _couleur("acier"), 0.9, 0.45)
+			var v := [tige, bride, bossage]
+			for f in v:
+				f["articulation"] = "tige"
+			var hc := minf(0.08 * lc + 0.01, dv * 0.5)
+			v.append(_forme("cylindre", Vector3(dv * 0.46, dv * 0.46, lc - 2.0 * hc), Transform3D(Basis.IDENTITY, Vector3(0, lc * 0.5, 0)), corps, 0.4, 0.5))
+			for yb in [hc * 0.5, lc - hc * 0.5]:
+				v.append(_forme("boite", Vector3(dv * 1.06, hc, dv * 1.06), Transform3D(Basis.IDENTITY, Vector3(0, yb, 0)), _couleur("acier"), 0.9, 0.45))
+			v.append(_forme("cylindre", Vector3(dv * 0.28, dv * 0.28, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, lc + 0.005, 0)), SOMBRE, 0.0, 0.8))
+			for k in 4:
+				var tx := dv * 0.42 * (1.0 if k % 2 == 0 else -1.0)
+				var tz := dv * 0.42 * (1.0 if k < 2 else -1.0)
+				v.append(_forme("cylindre", Vector3(dv * 0.04, dv * 0.04, lc), Transform3D(Basis.IDENTITY, Vector3(tx, lc * 0.5, tz)), ACIER_CLAIR, 0.95, 0.25))
+			for yp in [hc * 0.5, lc - hc * 0.5]:
+				v.append(_forme("cylindre", Vector3(dv * 0.1, dv * 0.1, dv * 0.24), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(dv * 0.62, yp, 0)), OR_FEUILLE, 0.9, 0.35))
+			return v
 		"aile_repliable":
 			var formes := _dessin_corps("aile", {"envergure_m": r["envergure_m"], "corde_m": r["corde_m"]})
 			for f in formes:
 				f["articulation"] = "pli"
+			# (12/12) charnière de pli : 5 nœuds le long de la corde (un sur deux suit l'aile), axe chromé
 			var c4 := _f(r, "corde_m")
 			var rf := 0.02 + 0.045 * c4
-			formes.append(_forme("cylindre", Vector3(rf, rf, 0.6 * c4), Transform3D(vers_z, Vector3.ZERO), Color(0.85, 0.62, 0.1), 0.6, 0.45))
+			var lp := 0.6 * c4
+			for k in 5:
+				var noeud := _forme("cylindre", Vector3(rf, rf, lp / 5.0 * 0.92), Transform3D(vers_z, Vector3(0, 0, -lp * 0.5 + lp / 5.0 * (float(k) + 0.5))),
+					SOMBRE if k % 2 == 0 else ACIER_CLAIR, 0.6 if k % 2 == 0 else 0.9, 0.45 if k % 2 == 0 else 0.3)
+				if k % 2 == 1:
+					noeud["articulation"] = "pli"
+				formes.append(noeud)
+			formes.append(_forme("cylindre", Vector3(rf * 0.4, rf * 0.4, lp * 1.04), Transform3D(vers_z, Vector3.ZERO), ACIER_CLAIR, 0.95, 0.25))
 			return formes
 		"jambe_train":
+			# (12/12) jambe peinte, bague, piston chromé, compas (deux biellettes en V devant), essieu, jante et
+			# pneu arrondi (tore) ; ferrure de fixation (fixe) en haut
 			var hj := _f(r, "hauteur_m")
 			var rj := _f(r, "rayon_roue_m")
 			var dj := dimensions_jambe(r)
-			var sur_x := Basis(Vector3.BACK, PI * 0.5)   # axe Y du cylindre → axe X (essieu)
+			var sur_x := Basis(Vector3.BACK, PI * 0.5)   # axe Y → axe X (essieu)
+			var peint := Color(0.8, 0.81, 0.8)
+			var y_bas := -(hj - dj.y)                    # bas de la jambe (haut du piston)
 			var morceaux := [
-				_forme("cylindre", Vector3(dj.x * 0.5, dj.x * 0.5, hj - dj.y), Transform3D(Basis.IDENTITY, Vector3(0, -(hj - dj.y) * 0.5, 0)), _couleur("acier"), 0.9, 0.4),
-				_forme("cylindre", Vector3(dj.x * 0.32, dj.x * 0.32, dj.y), Transform3D(Basis.IDENTITY, Vector3(0, -hj + dj.y * 0.5, 0)), Color(0.82, 0.83, 0.85), 0.95, 0.2),
-				_forme("cylindre", Vector3(rj, rj, rj * 0.6), Transform3D(sur_x, Vector3(0, -hj, 0)), sombre, 0.0, 0.9),   # pneu
-				_forme("cylindre", Vector3(rj * 0.55, rj * 0.55, rj * 0.62), Transform3D(sur_x, Vector3(0, -hj, 0)), _couleur("acier"), 0.9, 0.4),
+				_forme("cylindre", Vector3(dj.x * 0.5, dj.x * 0.5, hj - dj.y), Transform3D(Basis.IDENTITY, Vector3(0, y_bas * 0.5, 0)), peint, 0.2, 0.5),
+				_forme("cylindre", Vector3(dj.x * 0.58, dj.x * 0.58, dj.x * 0.3), Transform3D(Basis.IDENTITY, Vector3(0, y_bas + dj.x * 0.15, 0)), _couleur("acier"), 0.9, 0.4),
+				_forme("cylindre", Vector3(dj.x * 0.6, dj.x * 0.6, dj.x * 1.9), Transform3D(sur_x, Vector3(0, -dj.x * 0.6, 0)), _couleur("acier"), 0.9, 0.4),
+				_forme("cylindre", Vector3(dj.x * 0.32, dj.x * 0.32, dj.y), Transform3D(Basis.IDENTITY, Vector3(0, -hj + dj.y * 0.5, 0)), ACIER_CLAIR, 0.95, 0.2),
+				_forme("cylindre", Vector3(dj.x * 0.3, dj.x * 0.3, rj * 0.62), Transform3D(sur_x, Vector3(0, -hj, 0)), _couleur("acier"), 0.9, 0.4),
+				_forme("tore", Vector3(rj, rj * 0.5, 0.0), Transform3D(sur_x, Vector3(0, -hj, 0)), PNEU, 0.0, 0.9),   # pneu
+				_forme("cylindre", Vector3(rj * 0.56, rj * 0.56, rj * 0.4), Transform3D(sur_x, Vector3(0, -hj, 0)), ACIER_CLAIR, 0.9, 0.35),   # jante
+				_forme("cylindre", Vector3(rj * 0.22, rj * 0.22, rj * 0.46), Transform3D(sur_x, Vector3(0, -hj, 0)), SOMBRE, 0.6, 0.5),          # moyeu
 			]
+			# compas : de la bague au bas du piston, pointe vers l'avant (−Z)
+			var a := Vector3(0, y_bas + dj.x * 0.1, -dj.x * 0.45)
+			var b := Vector3(0, -hj + dj.x * 0.35, -dj.x * 0.4)
+			var pointe := (a + b) * 0.5 + Vector3(0, 0, -maxf(dj.y * 0.45, dj.x * 0.9))
+			morceaux.append(_tube(a, pointe, dj.x * 0.14, _couleur("acier"), 0.9, 0.4))
+			morceaux.append(_tube(pointe, b, dj.x * 0.14, _couleur("acier"), 0.9, 0.4))
+			morceaux.append(_tube(Vector3(dj.x * 0.56, -dj.x * 0.3, 0), Vector3(dj.x * 0.36, -hj + dj.x * 0.4, 0), dj.x * 0.04, SOMBRE, 0.6, 0.5))   # durite de frein
 			for f in morceaux:
 				f["articulation"] = "pivot"
-			morceaux.append(_forme("boite", Vector3(2.2 * dj.x, 0.06, 2.2 * dj.x), Transform3D(Basis.IDENTITY, Vector3(0, -0.03, 0)), Color(0.85, 0.62, 0.1), 0.6, 0.45))
+			morceaux.append(_forme("boite", Vector3(2.2 * dj.x, 0.04, 1.6 * dj.x), Transform3D(Basis.IDENTITY, Vector3(0, -0.02, 0)), _couleur("acier").darkened(0.2), 0.9, 0.45))
+			for sx in [-1.0, 1.0]:
+				morceaux.append(_forme("boite", Vector3(0.25 * dj.x, dj.x * 0.9, dj.x * 1.2), Transform3D(Basis.IDENTITY, Vector3(sx * dj.x * 1.07, -dj.x * 0.5, 0)), _couleur("acier").darkened(0.2), 0.9, 0.45))
 			return morceaux
 		"ordinateur":
 			# (09/12 : modèle dédié) boîtier de baie électronique : caisse gris sombre, façade plus claire, poignées,
@@ -1345,8 +1408,8 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 				ajouter.call("bus", Vector3(x, (to.y * (0.12 - 0.24 * j)) if rangs == 2 else 0.0, to.z * 0.5), Vector3.BACK)
 		"propulseur":
 			var s := sqrt(_f(r, "poussee_kn") / 6.0)
-			ajouter.call("commande", Vector3(-0.04, 0.05, 0.12) * s, Vector3.BACK)
-			ajouter.call("bus", Vector3(0.04, 0.05, 0.12) * s, Vector3.BACK)
+			ajouter.call("commande", Vector3(-0.022, 0.06, 0.049) * s, Vector3.BACK)
+			ajouter.call("bus", Vector3(0.022, 0.06, 0.049) * s, Vector3.BACK)
 		"moteur_fusee":
 			var df := dimensions_fusee(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-df.x * 0.1, df.x * 0.12, -df.y * 0.5), Vector3.FORWARD)
@@ -1366,8 +1429,8 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			ajouter.call("bus", Vector3(dle.x * 0.2, -0.04, dle.x * 0.52), Vector3.DOWN)
 		"micro_propulseur":
 			var sm := echelle_micro(_f(r, "poussee_kn"))
-			ajouter.call("commande", Vector3(-0.012, 0.018, 0.035) * sm, Vector3.BACK)
-			ajouter.call("bus", Vector3(0.012, 0.018, 0.035) * sm, Vector3.BACK)
+			ajouter.call("commande", Vector3(-0.009, 0.018, 0.018) * sm, Vector3.BACK)
+			ajouter.call("bus", Vector3(0.009, 0.018, 0.018) * sm, Vector3.BACK)
 		"moteur_ionique":
 			var dl := dimensions_ionique(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dl.x * 0.15, dl.x * 0.25, -dl.y * 0.5), Vector3.FORWARD)
@@ -1543,6 +1606,126 @@ static func _dessin_capteur(modele: String, t: Vector3) -> Array:
 static func _forme(forme: String, taille: Vector3, xf: Transform3D, couleur: Color, metal: float, rugosite: float, role := "") -> Dictionary:
 	return {"forme": forme, "taille": taille, "xf": xf, "couleur": couleur, "metal": metal, "rugosite": rugosite, "role": role, "vitre": false}
 
+# (12/12/2026, « ces pièces ne sont pas très belles ») : quelques teintes partagées (le jeu dessine d'un coup
+# ce qui a la même teinte), un tube entre deux points, la soufflante de levage et l'aile profilée.
+const SOMBRE := Color(0.2, 0.205, 0.22)
+const GRIS_MECA := Color(0.3, 0.3, 0.33)
+const GRIS_BLOC := Color(0.5, 0.51, 0.54)
+const ACIER_CLAIR := Color(0.82, 0.83, 0.85)
+const TITANE_DESSIN := Color(0.56, 0.57, 0.6)
+const OR_FEUILLE := Color(0.85, 0.65, 0.3)
+const JAUNE_SECU := Color(0.92, 0.72, 0.15)
+const PNEU := Color(0.17, 0.17, 0.18)
+
+
+## Un tube (cylindre) de a à b.
+static func _tube(a: Vector3, b: Vector3, rayon: float, couleur: Color, metal: float, rugosite: float) -> Dictionary:
+	var d := b - a
+	var l := maxf(d.length(), 0.001)
+	var y := d / l
+	var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	var base := Basis(x, y, x.cross(y))
+	return _forme("cylindre", Vector3(rayon, rayon, l), Transform3D(base, (a + b) * 0.5), couleur, metal, rugosite)
+
+
+## Soufflante de levage (diamètre d, hauteur h, centrée en y0 ; sortie vers −Y) : carter, cerclages, lèvre
+## d'entrée arrondie, moyeu et 14 pales vus par le dessus, 5 volets de sortie, lueur et jet.
+static func _corps_levage(d: float, h: float, y0: float) -> Array:
+	var vers_bas := Basis(Vector3.RIGHT, PI)
+	var levre := minf(0.06 * d, 0.12 * h)
+	var haut := y0 + h * 0.5 - levre           # haut du carter (fermé) : la soufflante est juste au-dessus
+	var f := [
+		_forme("cylindre", Vector3(d * 0.48, d * 0.46, h - levre), Transform3D(Basis.IDENTITY, Vector3(0, y0 - levre * 0.5, 0)), TITANE_DESSIN, 0.85, 0.35),
+		_forme("tore", Vector3(d * 0.5, d * 0.5 - 2.0 * levre, 0.0), Transform3D(Basis.IDENTITY, Vector3(0, y0 + h * 0.5 - levre, 0)), ACIER_CLAIR, 0.9, 0.3),
+		_forme("cylindre", Vector3(d * 0.485, d * 0.485, h * 0.07), Transform3D(Basis.IDENTITY, Vector3(0, y0 + h * 0.12, 0)), SOMBRE, 0.6, 0.5),
+		_forme("cylindre", Vector3(d * 0.475, d * 0.475, h * 0.07), Transform3D(Basis.IDENTITY, Vector3(0, y0 - h * 0.3, 0)), SOMBRE, 0.6, 0.5),
+		# dans l'entrée (posés sur le haut du carter) : fond sombre, moyeu en ogive, pales
+		_forme("cylindre", Vector3(d * 0.4, d * 0.4, 0.004), Transform3D(Basis.IDENTITY, Vector3(0, haut + 0.002, 0)), SOMBRE, 0.6, 0.5),
+		_forme("cylindre", Vector3(d * 0.03, d * 0.1, levre * 1.6), Transform3D(Basis.IDENTITY, Vector3(0, haut + levre * 0.8, 0)), GRIS_MECA, 0.9, 0.3),
+		_forme("cylindre", Vector3(d * 0.4, d * 0.4, 0.008), Transform3D(Basis.IDENTITY, Vector3(0, y0 - h * 0.5 - 0.004, 0)), SOMBRE, 0.6, 0.6),
+		_forme("cylindre", Vector3(d * 0.4, d * 0.4, 0.01), Transform3D(Basis.IDENTITY, Vector3(0, y0 - h * 0.5 - 0.035, 0)), Color.BLACK, 0.0, 1.0, "lueur"),
+		_forme("panache", Vector3(d * 0.4, d * 0.1, d * 2.0), Transform3D(vers_bas, Vector3(0, y0 - h * 0.5 - 0.03, 0)), Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"),
+	]
+	for k in 14:
+		var a := TAU * float(k) / 14.0
+		var base := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, deg_to_rad(28.0))
+		f.append(_forme("boite", Vector3(d * 0.27, d * 0.006, d * 0.06), Transform3D(base, Vector3(0, haut + levre * 0.55, 0) + Basis(Vector3.UP, a) * Vector3(d * 0.235, 0, 0)), GRIS_MECA, 0.9, 0.3))
+	for k in 5:
+		var z := d * 0.3 * (float(k) / 2.0 - 1.0)
+		var w := 2.0 * sqrt(maxf(0.0, pow(d * 0.42, 2.0) - z * z))
+		f.append(_forme("boite", Vector3(w, d * 0.07, d * 0.012), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(12.0)), Vector3(0, y0 - h * 0.5 + d * 0.03, z)), SOMBRE, 0.6, 0.5))
+	return f
+
+
+## Aile de profil NACA 00xx (épaisseur relative 9 %, comme sa masse), d'envergure b le long de +X et de corde c
+## (bord d'attaque en −Z) : peau de carbone, bord d'attaque en métal, traits du volet, saumon fermé.
+static func _aile_profilee(b: float, c: float) -> Array:
+	var carbone := _couleur("composite_carbone")
+	var f := []
+	for dessus in [true, false]:
+		f.append(_peau_aile(b, c, 0.06, 1.0, dessus, carbone, 0.0, 0.35))
+		f.append(_peau_aile(b, c, 0.0, 0.06, dessus, ACIER_CLAIR, 0.9, 0.3))
+		var yv := _epaisseur_naca(0.76) * c * (1.0 if dessus else -1.0)
+		f.append(_forme("boite", Vector3(b * 0.94, 0.002, 0.006), Transform3D(Basis.IDENTITY, Vector3(b * 0.5, yv, c * 0.26)), SOMBRE, 0.6, 0.5))
+	f.append(_saumon(b, c, SOMBRE))
+	return f
+
+
+static func _epaisseur_naca(u: float) -> float:
+	u = clampf(u, 0.0, 1.0)
+	return 5.0 * 0.09 * (0.2969 * sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u * u * u - 0.1036 * u * u * u * u)
+
+
+static func _pente_naca(u: float) -> float:
+	u = maxf(u, 1e-4)
+	return 5.0 * 0.09 * (0.5 * 0.2969 / sqrt(u) - 0.126 - 2.0 * 0.3516 * u + 3.0 * 0.2843 * u * u - 4.0 * 0.1036 * u * u * u)
+
+
+## Une bande de la peau (de u0 à u1 de la corde, dessus ou dessous), de x = 0 à x = b.
+static func _peau_aile(b: float, c: float, u0: float, u1: float, dessus: bool, couleur: Color, metal: float, rugosite: float) -> Dictionary:
+	var n := 10
+	var sommets := []
+	var normales := []
+	var sg := 1.0 if dessus else -1.0
+	for x in [0.0, b]:
+		for i in n + 1:
+			var t := float(i) / float(n)
+			var u := u0 + (u1 - u0) * 0.5 * (1.0 - cos(PI * t))
+			sommets.append(Vector3(x, sg * _epaisseur_naca(u) * c, -c * 0.5 + u * c))
+			normales.append(Vector3(0.0, sg, -_pente_naca(u)).normalized())
+	var tris := []
+	for i in n:
+		tris.append_array([i, i + 1, n + 1 + i, i + 1, n + 2 + i, n + 1 + i])
+	var fp := _forme("panneau", Vector3(b, 0.09 * c, c), Transform3D.IDENTITY, couleur, metal, rugosite)
+	fp["sommets"] = sommets
+	fp["triangles"] = tris
+	fp["normales"] = normales
+	fp["epaisseur"] = 0.0005
+	return fp
+
+
+## Le bout de l'aile (x = b) fermé : un éventail autour du milieu du profil.
+static func _saumon(b: float, c: float, couleur: Color) -> Dictionary:
+	var n := 12
+	var sommets := [Vector3(b, 0.0, 0.0)]
+	var normales := [Vector3.RIGHT]
+	for i in 2 * n:
+		var dessus := i < n
+		var t := float(i % n) / float(n)
+		var u := 0.5 * (1.0 - cos(PI * t)) if dessus else 0.5 * (1.0 + cos(PI * t))
+		sommets.append(Vector3(b, (1.0 if dessus else -1.0) * _epaisseur_naca(u) * c, -c * 0.5 + u * c))
+		normales.append(Vector3.RIGHT)
+	var tris := []
+	for i in 2 * n:
+		tris.append_array([0, 1 + i, 1 + (i + 1) % (2 * n)])
+	var fp := _forme("panneau", Vector3(0.01, 0.09 * c, c), Transform3D.IDENTITY, couleur, 0.0, 0.4)
+	fp["sommets"] = sommets
+	fp["triangles"] = tris
+	fp["normales"] = normales
+	fp["epaisseur"] = 0.0005
+	return fp
+
+
 
 ## Étape 9 : une lampe de l'électronique (couleur allumée ; le jeu la relie au contact de sa pièce).
 static func _lampe(f: Dictionary, couleur: String) -> void:
@@ -1559,3 +1742,8 @@ static func _couleur(matiere: String) -> Color:
 
 static func _metal(matiere: String) -> float:
 	return float(Catalogue.MATIERES.get(matiere, {}).get("metal", 0.5))
+
+
+## Poli (0) à mat (1), selon la matière (11/12/2026 : chaque matière a son aspect).
+static func _rugosite(matiere: String, defaut := 0.45) -> float:
+	return float(Catalogue.MATIERES.get(matiere, {}).get("rugosite", defaut))
