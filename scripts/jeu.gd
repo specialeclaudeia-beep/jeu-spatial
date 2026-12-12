@@ -102,7 +102,11 @@ const TETE_G_AMORTI := 0.7
 var vaisseau
 var depart := Partie.DEPART_ORBITE   # où commence le vol (et où « recommencer » ramène)
 var gaz := 0.0
-var stabilisateur := false
+## 12/12/2026 : allumé au départ (T pour le couper) : sans lui, le chasseur ne pouvait ni lever le nez pour décoller,
+## ni rester à plat en montant à la verticale (voir scripts/physique/stabilisateur.gd).
+var stabilisateur := true
+const Stabilisateur = preload("res://scripts/physique/stabilisateur.gd")
+var stab_pilote = Stabilisateur.new()   ## 12/12/2026 : garde l'assiette, aide le manche (voir stabilisateur.gd)
 var reperes = Reperes.new()          # Einstein A3 : un repère par système d'étoile
 var trou_de_ver = TrouVer.new(reperes)   # Einstein C : le trou de ver fixe (touche W)
 var toile = null                     # Einstein B : la « toile de l'espace » (touche Y)
@@ -600,6 +604,11 @@ func zone_sol_rayon() -> float:
 
 ## En roulant, la zone part un peu en avant (le chemin parcouru pendant deux images, au plus 10 m) : le sol
 ## fin est prêt quand les roues y arrivent.
+## 12/12/2026 (1 image par seconde au sol sur le PC) : refaire la zone fine à chaque image en roulant coûtait
+## 90 ms à 20 m/s et 180 ms à 90 m/s. Elle ne sert plus que là où elle se voit : vue de dehors (du cockpit, on ne
+## voit pas les roues), hors de la piste (sur la piste, le sol dessiné est exact à toutes les distances, voir
+## ArbreLumiere.definir_piste) et en roulant doucement (plus vite, les cailloux sous les roues ne se voient pas).
+const ZONE_SOL_VITESSE := 25.0    # m/s par rapport au sol : plus vite, pas de zone fine
 func _regler_zone_sol(delta: float) -> void:
 	var cible = lumiere.lune if reperes.sur_lune else lumiere.planete
 	var autre = lumiere.planete if reperes.sur_lune else lumiere.lune
@@ -607,18 +616,38 @@ func _regler_zone_sol(delta: float) -> void:
 		autre.arbre.regler_zone_fine(PackedFloat64Array(), 0.0, ZONE_SOL_COTE)
 	if cible == null or cible.arbre == null or not cible.arbre.has_method("regler_zone_fine"):
 		return   # (ancienne partie C++ : pas de zone fine)
-	if vaisseau.altitude() > ZONE_SOL_ALTITUDE:
+	if vue_interieure or vaisseau.altitude() > ZONE_SOL_ALTITUDE \
+			or vaisseau.vitesse_par_rapport_au_sol().length() > ZONE_SOL_VITESSE:
 		cible.arbre.regler_zone_fine(PackedFloat64Array(), 0.0, ZONE_SOL_COTE)
 		return
 	# position du vaisseau dans le repère de l'astre (comme le relief de la physique : il a tourné de angle_planete)
 	var c := cos(vaisseau.angle_planete)
 	var s := sin(vaisseau.angle_planete)
+	if sur_la_piste(cible.arbre, Vector3(c * vaisseau.px - s * vaisseau.pz, vaisseau.py, s * vaisseau.px + c * vaisseau.pz), zone_sol_rayon()):
+		cible.arbre.regler_zone_fine(PackedFloat64Array(), 0.0, ZONE_SOL_COTE)
+		return
 	var avance: Vector3 = vaisseau.vitesse_par_rapport_au_sol() * clampf(2.0 * delta, 0.0, 0.3)
 	avance = avance.limit_length(10.0) * 0.5   # centre au milieu du chemin, rayon agrandi de la moitié
 	var x: float = vaisseau.px + avance.x
 	var z: float = vaisseau.pz + avance.z
 	var p := PackedFloat64Array([c * x - s * z, vaisseau.py + avance.y, s * x + c * z])
 	cible.arbre.regler_zone_fine(p, zone_sol_rayon() + avance.length(), ZONE_SOL_COTE)
+
+
+## Vrai si tout le disque de rayon r autour de p (repère de l'astre, m) est sur la piste aplanie ou l'aire en béton
+## (le sol y est lisse : le dessin y est exact sans zone fine).
+static func sur_la_piste(arbre: Object, p: Vector3, r: float) -> bool:
+	if arbre == null or not arbre.has_method("lieu_piste"):
+		return false
+	var haut := p.normalized()
+	var e1 := haut.cross(Vector3.UP if absf(haut.y) < 0.9 else Vector3.RIGHT).normalized()
+	var e2 := haut.cross(e1)
+	for d in [Vector3.ZERO, e1, -e1, e2, -e2]:
+		var q: Vector3 = p + (d as Vector3) * r
+		var l: PackedFloat64Array = arbre.lieu_piste(PackedFloat64Array([q.x, q.y, q.z]))
+		if l.size() < 3 or l[2] < 0.999:
+			return false
+	return true
 
 
 ## Ce qui brille dans le modèle v25 (écrans, voyants, lueurs et jets des moteurs) passe aussi par le
@@ -1819,20 +1848,27 @@ func _lire_ordres(delta: float) -> void:
 			ordinateur.activer(PiloteAuto.AUCUN, vaisseau)
 		else:
 			autopilote_actif = true
+			stab_pilote.oublier()
 			return
 	# Stabilisateur : sur chaque axe non commandé, il allume les propulseurs qui freinent la rotation.
 	# Il n'agit QUE par les propulseurs (aucune rotation imposée directement).
 	# En temps accéléré, l'ordre dure plus longtemps (PAS × acc_temps) : le stabilisateur en tient compte.
-	if stabilisateur:
-		var s: Vector3 = vaisseau.ordres_stabilisateur(PAS * acc_effectif)
-		if t == 0.0: t = s.x
-		if l == 0.0:
-			l = s.y
-			# Au sol, il tourne aussi la roue avant (par son vérin, comme un pilote qui corrige au palonnier) :
-			# avec les roues arrière (v27), le vaisseau roule déjà droit ; T aide encore à grande vitesse.
-			if vaisseau.au_sol:
-				vaisseau.braquage_consigne = s.y
-		if r == 0.0: r = s.z
+	# 12/12/2026 : il garde aussi l'assiette, et aide le manche quand le sol ou l'air empêchent de tourner, avec
+	# les gros moteurs si les petits propulseurs ne suffisent pas (scripts/physique/stabilisateur.gd).
+	# (un programme HELIOS-9 qui commande des propulseurs pilote lui-même : le stabilisateur se met de côté, sinon il
+	# le contrerait avec les autres propulseurs ; avant le 12/12, il était coupé au départ)
+	if stabilisateur and not programme_aux_propulseurs():
+		var l_pilote := l
+		var s: Vector3 = stab_pilote.ordres(vaisseau, Vector3(t, l, r), PAS * acc_effectif)
+		t = s.x
+		l = s.y
+		r = s.z
+		# Au sol, il tourne aussi la roue avant (par son vérin, comme un pilote qui corrige au palonnier) :
+		# avec les roues arrière (v27), le vaisseau roule déjà droit ; T aide encore à grande vitesse.
+		if l_pilote == 0.0 and vaisseau.au_sol:
+			vaisseau.braquage_consigne = clampf(s.y, -1.0, 1.0)
+	else:
+		stab_pilote.oublier()
 	ordres = Vector3(t, l, r)
 
 # =====================================================================
@@ -2368,7 +2404,7 @@ func _infos_cockpit() -> Dictionary:
 		"rotation": vaisseau.omega * (180.0 / PI), "gaz": gaz, "moteurs": moteurs, "rcs_actifs": rcs_actifs,
 		"ailes": vaisseau.ailes, "ailes_txt": _etat(vaisseau.ailes, vaisseau.ailes_consigne, "ouvertes", "repliées"),
 		"train": vaisseau.train, "train_txt": _etat(vaisseau.train, vaisseau.train_consigne, "sorti", "rentré"),
-		"vertical": vaisseau.vertical, "vertical_txt": _etat(vaisseau.vertical, vaisseau.vertical_consigne, "ACTIF", "arrêt"),
+		"vertical": vaisseau.vertical, "vertical_txt": _etat_vertical("ACTIF", "arrêt"),
 		"stabilisateur": stabilisateur, "temps": acc_effectif, "pause": en_pause, "vue_interieure": vue_interieure,
 		"orbite": vaisseau.orbite(), "au_sol": vaisseau.au_sol, "ecrase": vaisseau.ecrase, "astres": astres,
 		"cabine": _infos_cabine(),
@@ -2550,6 +2586,24 @@ func _etat(valeur: float, consigne: float, plein: String, vide: String) -> Strin
 	return "en mouvement (%d %%)" % int(round(valeur * 100.0))
 
 
+## Vrai si un programme HELIOS-9 commande au moins un propulseur (moteur ou propulseur d'orientation).
+func programme_aux_propulseurs() -> bool:
+	if helios == null or int(vaisseau.get("_helios_pilotes")) <= 0:
+		return false
+	for t in vaisseau.moteurs + vaisseau.rcs:
+		if bool(t.get("programme", false)):
+			return true
+	return false
+
+
+## Vol vertical : comme _etat, et « moteurs de levage sortis » quand le stabilisateur les a sortis pour décoller
+## (tuyère droite, voir VaisseauPhysique.sortir_levage).
+func _etat_vertical(plein: String, vide: String) -> String:
+	if vaisseau.has_method("levage_seul") and vaisseau.levage_seul() and vaisseau.vertical == vaisseau.vertical_consigne:
+		return "moteurs de levage sortis"
+	return _etat(vaisseau.vertical, vaisseau.vertical_consigne, plein, vide)
+
+
 ## « HG », « C », « G »… pour les moteurs du chasseur ; le nom de la pièce pour un moteur posé dans l'atelier.
 static func _nom_court_moteur(mo: Dictionary) -> String:
 	var noms := {"moteur_haut_gauche": "HG", "moteur_haut_droit": "HD", "moteur_bas_gauche": "BG", "moteur_bas_droit": "BD",
@@ -2669,7 +2723,7 @@ func _mettre_a_jour_hud() -> void:
 	lignes.append("ROTATION      tangage %+.1f°/s   lacet %+.1f°/s   roulis %+.1f°/s" % [w.x, w.y, w.z])
 	lignes.append("AILES         %s      TRAIN %s      VUE %s" % [_etat(vaisseau.ailes, vaisseau.ailes_consigne, "ouvertes", "repliées"),
 		_etat(vaisseau.train, vaisseau.train_consigne, "sorti", "rentré"), "cockpit" if vue_interieure else "extérieure"])
-	lignes.append("VOL VERTICAL  %s   (tuyère %.0f°)" % [_etat(vaisseau.vertical, vaisseau.vertical_consigne, "activé", "désactivé"), vaisseau.angle_tuyere()])
+	lignes.append("VOL VERTICAL  %s   (tuyère %.0f°)" % [_etat_vertical("activé", "désactivé"), vaisseau.angle_tuyere()])
 	lignes.append("PUISSANCE     x%s   poussée max %s (%s g)%s" % [_nombre(vaisseau.facteur_poussee), _force_txt(vaisseau.poussee_avant_max), _nombre(vaisseau.poussee_avant_max / vaisseau.masse / VaisseauPhysique.G0, 1), "   (vrais moteurs)" if vaisseau.facteur_poussee == 1.0 else "   (moteurs imaginaires)"])
 	lignes.append("PILOTE AUTO   %s" % ordinateur.nom_mode())
 	var temps_txt := "x%s" % _nombre(acc_temps)
@@ -2749,12 +2803,77 @@ func _mettre_a_jour_message() -> void:
 		var pose := ""
 		if Time.get_ticks_msec() < _pose_fin:
 			pose = ("Posé (impact à %.1f m/s)" % vaisseau.vitesse_impact if vaisseau.vitesse_impact >= 0.05 else "Posé")
-		message.text = _joindre([pose, _degats_recents(), cabine])
+		message.text = _joindre([pose, _degats_recents(), _conseil_pilotage(), cabine])
 	else:
-		message.text = _joindre([_degats_recents(), cabine])
+		message.text = _joindre([_degats_recents(), _conseil_pilotage(), cabine])
 	# HELIOS-9 : le résultat de F6 et le changement de mode s'affichent quelques secondes (plus de cadre en vol)
 	if _helios_info != "" and Time.get_ticks_msec() < _helios_info_fin:
 		message.text = (message.text + "\n" if message.text != "" else "") + _helios_info
+
+
+## 12/12/2026 : quelques mots quand le stabilisateur sort les moteurs de levage, quand il est à sa limite (il dit
+## quoi faire), juste après le décollage (comme un copilote : « rentrez le train »), ou quand le nez ne se lève pas
+## au décollage, stabilisateur coupé.
+var _conseil := ""
+var _conseil_fin := 0
+var _levage_vu := false
+var _retrait_vu := false
+var _nez_colle := 0.0   # s : stabilisateur coupé, le pilote tire le manche en roulant vite et le nez reste au sol
+var _decolle := true    # conseil « rentrez le train » déjà donné depuis le dernier passage au sol (départ en vol : rien)
+const NEZ_COLLE_VITESSE := 50.0   # m/s au sol
+const CONSEIL_ALTITUDE := 30.0    # m : en l'air et au-dessus, il rappelle de rentrer le train
+
+
+func _conseil_pilotage() -> String:
+	var maintenant := Time.get_ticks_msec()
+	var sortis: bool = stabilisateur and stab_pilote.levage
+	if sortis and not _levage_vu:
+		_conseil = "Moteurs de levage sortis pour lever le nez"
+		if stab_pilote.levage_en_vol:
+			_conseil = "Moteurs de levage sortis pour tenir le nez"
+			if vaisseau.train_consigne >= 1.0 and not vaisseau.roues.is_empty():
+				_conseil += " (rentrez le train : %s)" % commandes.resume("train")
+		_conseil_fin = maintenant + 4000
+	_levage_vu = sortis
+	var en_retrait: bool = stabilisateur and programme_aux_propulseurs()
+	if en_retrait and not _retrait_vu:
+		_conseil = "Stabilisateur en retrait : un programme HELIOS-9 commande des propulseurs"
+		_conseil_fin = maintenant + 4000
+	_retrait_vu = en_retrait
+	var train_sorti: bool = vaisseau.train_consigne >= 1.0 and not vaisseau.roues.is_empty()
+	var ailes_repliees: bool = not vaisseau.ailes_def.is_empty() and vaisseau.ailes_consigne < 1.0
+	if stabilisateur and stab_pilote.a_bout > 0.5:
+		var quoi := PackedStringArray()
+		if train_sorti:
+			quoi.append("rentrez le train (%s)" % commandes.resume("train"))
+		if ailes_repliees:
+			quoi.append("ouvrez les ailes (%s)" % commandes.resume("ailes"))
+		quoi.append("moins de gaz")
+		return "STABILISATEUR À SA LIMITE (l'air pousse trop fort) : " + ", ".join(quoi)
+	# juste après le décollage, une fois : comme un copilote, il rappelle de rentrer le train (et d'ouvrir les ailes)
+	if vaisseau.au_sol:
+		_decolle = false
+	elif not _decolle and vaisseau.altitude() > CONSEIL_ALTITUDE and vaisseau.vitesse_verticale() > 0.0:
+		_decolle = true
+		if train_sorti or ailes_repliees:
+			var quoi := PackedStringArray()
+			if train_sorti:
+				quoi.append("rentrez le train (%s)" % commandes.resume("train"))
+			if ailes_repliees:
+				quoi.append("ouvrez les ailes (%s)" % commandes.resume("ailes"))
+			_conseil = "Décollé : " + ", ".join(quoi)
+			_conseil_fin = maintenant + 6000
+	# stabilisateur coupé : le pilote tire, le vaisseau roule vite, et il reste posé sur toutes ses roues
+	if not stabilisateur and vaisseau.au_sol and ordres_pilote.x > 0.0 and Stabilisateur.posee(vaisseau) \
+			and vaisseau.vitesse_par_rapport_au_sol().length() > NEZ_COLLE_VITESSE:
+		_nez_colle += get_process_delta_time()
+	else:
+		_nez_colle = 0.0
+	if _nez_colle > 2.0:
+		_conseil = "Le nez ne se lève pas : allumez le stabilisateur (%s), il sortira les moteurs de levage" \
+			% commandes.resume("stabilisateur")
+		_conseil_fin = maintenant + 4000
+	return _conseil if maintenant < _conseil_fin else ""
 
 
 ## Atelier, étape 8 : la cabine (scripts/physique/vie_a_bord.gd). Une paroi qui cède reste écrite 8 s.
