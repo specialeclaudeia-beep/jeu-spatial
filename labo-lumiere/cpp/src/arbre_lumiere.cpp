@@ -1232,6 +1232,11 @@ void ArbreLumiere::considerer(Morceau *m) {
 	double t = taille_ecran(*m);
 	bool etait_coupe = interieurs_prec.count(m->adresse) > 0;
 	double seuil = etait_coupe ? seuil_fusion : seuil_couper;
+	// Zone fine sous le vaisseau : coupé avant tout le reste (priorité plus grande que n'importe quelle
+	// taille à l'écran), les plus gros d'abord.
+	if (dans_zone(*m)) {
+		t = 1.0e12 + m->cote;
+	}
 	if (t > seuil && m->niveau < niveau_max) {
 		file.push_back({ t, m });
 		std::push_heap(file.begin(), file.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -1356,10 +1361,81 @@ void ArbreLumiere::tache_eclairer(void *p_travail, uint32_t p_i) {
 // Calcule les morceaux demandés, les plus gros à l'écran d'abord, par paquets de 8 répartis sur les
 // fils de calcul, jusqu'à max_morceaux ou jusqu'à ce que le temps donné (ms) soit dépassé : une image
 // ne doit jamais attendre longtemps (le reste sera fait aux images suivantes).
-int ArbreLumiere::eclairer(int p_max, double p_budget_ms) {
-	int n = std::min((int)demandes.size(), std::max(p_max, 0));
+// Zone fine sous le vaisseau (11/12/2026) : le morceau touche-t-il la zone, et est-il encore trop gros ?
+bool ArbreLumiere::dans_zone(const Morceau &m) const {
+	return zone_rayon > 0 && m.cote > zone_cote_max && m.niveau < niveau_max &&
+			(m.centre - zone_centre).length() < m.rayon_englobant + zone_rayon;
+}
+
+// Descend dans le cache, à travers les morceaux de la zone, et note les enfants qui manquent.
+void ArbreLumiere::chercher_zone(Morceau *m, std::vector<std::pair<Morceau *, int>> &manque, int max) {
+	if ((int)manque.size() >= max || !dans_zone(*m)) {
+		return;
+	}
+	m->derniere_image = image;
+	for (int i = 0; i < 4; i++) {
+		auto it = cache.find((m->adresse << 2) | (uint64_t)i);
+		if (it == cache.end()) {
+			manque.push_back({ m, i });
+		} else {
+			chercher_zone(it->second.get(), manque, max);
+		}
+	}
+}
+
+// Calcule d'un coup, sur plusieurs niveaux, les morceaux de la zone fine qui manquent (au plus le temps
+// donné) : à l'image suivante, choisir() peut descendre directement jusqu'aux morceaux fins. Sans cela,
+// l'arbre ne gagne qu'un niveau par image et, en roulant vite, le sol fin arrive après les roues.
+int ArbreLumiere::preparer_zone(double p_budget_ms) {
+	if (zone_rayon <= 0) {
+		return 0;
+	}
 	auto debut = std::chrono::steady_clock::now();
 	int fait = 0;
+	for (int passe = 0; passe < 12; passe++) {
+		std::vector<std::pair<Morceau *, int>> manque;
+		for (int f = 0; f < 20; f++) {
+			chercher_zone(assurer((1ULL << 5) | (uint64_t)f), manque, 256);
+		}
+		if (manque.empty()) {
+			break;
+		}
+		Travail t;
+		t.arbre = this;
+		std::vector<std::unique_ptr<Morceau>> neufs;
+		for (auto &e : manque) {
+			neufs.push_back(std::make_unique<Morceau>());
+			t.sortie.push_back(neufs.back().get());
+			t.parents.push_back(e.first);
+			t.enfants.push_back(e.second);
+		}
+		int nb = (int)t.sortie.size();
+		if (nb >= 2 && WorkerThreadPool::get_singleton()) {
+			WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+			int64_t groupe = pool->add_native_group_task(&ArbreLumiere::tache_eclairer, &t, nb, -1, true, "Lumière : zone fine");
+			pool->wait_for_group_task_completion(groupe);
+		} else {
+			for (int i = 0; i < nb; i++) {
+				tache_eclairer(&t, i);
+			}
+		}
+		for (auto &m : neufs) {
+			m->derniere_image = image;
+			uint64_t a = m->adresse;
+			cache[a] = std::move(m);
+		}
+		fait += nb;
+		if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - debut).count() > p_budget_ms) {
+			break;
+		}
+	}
+	return fait;
+}
+
+int ArbreLumiere::eclairer(int p_max, double p_budget_ms) {
+	int fait = preparer_zone(p_budget_ms);
+	int n = std::min((int)demandes.size(), std::max(p_max, 0));
+	auto debut = std::chrono::steady_clock::now();
 	const int PAQUET = 8;
 	for (int depart = 0; depart < n; depart += PAQUET) {
 		Travail t;
@@ -1886,6 +1962,14 @@ void ArbreLumiere::tout_oublier() {
 	}
 }
 
+void ArbreLumiere::regler_zone_fine(const PackedFloat64Array &p_centre, double p_rayon, double p_cote_max) {
+	zone_rayon = p_centre.size() >= 3 ? std::max(p_rayon, 0.0) : 0.0;
+	zone_cote_max = std::max(p_cote_max, 0.05);
+	if (zone_rayon > 0) {
+		zone_centre = Vec3d(p_centre[0], p_centre[1], p_centre[2]);
+	}
+}
+
 void ArbreLumiere::regler_seuils(double p_couper, double p_fusion) {
 	seuil_couper = std::max(p_couper, 0.5);
 	seuil_fusion = std::clamp(p_fusion, 0.25, seuil_couper);
@@ -2039,6 +2123,7 @@ PackedFloat64Array ArbreLumiere::centre_morceau(int64_t a) {
 void ArbreLumiere::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("configurer", "rayon", "graine", "places"), &ArbreLumiere::configurer);
 	ClassDB::bind_method(D_METHOD("regler_seuils", "couper_px", "fusionner_px"), &ArbreLumiere::regler_seuils);
+	ClassDB::bind_method(D_METHOD("regler_zone_fine", "centre", "rayon", "cote_max"), &ArbreLumiere::regler_zone_fine);
 	ClassDB::bind_method(D_METHOD("regler_aspect", "facteur_relief", "couleurs"), &ArbreLumiere::regler_aspect);
 	ClassDB::bind_method(D_METHOD("regler_mers", "nb_plaques", "part_continents", "volume_eau", "genre"), &ArbreLumiere::regler_mers);
 	ClassDB::bind_method(D_METHOD("get_niveau_mer"), &ArbreLumiere::get_niveau_mer);

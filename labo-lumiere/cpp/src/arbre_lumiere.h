@@ -192,6 +192,11 @@ public:
 	// Taille d'un rayon à l'écran (pixels) au-delà de laquelle on coupe, et en dessous de laquelle on
 	// refusionne (programme : couper à 8 px, fusionner à 6 px ; l'écart évite les clignotements).
 	void regler_seuils(double p_couper, double p_fusion);
+	// 11/12/2026 : zone fine sous le vaisseau. Tout morceau visible qui touche la boule (centre, rayon) est
+	// coupé en priorité jusqu'à ce que son côté soit au plus cote_max (m) : le sol dessiné sous les roues
+	// a alors presque tous les détails du relief, comme le sol de la physique (avant : jusqu'à 30 cm plus
+	// haut quand il était dessiné en gros morceaux, les roues s'y enfonçaient). rayon <= 0 : pas de zone.
+	void regler_zone_fine(const PackedFloat64Array &p_centre, double p_rayon, double p_cote_max);
 	// Étape 3 des planètes (06/12/2026) : l'aspect d'une planète inventée. facteur_relief multiplie toutes
 	// les hauteurs (1 = comme la Terre ; plus fort si la gravité est faible ; 0 = boule lisse, géantes) ;
 	// couleurs = 8 nombres : albédo (lumière linéaire) des hauts plateaux puis des plaines (r, v, b chacun),
@@ -364,6 +369,9 @@ private:
 	double clarte_haut = 0.17;
 	double clarte_bas = 0.075;
 	int niveau_max = lumiere::NIVEAU_MAX;
+	lumiere::Vec3d zone_centre;
+	double zone_rayon = 0;
+	double zone_cote_max = 0;
 	int cail_min = lumiere::OCTAVE_CAILLOUX_MIN;
 	int cail_max = lumiere::OCTAVE_CAILLOUX_MAX;
 	std::vector<lumiere::Piste> pistes;
@@ -461,6 +469,9 @@ public:
 		std::vector<int> enfants;
 	};
 	static void tache_eclairer(void *p_travail, uint32_t p_i);
+	bool dans_zone(const lumiere::Morceau &m) const;
+	void chercher_zone(lumiere::Morceau *m, std::vector<std::pair<lumiere::Morceau *, int>> &manque, int max);
+	int preparer_zone(double p_budget_ms);
 };
 
 } // namespace godot

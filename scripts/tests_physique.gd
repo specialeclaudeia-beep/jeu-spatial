@@ -339,6 +339,7 @@ func _lancer() -> void:
 	_tests_vie_a_bord()
 	_tests_helios9()
 	_tests_vitesse_images()
+	_tests_sol_vu_de_pres()
 
 	var duree := (Time.get_ticks_msec() - debut) / 1000.0
 	var couleur := "#5fe08a" if reussis == total else "#ffcc55"
@@ -3997,3 +3998,98 @@ func _bilan_dessin(racine: Node3D) -> Dictionary:
 		boite = b if premier else boite.merge(b)
 		premier = false
 	return {"surfaces": surfaces, "triangles": triangles, "boite": boite}
+
+
+# =====================================================================
+# TESTS : LE SOL VU DE PRÈS (11/12/2026 : on voyait sous le sol, les roues s'enfonçaient)
+# =====================================================================
+func _tests_sol_vu_de_pres() -> void:
+	# a. vue de dehors : la caméra tournée vers le bas ne passe plus sous le sol
+	var v = _nouveau(true)
+	v.py = R + 1.6
+	var pire := INF
+	var regarde := true
+	for i in 12:
+		var b := Basis.from_euler(Vector3(deg_to_rad(-90.0 + 11.0 * i), deg_to_rad(30.0 * i), 0.0))
+		var pos := Jeu.remonter_camera(v, b * Vector3(0, 0, Jeu.VUE_EXT_DISTANCE), Jeu.CAMERA_HAUTEUR_MIN)
+		var monde: Vector3 = Basis(v.orientation) * pos
+		pire = minf(pire, Vector3(v.px + monde.x, v.py + monde.y, v.pz + monde.z).length() - R)
+		regarde = regarde and pos.length() > 1.0
+	_resultat(pire >= Jeu.CAMERA_HAUTEUR_MIN - 0.01 and regarde, "Caméra de dehors au-dessus du sol",
+		"12 directions autour du vaisseau posé (de dessus à dessous) : la caméra la plus basse est à %.3f m du sol (au moins %.1f m attendu ; avant : jusqu'à 25 m dessous)." % [pire, Jeu.CAMERA_HAUTEUR_MIN])
+
+	# b. le sol dessiné sous le vaisseau a presque tous les détails du sol de la physique (zone fine)
+	if not ClassDB.class_exists("ArbreLumiere") or not ClassDB.class_has_method("ArbreLumiere", "regler_zone_fine"):
+		_resultat(false, "Sol dessiné fin sous le vaisseau", "partie C++ absente ou ancienne (pas de regler_zone_fine)")
+		return
+	var ecarts := []
+	var niveaux := []
+	var rt := 6371000.0
+	for avec_zone in [false, true]:
+		var a = ClassDB.instantiate("ArbreLumiere")
+		a.configurer(rt, 1, 1024)
+		var dir := Vector3(0.3, 0.9, 0.2).normalized()
+		var h: float = a.hauteur_sol(PackedFloat64Array([dir.x, dir.y, dir.z]))
+		# (64 bits : un Vector3 à 6 371 km ne voit pas 50 cm, on garde les nombres à part)
+		var sol := PackedFloat64Array([dir.x * (rt + h), dir.y * (rt + h), dir.z * (rt + h)])
+		var vers := (Vector3(1, 0, 0) - dir * dir.x).normalized()
+		# caméra de la vue de dehors : 24 m derrière, 5 m au-dessus, elle regarde le vaisseau
+		var dc := dir * 5.0 - vers * 24.0
+		var cam := PackedFloat64Array([sol[0] + dc.x, sol[1] + dc.y, sol[2] + dc.z])
+		var devant := (-dc).normalized()
+		var droite := devant.cross(dir).normalized()
+		var haut := droite.cross(devant)
+		var axes := PackedFloat32Array([devant.x, devant.y, devant.z, droite.x, droite.y, droite.z, haut.x, haut.y, haut.z])
+		if avec_zone:
+			a.regler_zone_fine(sol, 6.0, 1.7)
+		for k in 30:
+			a.choisir(cam, axes, 0.7, 0.4, 720.0, float(k))
+			a.eclairer(96, 50.0)
+		var d := _sol_dessine(a, sol, dir)
+		ecarts.append(absf(d[0] - h))
+		niveaux.append(d[1])
+	_resultat(ecarts[1] < 0.03 and niveaux[1] >= 22, "Sol dessiné fin sous le vaisseau",
+		"Terre, vue de dehors à 24 m : sol dessiné sous les roues à %.3f m du vrai sol (morceaux de niveau %d) avec la zone fine, %.3f m sans (niveau %d). Attendu : moins de 3 cm." % [ecarts[1], niveaux[1], ecarts[0], niveaux[0]])
+
+
+## Hauteur du sol DESSINÉ sous le point « sol » (64 bits, direction dir) : [hauteur au-dessus du rayon, niveau du morceau].
+func _sol_dessine(a, sol: PackedFloat64Array, dir: Vector3) -> Array:
+	var rayon: float = a.get_rayon()
+	for adr in a.morceaux_affiches():
+		var cs: PackedFloat64Array = a.coins_morceau(adr)
+		var coin := func(i: int) -> Vector3: return Vector3(cs[i * 3] - sol[0], cs[i * 3 + 1] - sol[1], cs[i * 3 + 2] - sol[2])
+		if is_nan(_rayon_triangle(dir, coin.call(0), coin.call(8), coin.call(44))):
+			continue
+		for b in 8:
+			for c in 8 - b:
+				var tris := [[_coin45(c, b), _coin45(c + 1, b), _coin45(c, b + 1)]]
+				if c + b < 7:
+					tris.append([_coin45(c + 1, b), _coin45(c + 1, b + 1), _coin45(c, b + 1)])
+				for tr in tris:
+					var t := _rayon_triangle(dir, coin.call(tr[0]), coin.call(tr[1]), coin.call(tr[2]))
+					if not is_nan(t):
+						return [sqrt(sol[0] * sol[0] + sol[1] * sol[1] + sol[2] * sol[2]) + t - rayon, a.niveau_de(adr)]
+	return [INF, -1]
+
+
+static func _coin45(c: int, b: int) -> int:
+	return b * 9 - b * (b - 1) / 2 + c
+
+
+## Où la droite (origine, direction d) coupe le triangle abc (distance le long de d), NAN si elle le manque.
+static func _rayon_triangle(d: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	var e1 := b - a
+	var e2 := c - a
+	var p := d.cross(e2)
+	var det := e1.dot(p)
+	if absf(det) < 1e-12:
+		return NAN
+	var t0 := -a
+	var u := t0.dot(p) / det
+	if u < -1e-6 or u > 1.0 + 1e-6:
+		return NAN
+	var q := t0.cross(e1)
+	var w := d.dot(q) / det
+	if w < -1e-6 or u + w > 1.0 + 1e-6:
+		return NAN
+	return e2.dot(q) / det
