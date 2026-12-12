@@ -1686,7 +1686,7 @@ func _creer_fantome(modele_piece: String, reglages: Dictionary) -> Node3D:
 		if String(f["role"]) != "":
 			continue
 		var mi := MeshInstance3D.new()
-		mi.mesh = DessinVaisseau._forme(String(f["forme"]), f["taille"])
+		mi.mesh = DessinVaisseau.maillage_forme(f)
 		mi.transform = f["xf"]
 		mi.material_override = _materiau_fantome
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

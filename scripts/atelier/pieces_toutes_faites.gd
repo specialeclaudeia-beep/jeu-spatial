@@ -75,6 +75,17 @@ const MODELES := {
 			"defaut": 150.0, "decimales": 0},
 			{"cle": "angle_deg", "nom": "Tuyère tournée de", "unite": "°", "min": 10.0, "max": 110.0, "pas": 5.0, "defaut": 90.0, "decimales": 0},
 			{"cle": "commande", "nom": "Commande", "choix": COMMANDES_MOBILES, "defaut": "vertical"}]},
+	"moteur_aile_chasseur": {"nom": "Moteur d'aile du chasseur", "attache": "garde",
+		"description": "Le réacteur des ailes du chasseur, dessiné comme sur lui. Entier, ou en demi-moteur comme sur ses ailes : deux moitiés (une par aile) font un moteur quand les ailes se ferment. Sa poussée est sa taille (moteur entier).",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 50.0, "max": 600.0, "pas": 10.0,
+			"defaut": 200.0, "decimales": 0},
+			{"cle": "forme", "nom": "Forme", "choix": ["entier", "demi"], "defaut": "entier"}]},
+	"moteur_central_chasseur": {"nom": "Moteur central du chasseur", "attache": "garde",
+		"description": "Le moteur central du chasseur, dessiné comme sur lui : sa tuyère en trois anneaux tourne vers le bas (chaque anneau prend sa part) pour pousser vers le haut en vol vertical. Sa poussée est sa taille.",
+		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 50.0, "max": 600.0, "pas": 10.0,
+			"defaut": 200.0, "decimales": 0},
+			{"cle": "angle_deg", "nom": "Tuyère tournée de", "unite": "°", "min": 10.0, "max": 110.0, "pas": 5.0, "defaut": 90.0, "decimales": 0},
+			{"cle": "commande", "nom": "Commande", "choix": COMMANDES_MOBILES, "defaut": "vertical"}]},
 	"levage_escamotable": {"nom": "Moteur de levage escamotable", "attache": "garde",
 		"description": "Moteur de levage qui descend de son logement sur deux rails (comme ceux du chasseur) : il ne pousse que sorti, en vol vertical. Sa poussée est sa taille.",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 10.0, "max": 120.0, "pas": 2.5,
@@ -242,6 +253,9 @@ const PROPOSITIONS := [
 	["Moteurs", "Moteur de levage escamotable (37,5 kN)", "levage_escamotable", {}],
 	["Moteurs", "Moteur à tuyère orientable (150 kN)", "moteur_orientable", {}],
 	["Moteurs", "Moteur-fusée (300 kN)", "moteur_fusee", {}],
+	["Moteurs", "Moteur d'aile du chasseur (200 kN)", "moteur_aile_chasseur", {}],
+	["Moteurs", "Demi-moteur d'aile du chasseur (comme sur ses ailes)", "moteur_aile_chasseur", {"forme": "demi"}],
+	["Moteurs", "Moteur central du chasseur, tuyère qui tourne (200 kN)", "moteur_central_chasseur", {}],
 	["Moteurs", "Moteur-fusée gros (1 000 kN)", "moteur_fusee", {"poussee_kn": 1000.0}],
 	["Petits propulseurs", "Propulseur d'orientation (6 kN)", "propulseur", {}],
 	["Petits propulseurs", "Propulseur d'orientation lourd (15 kN)", "propulseur", {"poussee_kn": 15.0}],
@@ -537,6 +551,24 @@ static func articulations(modele: String, reglages: Dictionary) -> Array:
 			if String(r["commande"]) == "vertical":
 				a_or["phase"] = [0.4, 1.0]
 			return [a_or]
+		"moteur_central_chasseur":
+			# comme le chasseur : trois anneaux, chacun tourne d'un tiers de l'angle par rapport au précédent
+			var dc_ch := donnees_chasseur(FICHIER_MOTEUR_CENTRAL)
+			var s_ch := echelle_chasseur(_f(r, "poussee_kn"))
+			var tiers := _f(r, "angle_deg") / 3.0
+			var out_ch := []
+			var z_ch := 0.0
+			for k in 3:
+				var a_k := {"id": "anneau%d" % (k + 1), "type": "charniere", "nom": "anneau %d de la tuyère" % (k + 1),
+					"commande": String(r["commande"]), "point": [0.0, 0.0, snappedf(z_ch, 0.0001)], "axe": [1.0, 0.0, 0.0],
+					"angle_0_deg": 0.0, "angle_1_deg": tiers, "angle_pose_deg": 0.0}
+				if k > 0:
+					a_k["porte_par"] = "anneau%d" % k
+				if String(r["commande"]) == "vertical":
+					a_k["phase"] = [0.4, 1.0]
+				out_ch.append(a_k)
+				z_ch += float(dc_ch["anneaux_m"][k]) * s_ch
+			return out_ch
 		"levage_escamotable":
 			var a_le := {"id": "rails", "type": "verin", "nom": "descente du moteur", "commande": "vertical",
 				"course": [0.0, -_f(r, "course_m"), 0.0], "progression_pose": 0.0, "phase": [0.0, 0.4]}
@@ -615,6 +647,44 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 					"prises": _prises_contact(modele, r, Vector3(0, 0, dor.z)),
 					"poussee_n": po * 1000.0, "role": "principal", "nom": id_ensemble if id_ensemble != "" else "moteur orientable"},
 			]
+		"moteur_aile_chasseur":
+			var pa := _f(r, "poussee_kn")
+			var sa := echelle_chasseur(pa)
+			var da := donnees_chasseur(FICHIER_MOTEUR_AILE)
+			var ra := float(da["rayon_m"]) * sa
+			var la := float(da["longueur_m"]) * sa
+			var demi := String(r["forme"]) == "demi"
+			var corps_a := {"id": "corps", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(2.0 * ra, 0.0001), snappedf(la, 0.0001)],
+				"position": [0.0, 0.0, 0.0], "masse_kg": snappedf(KG_PAR_KN_CHASSEUR * pa, 0.01), "matiere": "titane"}
+			if demi:
+				corps_a = {"id": "corps", "type": "bloc", "forme": "boite", "dimensions_m": _arr(Vector3(2.0 * ra, ra, la)),
+					"position": _arr(Vector3(0, ra * 0.5, 0)), "masse_kg": snappedf(KG_PAR_KN_CHASSEUR * pa * 0.5, 0.01), "matiere": "titane"}
+			var pt_a := Vector3(0, ra * 0.4 if demi else 0.0, float(da["sortie_jet_z"]) * sa)
+			return [corps_a,
+				{"id": "poussee", "type": "moteur", "point": _arr(pt_a), "direction": [0.0, 0.0, -1.0],
+					"prises": _prises_contact(modele, r, pt_a),
+					"poussee_n": pa * (500.0 if demi else 1000.0), "role": "principal",
+					"nom": id_ensemble if id_ensemble != "" else ("demi-moteur d'aile" if demi else "moteur d'aile")}]
+		"moteur_central_chasseur":
+			var pc := _f(r, "poussee_kn")
+			var sc := echelle_chasseur(pc)
+			var dcc := donnees_chasseur(FICHIER_MOTEUR_CENTRAL)
+			var mc := KG_PAR_KN_CHASSEUR * pc
+			var out_c := [{"id": "corps", "type": "bloc", "forme": "cylindre", "dimensions_m": [snappedf(1.64 * sc, 0.0001), snappedf(0.96 * sc, 0.0001)],
+				"position": _arr(Vector3(0, 0, -0.48 * sc)), "masse_kg": snappedf(0.75 * mc, 0.01), "matiere": "titane"}]
+			var zc := 0.0
+			for k in 3:
+				var lk := float(dcc["anneaux_m"][k]) * sc
+				out_c.append({"id": "anneau%d" % (k + 1), "type": "bloc", "forme": "cylindre",
+					"dimensions_m": [snappedf((1.5 - 0.15 * k) * sc, 0.0001), snappedf(lk, 0.0001)],
+					"position": _arr(Vector3(0, 0, zc + lk * 0.5)), "masse_kg": snappedf(0.25 * mc / 3.0, 0.01), "matiere": "titane",
+					"articulation": "anneau%d" % (k + 1)})
+				zc += lk
+			var pt_c := Vector3(0, 0, float(dcc["sortie_jet_z"]) * sc)
+			out_c.append({"id": "poussee", "type": "moteur", "point": _arr(pt_c), "direction": [0.0, 0.0, -1.0], "articulation": "anneau3",
+				"prises": _prises_contact(modele, r, pt_c),
+				"poussee_n": pc * 1000.0, "role": "principal", "nom": id_ensemble if id_ensemble != "" else "moteur central"})
+			return out_c
 		"levage_escamotable":
 			var pl := _f(r, "poussee_kn")
 			var dle := dimensions_levage(pl)
@@ -829,6 +899,9 @@ static func boite(modele: String, reglages: Dictionary) -> AABB:
 		"moteur_orientable":
 			var dor := dimensions_orientable(_f(r, "poussee_kn"))
 			return AABB(Vector3(-dor.x * 0.5, -dor.x * 0.5, -dor.y), Vector3(dor.x, dor.x, dor.y + dor.z))
+		"moteur_aile_chasseur", "moteur_central_chasseur":
+			var bc := boite_chasseur(modele, r)
+			return bc
 		"levage_escamotable":
 			var dle := dimensions_levage(_f(r, "poussee_kn"))
 			var cl := _f(r, "course_m")
@@ -903,7 +976,7 @@ static func resume(modele: String, reglages: Dictionary) -> String:
 				unites.append(String(c["unite"]))
 		return "%s · %s" % [", ".join(unites), kg]
 	match modele:
-		"moteur_ionique", "moteur_levage", "propulseur", "moteur_fusee", "micro_propulseur", "moteur_orientable", "levage_escamotable":
+		"moteur_ionique", "moteur_levage", "propulseur", "moteur_fusee", "micro_propulseur", "moteur_orientable", "levage_escamotable", "moteur_aile_chasseur", "moteur_central_chasseur":
 			return "%s kN · %s" % [_nombre(_f(r, "poussee_kn"), 1 if fmod(_f(r, "poussee_kn"), 1.0) != 0.0 else 0), kg]
 		"aile", "aile_repliable":
 			return "%s m² · %s" % [_nombre(_f(r, "envergure_m") * _f(r, "corde_m"), 1), kg]
@@ -1034,6 +1107,47 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				_forme("cylindre", Vector3(d * 0.46, d * 0.46, 0.01), Transform3D(vers_z, Vector3(0, 0, l * 0.5 - 0.02)), Color.BLACK, 0.0, 1.0, "lueur"),
 				_forme("panache", Vector3(d * 0.46, d * 0.12, d * 3.0), Transform3D(vers_z, Vector3(0, 0, l * 0.5)), Color(1.0, 0.55, 0.15), 0.0, 1.0, "panache"),
 			]
+		"moteur_aile_chasseur":
+			# (12/12) les triangles du modèle Blender du chasseur (sa nacelle d'aile), en entier ou en demi
+			var s_a := echelle_chasseur(_f(r, "poussee_kn"))
+			var d_a := donnees_chasseur(FICHIER_MOTEUR_AILE)
+			var demi_a := String(r["forme"]) == "demi"
+			var out_a := []
+			for cle in (["haut"] if demi_a else ["haut", "bas"]):
+				for i in (d_a.get(cle, []) as Array).size():
+					out_a.append(_forme_maillage(FICHIER_MOTEUR_AILE, cle, i, d_a[cle][i], s_a))
+			var zl := float(d_a["lueur"]["z"]) * s_a
+			var rl := float(d_a["lueur"]["rayon"]) * s_a
+			if demi_a:
+				out_a.append(_demi_disque_lueur(rl, zl))
+			else:
+				out_a.append(_forme("cylindre", Vector3(rl, rl, 0.01), Transform3D(vers_z, Vector3(0, 0, zl)), Color.BLACK, 0.0, 1.0, "lueur"))
+			out_a.append(_forme("panache", Vector3(rl * 1.2, rl * 0.25, 1.5 * s_a), Transform3D(vers_z, Vector3(0, 0, float(d_a["sortie_jet_z"]) * s_a)),
+				Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"))
+			return out_a
+		"moteur_central_chasseur":
+			# (12/12) les triangles du modèle Blender du chasseur : corps fixe et les trois anneaux de sa tuyère
+			var s_c := echelle_chasseur(_f(r, "poussee_kn"))
+			var d_c := donnees_chasseur(FICHIER_MOTEUR_CENTRAL)
+			var out_c := []
+			for i in (d_c.get("morceaux", []) as Array).size():
+				var m: Dictionary = d_c["morceaux"][i]
+				var f_c := _forme_maillage(FICHIER_MOTEUR_CENTRAL, "morceaux", i, m, s_c)
+				if int(m["anneau"]) >= 0:
+					f_c["articulation"] = "anneau%d" % (int(m["anneau"]) + 1)
+				out_c.append(f_c)
+			# devant : le corps est ouvert dans le chasseur (il entre dans le fuselage) ; ici, une plaque le ferme
+			var bc_c := boite_chasseur(modele, r)
+			out_c.append(_forme("cylindre", Vector3(0.8 * s_c, 0.8 * s_c, 0.02 * s_c), Transform3D(vers_z, Vector3(0, 0, bc_c.position.z + 0.04 * s_c)), SOMBRE, 0.6, 0.55))
+			var rl_c := float(d_c["lueur"]["rayon"]) * s_c
+			var lueur_c := _forme("cylindre", Vector3(rl_c, rl_c, 0.01), Transform3D(vers_z, Vector3(0, 0, float(d_c["lueur"]["z"]) * s_c)), Color.BLACK, 0.0, 1.0, "lueur")
+			var jet_c := _forme("panache", Vector3(0.5 * s_c, 0.1 * s_c, 1.32 * s_c), Transform3D(vers_z, Vector3(0, 0, float(d_c["sortie_jet_z"]) * s_c)),
+				Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache")
+			lueur_c["articulation"] = "anneau3"
+			jet_c["articulation"] = "anneau3"
+			out_c.append(lueur_c)
+			out_c.append(jet_c)
+			return out_c
 		"moteur_orientable":
 			# (12/12) corps de moteur cerclé (entrée sombre à l'avant, tuyaux), fourche du cardan et son axe ; la
 			# tuyère tourne (articulation « tuyere ») : rotule, convergent, cloche cuivrée en 3 morceaux et sa lèvre
@@ -1423,6 +1537,11 @@ static func prises(modele: String, reglages: Dictionary) -> Array:
 			var dor := dimensions_orientable(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dor.x * 0.12, dor.x * 0.15, -dor.y), Vector3.FORWARD)
 			ajouter.call("bus", Vector3(dor.x * 0.12, dor.x * 0.15, -dor.y), Vector3.FORWARD)
+		"moteur_aile_chasseur", "moteur_central_chasseur":
+			var bp := boite_chasseur(modele, r)
+			var yp := bp.end.y * 0.55 if modele == "moteur_aile_chasseur" and String(r["forme"]) == "demi" else bp.end.y * 0.4
+			ajouter.call("commande", Vector3(-bp.size.x * 0.08, yp, bp.position.z), Vector3.FORWARD)
+			ajouter.call("bus", Vector3(bp.size.x * 0.08, yp, bp.position.z), Vector3.FORWARD)
 		"levage_escamotable":
 			var dle := dimensions_levage(_f(r, "poussee_kn"))
 			ajouter.call("commande", Vector3(-dle.x * 0.2, -0.04, dle.x * 0.52), Vector3.DOWN)
@@ -1747,3 +1866,89 @@ static func _metal(matiere: String) -> float:
 ## Poli (0) à mat (1), selon la matière (11/12/2026 : chaque matière a son aspect).
 static func _rugosite(matiere: String, defaut := 0.45) -> float:
 	return float(Catalogue.MATIERES.get(matiere, {}).get("rugosite", defaut))
+
+
+# =====================================================================
+# (12/12/2026) MOTEURS DU CHASSEUR : dessinés avec les triangles de son modèle Blender
+# (modele3d/pieces_chasseur/extraire_moteurs.py écrit les fichiers, repère de la pièce, chasseur de 200 kN)
+# =====================================================================
+const FICHIER_MOTEUR_AILE := "res://modeles/pieces_chasseur/moteur_aile.json"
+const FICHIER_MOTEUR_CENTRAL := "res://modeles/pieces_chasseur/moteur_central.json"
+const KG_PAR_KN_CHASSEUR := 1.9   # réacteurs d'aile du chasseur : 380 kg pour 200 kN
+static var _donnees_chasseur := {}
+
+
+## Le fichier d'un moteur du chasseur (lu une fois) ; chaque morceau reçoit sa boîte (« boite »).
+static func donnees_chasseur(fichier: String) -> Dictionary:
+	if not _donnees_chasseur.has(fichier):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(fichier))
+		if not d is Dictionary:
+			push_error("moteur du chasseur : fichier illisible " + fichier)
+			d = {"haut": [], "bas": [], "morceaux": [], "rayon_m": 0.6, "longueur_m": 3.0, "sortie_jet_z": 1.5,
+				"anneaux_m": [0.26, 0.26, 0.28], "lueur": {"z": 1.3, "rayon": 0.3}}
+		for cle in ["haut", "bas", "morceaux"]:
+			for m in d.get(cle, []):
+				var t: Array = m["sommets"]
+				var lo := Vector3(INF, INF, INF)
+				var hi := -lo
+				for i in range(0, t.size() - 2, 3):
+					var v := Vector3(t[i], t[i + 1], t[i + 2])
+					lo = lo.min(v)
+					hi = hi.max(v)
+				m["boite"] = AABB(lo, hi - lo) if t.size() >= 3 else AABB()
+		_donnees_chasseur[fichier] = d
+	return _donnees_chasseur[fichier]
+
+
+## Taille d'un moteur du chasseur pour sa poussée (1 = celui du chasseur, 200 kN).
+static func echelle_chasseur(poussee_kn: float) -> float:
+	return sqrt(maxf(poussee_kn, 1.0) / 200.0)
+
+
+## La boîte d'un moteur du chasseur (tuyère droite).
+static func boite_chasseur(modele: String, r: Dictionary) -> AABB:
+	var s := echelle_chasseur(_f(r, "poussee_kn"))
+	var cles := ["morceaux"]
+	var fichier := FICHIER_MOTEUR_CENTRAL
+	if modele == "moteur_aile_chasseur":
+		fichier = FICHIER_MOTEUR_AILE
+		cles = ["haut"] if String(r.get("forme", "entier")) == "demi" else ["haut", "bas"]
+	var d := donnees_chasseur(fichier)
+	var b := AABB()
+	var premier := true
+	for cle in cles:
+		for m in d.get(cle, []):
+			var bm: AABB = m["boite"]
+			b = bm if premier else b.merge(bm)
+			premier = false
+	return AABB(b.position * s, b.size * s)
+
+
+## Une forme « maillage » : les triangles d'un morceau du modèle, centrés sur sa boîte (le dessin les recentre).
+static func _forme_maillage(fichier: String, cle: String, i: int, m: Dictionary, s: float) -> Dictionary:
+	var b: AABB = m["boite"]
+	var c: Array = m["couleur"]
+	var f := _forme("maillage", b.size * s, Transform3D(Basis.IDENTITY, b.get_center() * s), Color(c[0], c[1], c[2]),
+		float(m["metal"]), float(m["rugosite"]))
+	f["tris"] = m["sommets"]
+	f["centre"] = b.get_center()
+	f["echelle"] = s
+	f["cle_maillage"] = "%s|%s|%d|%.4f" % [fichier, cle, i, s]
+	return f
+
+
+## La lueur d'un demi-moteur : un demi-disque (au-dessus du plat), tourné vers l'arrière.
+static func _demi_disque_lueur(rayon: float, z: float) -> Dictionary:
+	var t := []
+	var n := 12
+	for k in n:
+		var a0 := PI * k / n
+		var a1 := PI * (k + 1) / n
+		t.append_array([0.0, 0.0, 0.0, rayon * cos(a0), rayon * sin(a0), 0.0, rayon * cos(a1), rayon * sin(a1), 0.0])
+	var b := AABB(Vector3(-rayon, 0, 0), Vector3(2.0 * rayon, rayon, 0.0))
+	var f := _forme("maillage", b.size, Transform3D(Basis.IDENTITY, Vector3(0, rayon * 0.5, z)), Color.BLACK, 0.0, 1.0, "lueur")
+	f["tris"] = t
+	f["centre"] = b.get_center()
+	f["echelle"] = 1.0
+	f["cle_maillage"] = "demi_disque|%.4f" % rayon
+	return f

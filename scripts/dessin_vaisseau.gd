@@ -751,11 +751,47 @@ static func cotes_cylindre(rayon: float) -> int:
 
 ## Le maillage d'une forme du dessin (boîte, cylindre, gélule, boule, panneau).
 static func maillage_forme(f: Dictionary) -> Mesh:
+	if String(f["forme"]) == "maillage":
+		return maillage_triangles(f)
 	if String(f["forme"]) == "panneau":
 		if f.has("triangles"):
 			return coque_lisse(f["sommets"], f["triangles"], f.get("normales", []), float(f.get("epaisseur", 0.002)))
 		return panneau(f["sommets"], float(f.get("epaisseur", 0.002)))
 	return _forme(String(f["forme"]), f["taille"])
+
+
+## (12/12) Forme « maillage » : des triangles tout faits (les moteurs du chasseur, pris dans son modèle
+## Blender), recentrés et mis à l'échelle ; un seul maillage par morceau et par taille.
+static var _maillages_tout_faits := {}
+
+
+static func maillage_triangles(f: Dictionary) -> ArrayMesh:
+	var cle := String(f.get("cle_maillage", ""))
+	if cle != "" and _maillages_tout_faits.has(cle):
+		return _maillages_tout_faits[cle]
+	var t: Array = f["tris"]
+	var c: Vector3 = f.get("centre", Vector3.ZERO)
+	var s := float(f.get("echelle", 1.0))
+	var pts := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	for i in range(0, t.size() - 8, 9):
+		var a := (Vector3(t[i], t[i + 1], t[i + 2]) - c) * s
+		var b := (Vector3(t[i + 3], t[i + 4], t[i + 5]) - c) * s
+		var d := (Vector3(t[i + 6], t[i + 7], t[i + 8]) - c) * s
+		var n := (b - a).cross(d - a).normalized()
+		# Blender tourne dans l'autre sens que Godot : on inverse l'ordre des coins (face vue de dehors)
+		pts.append_array([a, d, b])
+		nrm.append_array([n, n, n])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pts
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	var m := ArrayMesh.new()
+	if pts.size() > 0:
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if cle != "":
+		_maillages_tout_faits[cle] = m
+	return m
 
 
 ## Un morceau de coque LISSE (fuselage courbe) : sa grille de points et ses triangles, dessinés des deux
@@ -1006,6 +1042,8 @@ static func compter(p_plan, fusion := true) -> Dictionary:
 
 ## Nombre de triangles d'une forme du dessin (un panneau : dessus, dessous et chants).
 static func triangles_de(f: Dictionary) -> int:
+	if String(f["forme"]) == "maillage":
+		return int((f["tris"] as Array).size() / 9)
 	if String(f["forme"]) == "panneau":
 		if f.has("triangles"):
 			return 2 * int((f["triangles"] as Array).size() / 3)
