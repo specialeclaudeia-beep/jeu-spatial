@@ -4174,6 +4174,9 @@ func _tests_moteurs_chasseur() -> void:
 		and absf(m_ent - 380.0) < 1.0 and absf(m_demi - 190.0) < 1.0 \
 		and pouss.call("moteur_aile_chasseur", {}) == 200000.0 and pouss.call("moteur_aile_chasseur", {"forme": "demi"}) == 100000.0 \
 		and absf(b_ent.size.x - 1.29) < 0.02 and absf(b_ent.size.z - 3.21) < 0.03 and mesh.get_surface_count() == 1
+	var b_mat := Pieces.boite("moteur_aile_chasseur", {"forme": "sur_mat"})
+	ok = ok and noms.size() > 0 and b_mat.position.y < b_ent.position.y - 0.3 and Pieces.masse("moteur_aile_chasseur", {"forme": "sur_mat"}) > m_ent \
+		and pouss.call("moteur_aile_chasseur", {"forme": "sur_mat"}) == 200000.0
 	_resultat(ok, "Moteurs du chasseur : au catalogue, dessinés comme sur lui", "moteur d'aile %d triangles (demi %d), central %d ; %.0f kg (demi %.0f kg) ; boîte %s m" % [
 		tri.call(d_ent), tri.call(d_demi), tri.call(d_cen), m_ent, m_demi, b_ent.size.snappedf(0.01)])
 	# 2. le moteur central posé : sa tuyère (3 anneaux portés l'un par l'autre) tourne vers le bas en vol

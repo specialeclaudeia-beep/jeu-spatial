@@ -44,13 +44,14 @@ func _parcours() -> void:
 	ed.ajouter("moteur_aile_chasseur", {}, Transform3D(Basis.IDENTITY, Vector3(-3.2, 3.2, 1.0)), "")
 	ed.ajouter("moteur_aile_chasseur", {"forme": "demi"}, Transform3D(Basis.IDENTITY, Vector3(3.2, 2.6, 1.0)), "")
 	ed.ajouter("moteur_aile_chasseur", {"forme": "demi"}, Transform3D(Basis(Vector3.BACK, PI), Vector3(3.2, 2.6, 1.0)), "")
+	ed.ajouter("moteur_aile_chasseur", {"forme": "sur_mat"}, Transform3D(Basis.IDENTITY, Vector3(0.0, 3.2, 5.5)), "")
 	await _attendre(30)
 	for suffixe in ["", "_tuyere_tournee"]:
 		if suffixe != "":
 			at.essayer_mouvement("vertical", 1.0)
 			await _attendre(600)
 		for v in [["arriere", 25.0, -15.0], ["cote", 80.0, -8.0]]:
-			at.camera.cadrer(AABB(Vector3(-4.2, 1.8, -1.0), Vector3(8.4, 2.8, 4.0)))
+			at.camera.cadrer(AABB(Vector3(-4.2, 1.8, -1.0), Vector3(8.4, 2.8, 8.5)))
 			at.camera.lacet = deg_to_rad(float(v[1]))
 			at.camera.tangage = deg_to_rad(float(v[2]))
 			at.camera.appliquer()

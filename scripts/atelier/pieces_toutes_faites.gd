@@ -76,10 +76,10 @@ const MODELES := {
 			{"cle": "angle_deg", "nom": "Tuyère tournée de", "unite": "°", "min": 10.0, "max": 110.0, "pas": 5.0, "defaut": 90.0, "decimales": 0},
 			{"cle": "commande", "nom": "Commande", "choix": COMMANDES_MOBILES, "defaut": "vertical"}]},
 	"moteur_aile_chasseur": {"nom": "Moteur d'aile du chasseur", "attache": "garde",
-		"description": "Le réacteur des ailes du chasseur, dessiné comme sur lui. Entier, ou en demi-moteur comme sur ses ailes : deux moitiés (une par aile) font un moteur quand les ailes se ferment. Sa poussée est sa taille (moteur entier).",
+		"description": "Le réacteur des ailes du chasseur, dessiné comme sur lui. Entier, sur un mât (à poser sous une aile ou sur la coque), ou en demi-moteur comme sur ses ailes : deux moitiés (une par aile) font un moteur quand les ailes se ferment. Sa poussée est sa taille (moteur entier).",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 50.0, "max": 600.0, "pas": 10.0,
 			"defaut": 200.0, "decimales": 0},
-			{"cle": "forme", "nom": "Forme", "choix": ["entier", "demi"], "defaut": "entier"}]},
+			{"cle": "forme", "nom": "Forme", "choix": ["entier", "demi", "sur_mat"], "defaut": "entier"}]},
 	"moteur_central_chasseur": {"nom": "Moteur central du chasseur", "attache": "garde",
 		"description": "Le moteur central du chasseur, dessiné comme sur lui : sa tuyère en trois anneaux tourne vers le bas (chaque anneau prend sa part) pour pousser vers le haut en vol vertical. Sa poussée est sa taille.",
 		"reglages": [{"cle": "poussee_kn", "nom": "Poussée (sa taille)", "unite": "kN", "min": 50.0, "max": 600.0, "pas": 10.0,
@@ -255,6 +255,7 @@ const PROPOSITIONS := [
 	["Moteurs", "Moteur-fusée (300 kN)", "moteur_fusee", {}],
 	["Moteurs", "Moteur d'aile du chasseur (200 kN)", "moteur_aile_chasseur", {}],
 	["Moteurs", "Demi-moteur d'aile du chasseur (comme sur ses ailes)", "moteur_aile_chasseur", {"forme": "demi"}],
+	["Moteurs", "Moteur d'aile du chasseur sur mât (200 kN)", "moteur_aile_chasseur", {"forme": "sur_mat"}],
 	["Moteurs", "Moteur central du chasseur, tuyère qui tourne (200 kN)", "moteur_central_chasseur", {}],
 	["Moteurs", "Moteur-fusée gros (1 000 kN)", "moteur_fusee", {"poussee_kn": 1000.0}],
 	["Petits propulseurs", "Propulseur d'orientation (6 kN)", "propulseur", {}],
@@ -660,6 +661,13 @@ static func pieces(modele: String, reglages: Dictionary, id_ensemble := "") -> A
 				corps_a = {"id": "corps", "type": "bloc", "forme": "boite", "dimensions_m": _arr(Vector3(2.0 * ra, ra, la)),
 					"position": _arr(Vector3(0, ra * 0.5, 0)), "masse_kg": snappedf(KG_PAR_KN_CHASSEUR * pa * 0.5, 0.01), "matiere": "titane"}
 			var pt_a := Vector3(0, ra * 0.4 if demi else 0.0, float(da["sortie_jet_z"]) * sa)
+			if String(r["forme"]) == "sur_mat":
+				var bm := boite_mat(sa, ra)
+				return [corps_a, {"id": "mat", "type": "bloc", "forme": "boite", "dimensions_m": _arr(bm.size),
+					"position": _arr(bm.get_center()), "masse_kg": snappedf(KG_PAR_KN_MAT * pa, 0.01), "matiere": "aluminium_lithium"},
+					{"id": "poussee", "type": "moteur", "point": _arr(pt_a), "direction": [0.0, 0.0, -1.0],
+					"prises": _prises_contact(modele, r, pt_a), "poussee_n": pa * 1000.0, "role": "principal",
+					"nom": id_ensemble if id_ensemble != "" else "moteur d'aile sur mât"}]
 			return [corps_a,
 				{"id": "poussee", "type": "moteur", "point": _arr(pt_a), "direction": [0.0, 0.0, -1.0],
 					"prises": _prises_contact(modele, r, pt_a),
@@ -1122,6 +1130,16 @@ static func _dessin_corps(modele: String, reglages: Dictionary) -> Array:
 				out_a.append(_demi_disque_lueur(rl, zl))
 			else:
 				out_a.append(_forme("cylindre", Vector3(rl, rl, 0.01), Transform3D(vers_z, Vector3(0, 0, zl)), Color.BLACK, 0.0, 1.0, "lueur"))
+			if String(r["forme"]) == "sur_mat":
+				# (12/12) mât profilé, couleur de la coque du chasseur, et sa semelle
+				var bm_a := boite_mat(s_a, float(d_a["rayon_m"]) * s_a)
+				var coque := Color(0.81, 0.82, 0.83)
+				for m in d_a["haut"]:
+					if String(m["nom"]) == "Coque":
+						coque = Color(m["couleur"][0], m["couleur"][1], m["couleur"][2])
+				out_a.append(_forme("boite", bm_a.size, Transform3D(Basis.IDENTITY, bm_a.get_center()), coque, 0.5, 0.5))
+				out_a.append(_forme("boite", Vector3(bm_a.size.x * 2.2, 0.03 * s_a, bm_a.size.z * 1.05),
+					Transform3D(Basis.IDENTITY, Vector3(bm_a.get_center().x, bm_a.position.y + 0.015 * s_a, bm_a.get_center().z)), SOMBRE, 0.6, 0.55))
 			out_a.append(_forme("panache", Vector3(rl * 1.2, rl * 0.25, 1.5 * s_a), Transform3D(vers_z, Vector3(0, 0, float(d_a["sortie_jet_z"]) * s_a)),
 				Color(0.0, 0.25, 1.0), 0.0, 1.0, "panache"))
 			return out_a
@@ -1921,7 +1939,18 @@ static func boite_chasseur(modele: String, r: Dictionary) -> AABB:
 			var bm: AABB = m["boite"]
 			b = bm if premier else b.merge(bm)
 			premier = false
-	return AABB(b.position * s, b.size * s)
+	var bs := AABB(b.position * s, b.size * s)
+	if modele == "moteur_aile_chasseur" and String(r.get("forme", "entier")) == "sur_mat":
+		bs = bs.merge(boite_mat(s, float(d["rayon_m"]) * s))
+	return bs
+
+
+## Le mât d'un moteur d'aile « sur mât » : sous le moteur, sa semelle à 35 cm sous lui (chasseur de 200 kN).
+const KG_PAR_KN_MAT := 0.1
+static func boite_mat(s: float, rayon: float) -> AABB:
+	var bas := -rayon - 0.35 * s
+	var haut := -rayon + 0.15 * s
+	return AABB(Vector3(-0.08 * s, bas, -1.375 * s), Vector3(0.16 * s, haut - bas, 2.3 * s))
 
 
 ## Une forme « maillage » : les triangles d'un morceau du modèle, centrés sur sa boîte (le dessin les recentre).

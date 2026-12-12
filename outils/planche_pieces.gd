@@ -62,6 +62,8 @@ func _monter() -> void:
 
 
 func _index(modele: String) -> int:
+	if modele.begins_with("#"):   # « #n » : la n-ième proposition du catalogue (pour une variante réglée)
+		return int(modele.substr(1))
 	for i in Pieces.PROPOSITIONS.size():
 		if String(Pieces.PROPOSITIONS[i][2]) == modele:
 			return i
