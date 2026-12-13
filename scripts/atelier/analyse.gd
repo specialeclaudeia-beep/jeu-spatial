@@ -632,12 +632,18 @@ func fiche_armature(id: String) -> Dictionary:
 			lignes.append(["Profil", "%s de %s%s" % [Armature.NOMS_CHOIX[String(r["profil"])], longueur_txt(float(r["section_m"])),
 				", paroi %s" % longueur_txt(float(r["paroi_m"])) if String(r["profil"]) != "plein_carre" else ""]])
 			lignes.append(["Matière", _majuscule(String(Catalogue.MATIERES[String(r["matiere"])]["nom"]))])
+			lignes.append(["Ce que fait cette matière", _majuscule(String(Catalogue.MATIERES[String(r["matiere"])].get("resume", "")))])
 			lignes.append(["Entre", " et ".join(PackedStringArray(n.map(func(i): return nom_element(String(i)))))])
 		Armature.PANNEAU:
 			var n2: Array = e.get("noeuds", [])
 			lignes.append(["Surface", "%s m² (%d coins)" % [nombre(float(e.get("surface_m2", 0.0)), 2), n2.size()]])
+			lignes.append(["Forme", _majuscule(String(Armature.NOMS_CHOIX[String(r["forme"])]))])
 			lignes.append(["Épaisseur", longueur_txt(float(r["epaisseur_m"]))])
-			lignes.append(["Matière", _majuscule(String(Catalogue.MATIERES[String(r["matiere"])]["nom"]))])
+			var mt: Dictionary = Catalogue.MATIERES[String(r["matiere"])]
+			lignes.append(["Matière", _majuscule(String(mt["nom"]))])
+			lignes.append(["Ce que fait cette matière", _majuscule(String(mt.get("resume", "")))])
+			lignes.append(["Masse au m²", "%s kg (densité %s kg/m³ × épaisseur)" % [nombre(float(mt["densite"]) * float(r["epaisseur_m"]), 1), nombre(float(mt["densite"]), 0)]])
+			lignes.append(["Casse à", "%s MPa%s" % [nombre(float(mt["resistance_mpa"]), 0), "" if bool(mt["etanche"]) else " (poreuse : laisse passer l'air)"]])
 			lignes.append(["Coins", ", ".join(PackedStringArray(n2.map(func(i): return nom_element(String(i)))))])
 			for i in pieces_ajout(id):
 				var p := piece(i)

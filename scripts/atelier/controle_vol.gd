@@ -533,6 +533,9 @@ static func _boite_forme(forme: String, t: Vector3) -> AABB:
 			return AABB(Vector3(-r, -t.z * 0.5, -r), Vector3(2.0 * r, t.z, 2.0 * r))
 		"gelule":
 			return AABB(Vector3(-t.x, -t.y * 0.5, -t.x), Vector3(2.0 * t.x, t.y, 2.0 * t.x))
+		"tore":
+			var e := (t.x - t.y) * 0.5
+			return AABB(Vector3(-t.x, -e, -t.x), Vector3(2.0 * t.x, 2.0 * e, 2.0 * t.x))
 	return AABB(-t * 0.5, t)
 
 

@@ -105,6 +105,7 @@ func _ready() -> void:
 	_tests_appareils()
 	_tests_sterne_et_peinture()
 	_tests_cockpits()
+	_tests_moteurs_chasseur()
 	# l'écran de l'atelier s'ouvre sur le chasseur de départ, et ce que les tests enregistrent ne touche pas
 	# aux vaisseaux ni au dernier vaisseau ouvert du joueur
 	var partie_avant = Engine.get_meta("partie") if Engine.has_meta("partie") else null
@@ -2666,7 +2667,7 @@ func _tests_pieces_mobiles() -> void:
 	d.montrer_ajout(ch[0], false)
 	var caches: bool = racines.all(func(n): return not (n as Node3D).visible)
 	ok = pv != null and racines.size() == 2 and (racines[1] as Node).get_parent() == pv and aile_sous and place and caches \
-		and (d.maillages_ajouts[ch[0]] as Array).size() == 3
+		and (d.maillages_ajouts[ch[0]] as Array).size() == Pieces.dessin("charniere", {}).size()   # (12/12 : chaque forme du dessin)
 	_resultat(ok, "Pièces mobiles : le dessin suit", "%d pivots ; charnière en %d morceaux (le battant sous son pivot) ; aile sous le pivot : %s ; pivot placé comme la physique : %s ; cachée en entier : %s" % [
 		d.pivots.size(), racines.size(), aile_sous, place, caches])
 	ext.free()
@@ -4140,3 +4141,63 @@ func _tests_sterne_et_peinture() -> void:
 	var bat: Dictionary = p.donnees["pieces"].filter(func(x): return x is Dictionary and String(x.get("id", "")) == "batterie_bord").front()
 	_resultat(String(bat.get("fixe_a", "")) == "Cockpit_interieur", "Câblage d'office d'un vaisseau neuf",
 		"batterie de bord fixée à « %s »" % bat.get("fixe_a", ""))
+
+
+# =====================================================================
+# (12/12/2026) LES MOTEURS DU CHASSEUR DANS LE CATALOGUE
+# =====================================================================
+func _tests_moteurs_chasseur() -> void:
+	# 1. dessinés avec les triangles du modèle du chasseur, au catalogue, poids et poussée du chasseur
+	var noms := []
+	for q in Pieces.PROPOSITIONS:
+		noms.append(String(q[2]))
+	var d_ent: Array = Pieces.dessin("moteur_aile_chasseur", {})
+	var d_demi: Array = Pieces.dessin("moteur_aile_chasseur", {"forme": "demi"})
+	var d_cen: Array = Pieces.dessin("moteur_central_chasseur", {})
+	var tri := func(d: Array) -> int:
+		var n := 0
+		for f in d:
+			if String(f["forme"]) == "maillage" and String(f["role"]) == "":
+				n += DessinVaisseau.triangles_de(f)
+		return n
+	var m_ent := Pieces.masse("moteur_aile_chasseur", {})
+	var m_demi := Pieces.masse("moteur_aile_chasseur", {"forme": "demi"})
+	var pouss := func(modele: String, r: Dictionary) -> float:
+		for p in Pieces.pieces(modele, r):
+			if String(p["type"]) == "moteur":
+				return float(p["poussee_n"])
+		return 0.0
+	var b_ent := Pieces.boite("moteur_aile_chasseur", {})
+	var mesh: Mesh = DessinVaisseau.maillage_forme(d_ent[0])
+	var ok: bool = noms.has("moteur_aile_chasseur") and noms.has("moteur_central_chasseur") \
+		and tri.call(d_ent) > 400 and tri.call(d_demi) * 2 == tri.call(d_ent) and tri.call(d_cen) > 400 \
+		and absf(m_ent - 380.0) < 1.0 and absf(m_demi - 190.0) < 1.0 \
+		and pouss.call("moteur_aile_chasseur", {}) == 200000.0 and pouss.call("moteur_aile_chasseur", {"forme": "demi"}) == 100000.0 \
+		and absf(b_ent.size.x - 1.29) < 0.02 and absf(b_ent.size.z - 3.21) < 0.03 and mesh.get_surface_count() == 1
+	var b_mat := Pieces.boite("moteur_aile_chasseur", {"forme": "sur_mat"})
+	ok = ok and noms.size() > 0 and b_mat.position.y < b_ent.position.y - 0.3 and Pieces.masse("moteur_aile_chasseur", {"forme": "sur_mat"}) > m_ent \
+		and pouss.call("moteur_aile_chasseur", {"forme": "sur_mat"}) == 200000.0
+	_resultat(ok, "Moteurs du chasseur : au catalogue, dessinés comme sur lui", "moteur d'aile %d triangles (demi %d), central %d ; %.0f kg (demi %.0f kg) ; boîte %s m" % [
+		tri.call(d_ent), tri.call(d_demi), tri.call(d_cen), m_ent, m_demi, b_ent.size.snappedf(0.01)])
+	# 2. le moteur central posé : sa tuyère (3 anneaux portés l'un par l'autre) tourne vers le bas en vol
+	#    vertical, la poussée va alors vers le haut ; deux demi-moteurs font un moteur rond
+	var ed = _ed_vide()
+	ed.ajouter("moteur_central_chasseur", {}, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 2.0)), "")
+	var pl = ed.plan()
+	var mot: Dictionary = {}
+	for p in pl.pieces_de_type("moteur"):
+		mot = p
+	var art := String(mot.get("articulation", ""))
+	var xf0: Transform3D = Plan.transformation(pl.articulations, art, {"vertical": 0.0})
+	var xf1: Transform3D = Plan.transformation(pl.articulations, art, {"vertical": 1.0})
+	var dir0: Vector3 = xf0.basis * Catalogue.vecteur(mot.get("direction", [0, 0, -1]))
+	var dir1: Vector3 = xf1.basis * Catalogue.vecteur(mot.get("direction", [0, 0, -1]))
+	var chaine := 0
+	var a := art
+	while a != "" and pl.articulations.has(a):
+		chaine += 1
+		a = String((pl.articulations[a] as Dictionary).get("porte_par", ""))
+	ok = art.ends_with("anneau3") and chaine == 3 and dir0.is_equal_approx(Vector3(0, 0, -1)) and dir1.dot(Vector3.UP) > 0.99 \
+		and pl.erreurs.is_empty()
+	_resultat(ok, "Moteur central du chasseur : la tuyère tourne en trois anneaux", "%d anneaux ; poussée %s en vol normal, %s en vol vertical" % [
+		chaine, dir0.snappedf(0.01), dir1.snappedf(0.01)])

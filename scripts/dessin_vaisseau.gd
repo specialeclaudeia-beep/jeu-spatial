@@ -288,6 +288,7 @@ static func _element_brut(p: Dictionary) -> Dictionary:
 	var mat := String(p.get("matiere", ""))
 	var couleur := Pieces._couleur(mat) if mat != "" else Color(0.55, 0.57, 0.6)
 	var metal := Pieces._metal(mat) if mat != "" else 0.5
+	var rug_m := Pieces._rugosite(mat, -1.0) if mat != "" else -1.0   # < 0 : la valeur habituelle de la forme
 	var vitre := mat == "verre_aluminosilicate"
 	var formes := []
 	var xf := Transform3D.IDENTITY
@@ -298,23 +299,23 @@ static func _element_brut(p: Dictionary) -> Dictionary:
 			var dim: Array = p["dimensions_m"]
 			if String(p["forme"]) == "cylindre":
 				var r := float(dim[0]) * 0.5
-				formes.append(_f("cylindre", Vector3(r, r, float(dim[1])), Transform3D(vers_z, Vector3.ZERO), couleur, metal, 0.45, vitre))
+				formes.append(_f("cylindre", Vector3(r, r, float(dim[1])), Transform3D(vers_z, Vector3.ZERO), couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 			elif String(p["forme"]) == "boule":
 				var rb := float(dim[0]) * 0.5
-				formes.append(_f("boule", Vector3(rb, rb, rb), Transform3D.IDENTITY, couleur, metal, 0.45, vitre))
+				formes.append(_f("boule", Vector3(rb, rb, rb), Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 			else:
-				formes.append(_f("boite", Vector3(float(dim[0]), float(dim[1]), float(dim[2])), Transform3D.IDENTITY, couleur, metal, 0.45, vitre))
+				formes.append(_f("boite", Vector3(float(dim[0]), float(dim[1]), float(dim[2])), Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 		"poutre":
 			xf = Transform3D(base, Catalogue.vecteur(p["position"]))
 			formes.append(_f("boite", Vector3(float(p["largeur_m"]), float(p["hauteur_m"]), float(p["longueur_m"])), Transform3D.IDENTITY,
-				couleur, metal, 0.45, vitre))
+				couleur, metal, rug_m if rug_m >= 0.0 else 0.45, vitre))
 		"plaque":
 			xf = Transform3D(base, Catalogue.vecteur(p["position"]))
 			formes.append(_f("boite", Vector3(float(p["largeur_m"]), float(p["epaisseur_m"]), float(p["longueur_m"])), Transform3D.IDENTITY,
-				couleur, metal, 0.5, vitre))
+				couleur, metal, rug_m if rug_m >= 0.0 else 0.5, vitre))
 		"panneau":
 			# coins déjà placés dans le repère du vaisseau : dessinés tels quels (épaisseur le long de la normale)
-			var fp := _f("panneau", Vector3.ONE, Transform3D.IDENTITY, couleur, metal, 0.5, vitre)
+			var fp := _f("panneau", Vector3.ONE, Transform3D.IDENTITY, couleur, metal, rug_m if rug_m >= 0.0 else 0.5, vitre)
 			fp["sommets"] = (p["sommets"] as Array).duplicate()
 			fp["epaisseur"] = float(p["epaisseur_m"])
 			if p.has("triangles"):   # coque lisse (fuselage courbe)
@@ -670,7 +671,7 @@ static func _plus_grand_cote(forme: String, t: Vector3) -> float:
 			return maxf(2.0 * maxf(t.x, t.y), t.z)
 		"gelule":
 			return maxf(2.0 * t.x, t.y)
-		"boule":
+		"boule", "tore":
 			return 2.0 * t.x
 		"panneau":
 			return maxf(t.x, t.z)
@@ -751,11 +752,47 @@ static func cotes_cylindre(rayon: float) -> int:
 
 ## Le maillage d'une forme du dessin (boîte, cylindre, gélule, boule, panneau).
 static func maillage_forme(f: Dictionary) -> Mesh:
+	if String(f["forme"]) == "maillage":
+		return maillage_triangles(f)
 	if String(f["forme"]) == "panneau":
 		if f.has("triangles"):
 			return coque_lisse(f["sommets"], f["triangles"], f.get("normales", []), float(f.get("epaisseur", 0.002)))
 		return panneau(f["sommets"], float(f.get("epaisseur", 0.002)))
 	return _forme(String(f["forme"]), f["taille"])
+
+
+## (12/12) Forme « maillage » : des triangles tout faits (les moteurs du chasseur, pris dans son modèle
+## Blender), recentrés et mis à l'échelle ; un seul maillage par morceau et par taille.
+static var _maillages_tout_faits := {}
+
+
+static func maillage_triangles(f: Dictionary) -> ArrayMesh:
+	var cle := String(f.get("cle_maillage", ""))
+	if cle != "" and _maillages_tout_faits.has(cle):
+		return _maillages_tout_faits[cle]
+	var t: Array = f["tris"]
+	var c: Vector3 = f.get("centre", Vector3.ZERO)
+	var s := float(f.get("echelle", 1.0))
+	var pts := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	for i in range(0, t.size() - 8, 9):
+		var a := (Vector3(t[i], t[i + 1], t[i + 2]) - c) * s
+		var b := (Vector3(t[i + 3], t[i + 4], t[i + 5]) - c) * s
+		var d := (Vector3(t[i + 6], t[i + 7], t[i + 8]) - c) * s
+		var n := (b - a).cross(d - a).normalized()
+		# Blender tourne dans l'autre sens que Godot : on inverse l'ordre des coins (face vue de dehors)
+		pts.append_array([a, d, b])
+		nrm.append_array([n, n, n])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pts
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	var m := ArrayMesh.new()
+	if pts.size() > 0:
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if cle != "":
+		_maillages_tout_faits[cle] = m
+	return m
 
 
 ## Un morceau de coque LISSE (fuselage courbe) : sa grille de points et ses triangles, dessinés des deux
@@ -883,6 +920,14 @@ static func _forme(forme: String, t: Vector3) -> Mesh:
 			g.radial_segments = cotes_cylindre(t.x)
 			g.rings = 6
 			return g
+		"tore":
+			# (12/12) anneau à section ronde (pneu, lèvre d'entrée, bord de tuyère) : rayon dehors, rayon dedans ; axe Y
+			var o := TorusMesh.new()
+			o.outer_radius = maxf(t.x, 0.002)
+			o.inner_radius = clampf(t.y, 0.001, o.outer_radius - 0.001)
+			o.rings = clampi(roundi(cotes_cylindre(t.x) * 1.5), 12, 28)
+			o.ring_segments = 10
+			return o
 	var b := BoxMesh.new()
 	b.size = Vector3(maxf(t.x, 0.001), maxf(t.y, 0.001), maxf(t.z, 0.001))
 	return b
@@ -998,6 +1043,8 @@ static func compter(p_plan, fusion := true) -> Dictionary:
 
 ## Nombre de triangles d'une forme du dessin (un panneau : dessus, dessous et chants).
 static func triangles_de(f: Dictionary) -> int:
+	if String(f["forme"]) == "maillage":
+		return int((f["tris"] as Array).size() / 9)
 	if String(f["forme"]) == "panneau":
 		if f.has("triangles"):
 			return 2 * int((f["triangles"] as Array).size() / 3)

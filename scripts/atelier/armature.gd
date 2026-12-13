@@ -61,8 +61,8 @@ const MATIERES_PANNEAU := ["aluminium_lithium", "aluminium", "titane", "acier", 
 	"verre_aluminosilicate", "ceramique"]
 ## Noms affichés des choix des réglages (les matières ont leur nom dans le catalogue).
 const NOMS_CHOIX := {"tube_carre": "tube carré", "tube_rond": "tube rond", "plein_carre": "barre pleine carrée",
-	"non": "non (coque, paroi, vitre)", "oui": "oui (surface d'aile)",
-	"plate": "plate (panneau)", "lisse": "lisse (fuselage courbe)"}
+	"non": "non (coque, cloison, vitre)", "oui": "oui (surface d'aile)",
+	"plate": "plate (panneau plat : cloison, plancher, paroi)", "lisse": "lisse (fuselage courbe)"}
 
 ## Réglages (même forme que les pièces toutes faites).
 const MODELES := {
@@ -74,7 +74,7 @@ const MODELES := {
 			{"cle": "section_m", "nom": "Section", "unite": "m", "min": 0.02, "max": 0.5, "pas": 0.005, "defaut": 0.08, "decimales": 3},
 			{"cle": "paroi_m", "nom": "Paroi du tube", "unite": "m", "min": 0.0005, "max": 0.05, "pas": 0.0005, "defaut": 0.003, "decimales": 4}]},
 	"panneau": {"nom": "Panneau",
-		"description": "Surface plane qui remplit une zone fermée par 3 ou 4 poutres : tôle de coque, paroi, vitre (en verre), bouclier thermique (céramique) ou surface d'aile (« porte dans l'air »).",
+		"description": "Surface qui remplit une zone fermée par 3 ou 4 poutres. La MATIÈRE décide de la masse, de la solidité (tenir la pression de la cabine) et de l'aspect ; l'ÉPAISSEUR multiplie masse et solidité. La FORME ne change que la forme : « plate » = panneau plat (cloison, plancher, paroi), « lisse » = morceau de fuselage courbe qui se raccorde à ses voisins. Même matière, même épaisseur : même masse au m² et même solidité. Dehors, les deux freinent dans l'air selon leur forme ; seule une surface d'aile (« porte dans l'air ») fait de la portance.",
 		"reglages": [
 			{"cle": "matiere", "nom": "Matière", "choix": MATIERES_PANNEAU, "defaut": "aluminium_lithium"},
 			{"cle": "epaisseur_m", "nom": "Épaisseur", "unite": "m", "min": 0.0005, "max": 0.2, "pas": 0.0005, "defaut": 0.002, "decimales": 4},
@@ -935,22 +935,23 @@ static func dessin(e: Dictionary) -> Array:
 	var mat := String(q.get("matiere", "aluminium_lithium"))
 	var couleur := Pieces._couleur(mat)
 	var metal := Pieces._metal(mat)
+	var rug := Pieces._rugosite(mat)
 	match String(e.get("modele", "")):
 		CONNECTEUR:
 			var d := float(q["dimensions_m"][0])
-			return [Pieces._forme("boule", Vector3(d, d, d) * 0.5, Transform3D.IDENTITY, couleur.darkened(0.12), metal, 0.4)]
+			return [Pieces._forme("boule", Vector3(d, d, d) * 0.5, Transform3D.IDENTITY, couleur.darkened(0.12), metal, rug)]
 		POUTRE:
 			var s := float(q["largeur_m"])
 			var l := float(q["longueur_m"])
 			var o := Catalogue.vecteur(q["position"])
 			if String(q.get("profil", "")) == "rond":
-				return [Pieces._forme("cylindre", Vector3(s * 0.5, s * 0.5, l), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), o), couleur, metal, 0.42)]
-			return [Pieces._forme("boite", Vector3(s, s, l), Transform3D(Basis.IDENTITY, o), couleur, metal, 0.42)]
+				return [Pieces._forme("cylindre", Vector3(s * 0.5, s * 0.5, l), Transform3D(Basis(Vector3.RIGHT, PI * 0.5), o), couleur, metal, rug)]
+			return [Pieces._forme("boite", Vector3(s, s, l), Transform3D(Basis.IDENTITY, o), couleur, metal, rug)]
 		PANNEAU:
 			var sommets := (q["sommets"] as Array).map(func(x): return Catalogue.vecteur(x))
 			var t := float(q["epaisseur_m"])
 			var bb := _boite_points(sommets)
-			var f := Pieces._forme("panneau", bb.size + Vector3(0.0, t, 0.0), Transform3D.IDENTITY, couleur, metal, 0.5)
+			var f := Pieces._forme("panneau", bb.size + Vector3(0.0, t, 0.0), Transform3D.IDENTITY, couleur, metal, rug)
 			f["sommets"] = sommets
 			f["epaisseur"] = t
 			f["vitre"] = mat == "verre_aluminosilicate"
